@@ -115,6 +115,7 @@ import {
   type ConnectAnswer,
   type DayView,
   type EntryPatchRequest,
+  type SuggestAnswer,
   TIME_ROUTES,
   type TimeStatus,
   type WorkItemsAnswer,
@@ -454,6 +455,8 @@ export const api = {
   timeDeleteEntry: (date: string, id: string, asPrivate: boolean) =>
     request<DayView>('DELETE', `${TIME_ROUTES.entry(date, id)}${asPrivate ? '?private=1' : ''}`),
   timeConfirm: (date: string) => request<ConfirmAnswer>('POST', TIME_ROUTES.confirm(date)),
+  // "Suggest from chat" (decision 33): changes nothing on the server.
+  timeSuggest: (date: string, id: string) => request<SuggestAnswer>('POST', TIME_ROUTES.suggest(date, id)),
   getSetupCandidates: () => request<SetupCandidatesResponse>('GET', SETUP_ROUTES.candidates),
   saveBrainFolder: (path: string) =>
     request<SetBrainResponse>('PUT', SETUP_ROUTES.brain, { path } satisfies SetBrainRequest),

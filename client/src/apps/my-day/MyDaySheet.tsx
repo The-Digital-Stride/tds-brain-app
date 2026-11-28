@@ -248,7 +248,7 @@ export function MyDaySheet() {
                 {STATUS_WORDS[day.status]}
               </span>
             )}
-            <span className="todo-sep" aria-hidden="true">
+            <span className="myday-sep" aria-hidden="true">
               {' · '}
             </span>
             <span className="myday-sum">
@@ -257,9 +257,9 @@ export function MyDaySheet() {
                 <Duration minutes={day.totalMinutes} />
               </strong>
             </span>
-            {needing > 0 ? (
+            {day.entries.length > 0 ? (
               <>
-                <span className="todo-sep" aria-hidden="true">
+                <span className="myday-sep" aria-hidden="true">
                   {' · '}
                 </span>
                 <span className="myday-sum">{needWords(needing, day.entries.length)}</span>
@@ -379,7 +379,7 @@ export function MyDaySheet() {
                   ) : (
                     <li className="myday-gap" key={line.key}>
                       {londonClock(line.startAt)}–{endClock(line.startAt, line.minutes)}
-                      <span className="todo-sep" aria-hidden="true">
+                      <span className="myday-sep" aria-hidden="true">
                         {' · '}
                       </span>
                       Nothing recorded (<Duration minutes={line.minutes} />)

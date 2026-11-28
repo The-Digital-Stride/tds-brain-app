@@ -124,6 +124,11 @@ export function needsAttention(entry: DayEntryView): boolean {
   return entry.values.description.trim() === '' || entry.values.workItemId === null || entry.workItemClosed;
 }
 
+/** An entry dealt with: it has a description and an open work item (the row shows a tick). */
+export function isDone(entry: DayEntryView): boolean {
+  return !needsAttention(entry);
+}
+
 /** The next entry after `afterId`, in time order and wrapping round, that needs attention; null when none does. */
 export function nextNeedingAttention(day: DayView, afterId: string): string | null {
   const all = entriesInOrder(day);
@@ -214,7 +219,21 @@ export function emptyDayWords(confirmed: boolean): string {
     : 'Nothing recorded for this day yet. Add an entry, or refresh to read your chats again.';
 }
 
-/** "2 of 5 need a description or work item" (a part of the header summary, so no full stop). */
+/**
+ * "2 of 5 need a description or work item", or "All entries have a description and work item" when none
+ * does (a part of the header summary, so no full stop).
+ */
 export function needWords(need: number, total: number): string {
+  if (need === 0) return 'All entries have a description and work item';
   return `${need} of ${total} need a description or work item`;
 }
+
+/** What a screen reader hears before a done row's description (the tick says it to the eye). */
+export const DONE_WORDS = 'Done: ';
+
+/** "Suggest from chat" in the edit panel (plan decision 33). */
+export const SUGGEST_FROM_CHAT = 'Suggest from chat';
+export const SUGGESTING = 'Suggesting…';
+export const USE_SUGGESTION = 'Use this';
+export const suggestionWords = (s: string): string => `Suggestion: ${s}`;
+export const SUGGESTION_ADDED = 'Suggestion added to Description. Check it, then save.';

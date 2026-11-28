@@ -85,6 +85,7 @@ database from a portal run on Ian's Mac.
    titles, file paths and tool details are never kept or logged. Files over 50 MB are skipped and noted. Personal
    chats (chat-kinds) and chats whose project is a personal project are left out. Chats started in the terminal
    in the brain folder count too, with no place.
+   Except as decision 33 ("Suggest from chat", on demand only, nothing kept).
    Plain: Cortex knows when you were chatting and for which client, without keeping what was said.
 7. **The timing rules (one pure function, `chatBlocks`).** For each prompt: active from the prompt time minus 2
    minutes (reading and writing it) to the last assistant line before the next prompt plus 2 minutes (reading the
@@ -231,6 +232,33 @@ A. **Open the chat an entry came from.** `DayEntryView.chatId` is set while the 
     `titleHint` as a quiet second line (`--iron`) while the description is empty.
     Plain: one press takes you back to the chat, to check what the time was for.
 B. **Joining blocks from the same place is deferred to phase 4**, first on its list.
+
+## Decisions after Ian's live test (2026-11-28, binding)
+
+33. **"Suggest from chat" (Ian: "take a very brief summary of the chat to provide some detail to the
+    description").** On demand only: a "Suggest from chat" button in the edit panel, shown when
+    `DayEntryView.suggestAllowed` (the entry has a `chatId`, the chat isn't personal by kind or project, and its
+    project isn't restricted, the same lookup as `hintAcceptable`, failing closed; no title hint needed). Never
+    automatic, never in bulk. `POST /api/time/day/:date/entries/:id/suggest` → `{ suggestion }`, owners and
+    scouts only. It runs the summary drafts' side copy of the chat (`ChatSummaryService.ask`, built on
+    `runDraft` in `server/engine/chat-summary.ts`): forked, `persistSession: false`, no tools, settings, hooks or
+    MCP, one turn, the chat's model, the draft timeout (`CHAT_DRAFT_TIMEOUT_MS`), refused while Claude is still
+    working in that chat, one at a time per chat. The prompt asks for one past-tense line about the work between
+    the entry's start and end (London time), plain UK English, at most 100 characters, no greeting, quotes,
+    client contact names, personal details or mention of Claude or AI. The answer is read defensively
+    (`server/time/suggest.ts`: first line with words, control and bidi characters stripped, bullets and quotes
+    taken off, cut to 100 on a word boundary; empty is a plain failure). The route reads the day and changes
+    nothing: the suggestion is not stored in the draft or any file under the data folder, not logged (failure
+    lines name the kind only) and never sent to Toolbox. In the panel: busy shows "Suggesting…" with
+    `aria-busy`; an empty Description is filled, unsaved, with focus moved there; a Description with words keeps
+    them and shows "Suggestion: …" with "Use this" (replaces, unsaved). Save makes it an ordinary, logged
+    description edit; the unsaved-work hold covers it until then. Errors show as `role="alert"` in the form.
+    Plain: Claude can suggest a line from the chat when you ask, and nothing is kept unless you save it.
+34. **Done rows (Ian: "show more obviously when a line has been dealt with").** An entry with a description and
+    an open work item (`!needsAttention`) shows a success tick (`check` icon, `--ok`) in a fixed 16px slot
+    before its text, with visually hidden "Done:" for screen readers; rows still to do leave the slot empty and
+    keep the placeholder look. When nothing needs attention the header says "All entries have a description
+    and work item".
 
 ## Contract
 

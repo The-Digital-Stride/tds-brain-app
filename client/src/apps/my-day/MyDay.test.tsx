@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   timeChangeEntry: vi.fn(),
   timeDeleteEntry: vi.fn(),
   timeConfirm: vi.fn(),
+  timeSuggest: vi.fn(),
 }));
 const openSettings = vi.hoisted(() => vi.fn());
 const openPast = vi.hoisted(() => vi.fn());
@@ -79,6 +80,16 @@ async function shown() {
   render(screenUi());
   await screen.findByText('Planning the launch');
 }
+
+describe('work items', () => {
+  it('asks again when the list came back empty while connected (a slow Toolbox just after Allow)', async () => {
+    api.timeWorkItems
+      .mockResolvedValueOnce({ items: [], fetchedAt: null })
+      .mockResolvedValue({ items: WORK_ITEMS, fetchedAt: '2026-11-28T08:00:00Z' });
+    await shown();
+    await vi.waitFor(() => expect(api.timeWorkItems).toHaveBeenCalledTimes(2));
+  });
+});
 
 describe('the day', () => {
   it('shows the date, status, total, entries, chips and totals by work item', async () => {
@@ -728,5 +739,125 @@ describe('chat titles and the chat link (decisions 32 and A)', () => {
     expect(form.getByText('Chat title: Homepage audit')).toBeTruthy();
     expect(form.queryByRole('button', { name: 'Use as description' })).toBeNull();
     expect(form.getByText(/restricted project/)).toBeTruthy();
+  });
+});
+
+describe('done rows (Ian, 2026-11-28)', () => {
+  it('ticks a row with a description and a work item, says "Done" to a screen reader, and leaves the rest', async () => {
+    const todo = entry({
+      id: 'b0000000-0000-4000-8000-000000000002',
+      values: { ...entry().values, startAt: '2026-11-27T13:00:00+00:00', description: '' },
+    });
+    const noItem = entry({
+      id: 'b0000000-0000-4000-8000-000000000003',
+      values: {
+        ...entry().values,
+        startAt: '2026-11-27T15:00:00+00:00',
+        description: 'Call',
+        workItemId: null,
+      },
+    });
+    api.timeDay.mockResolvedValue(day({ entries: [entry(), todo, noItem] }));
+    await shown();
+    const [done, empty, missing] = screen.getAllByRole('listitem') as [HTMLElement, HTMLElement, HTMLElement];
+    expect(done.getAttribute('data-done')).toBe('true');
+    expect(done.querySelector('.myday-state .icon')).not.toBeNull();
+    expect(within(done).getByRole('button', { name: /Done:\s*Planning the launch/ })).toBeTruthy();
+    for (const row of [empty, missing]) {
+      expect(row.getAttribute('data-done')).toBeNull();
+      // The slot is still there, empty, so the text lines up.
+      expect(row.querySelector('.myday-state')?.childElementCount).toBe(0);
+      expect(row.textContent).not.toContain('Done');
+    }
+    expect(within(empty).getByText('Add a description').className).toBe('myday-placeholder');
+    expect(screen.getByText('2 of 3 need a description or work item')).toBeTruthy();
+  });
+
+  it('says so in the header when every entry is done', async () => {
+    await shown();
+    expect(screen.getByText('All entries have a description and work item')).toBeTruthy();
+    expect(screen.queryByText(/need a description/)).toBeNull();
+  });
+
+  it('a closed work item is not done', async () => {
+    api.timeDay.mockResolvedValue(day({ entries: [entry({ workItemClosed: true })] }));
+    await shown();
+    expect(screen.getByRole('listitem').getAttribute('data-done')).toBeNull();
+  });
+});
+
+describe('Suggest from chat (decision 33)', () => {
+  const CHAT = '5d0c1a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b';
+  const blank = { ...entry().values, description: '' };
+  const fromChat = (over: Parameters<typeof entry>[0] = {}) =>
+    entry({ chatId: CHAT, suggestAllowed: true, values: blank, ...over });
+  const openForm = async () => {
+    render(screenUi());
+    fireEvent.click(await screen.findByText('Add a description'));
+    return within(await screen.findByRole('form', { name: 'Edit entry' }));
+  };
+
+  it('is offered only when suggestAllowed, with or without a title hint', async () => {
+    api.timeDay.mockResolvedValue(day({ entries: [fromChat({ titleHint: null })] }));
+    expect((await openForm()).getByRole('button', { name: 'Suggest from chat' })).toBeTruthy();
+    cleanup();
+    myDay.reset();
+    api.timeDay.mockResolvedValue(
+      day({ entries: [fromChat({ suggestAllowed: false, titleHint: 'Audit' })] }),
+    );
+    expect((await openForm()).queryByRole('button', { name: 'Suggest from chat' })).toBeNull();
+  });
+
+  it('shows a busy state, then fills an empty Description, unsaved', async () => {
+    let answer: (v: { suggestion: string }) => void = () => {};
+    api.timeSuggest.mockReturnValue(
+      new Promise((r) => {
+        answer = r;
+      }),
+    );
+    api.timeDay.mockResolvedValue(day({ entries: [fromChat()] }));
+    const form = await openForm();
+    fireEvent.click(form.getByRole('button', { name: 'Suggest from chat' }));
+    const busy = form.getByRole('button', { name: 'Suggesting…' });
+    expect(busy.getAttribute('aria-busy')).toBe('true');
+    expect(busy.getAttribute('aria-disabled')).toBe('true');
+    expect(api.timeSuggest).toHaveBeenCalledWith('2026-11-28', ID);
+    await act(async () => answer({ suggestion: 'Audited the homepage' }));
+    const box = form.getByLabelText('Description') as HTMLTextAreaElement;
+    expect(box.value).toBe('Audited the homepage');
+    expect(document.activeElement).toBe(box);
+    expect(form.getByRole('status').textContent).toContain('Check it, then save');
+    // Not saved: the person presses Save, and the unsaved-work hold covers it until then.
+    expect(api.timeChangeEntry).not.toHaveBeenCalled();
+    await waitFor(() => expect(dispatch).toHaveBeenCalledWith({ type: 'set-panel-dirty', dirty: true }));
+    expect(form.getByRole('button', { name: 'Suggest from chat' })).toBeTruthy();
+  });
+
+  it('keeps words already typed, offering the suggestion beneath with "Use this"', async () => {
+    api.timeSuggest.mockResolvedValue({ suggestion: 'Audited the homepage' });
+    api.timeDay.mockResolvedValue(day({ entries: [fromChat()] }));
+    const form = await openForm();
+    const box = form.getByLabelText('Description') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'My own words' } });
+    fireEvent.click(form.getByRole('button', { name: 'Suggest from chat' }));
+    expect(await form.findByText('Suggestion: Audited the homepage')).toBeTruthy();
+    expect(box.value).toBe('My own words');
+    fireEvent.click(form.getByRole('button', { name: 'Use this' }));
+    expect(box.value).toBe('Audited the homepage');
+    expect(form.queryByRole('button', { name: 'Use this' })).toBeNull();
+    expect(api.timeChangeEntry).not.toHaveBeenCalled();
+  });
+
+  it('shows a failure as an alert in the panel and leaves the box alone', async () => {
+    api.timeSuggest.mockRejectedValue(
+      new Error("Claude couldn't suggest a description this time. Try again."),
+    );
+    api.timeDay.mockResolvedValue(day({ entries: [fromChat()] }));
+    const form = await openForm();
+    fireEvent.click(form.getByRole('button', { name: 'Suggest from chat' }));
+    const alert = await form.findByRole('alert');
+    expect(alert.textContent).toBe("Claude couldn't suggest a description this time. Try again.");
+    expect((form.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('');
+    expect(form.getByRole('button', { name: 'Suggest from chat' }).getAttribute('aria-busy')).toBeNull();
   });
 });

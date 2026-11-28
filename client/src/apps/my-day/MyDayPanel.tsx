@@ -17,7 +17,12 @@ import {
   minutesError,
   nextNeedingAttention,
   START_ERROR,
+  SUGGEST_FROM_CHAT,
+  SUGGESTING,
+  SUGGESTION_ADDED,
+  suggestionWords,
   USE_AS_DESCRIPTION,
+  USE_SUGGESTION,
 } from './words.ts';
 
 const NEW_VALUES: EntryValues = {
@@ -86,6 +91,20 @@ function EntryForm({
   const [remember, setRemember] = useState(true);
   const [deleting, setDeleting] = useState(false);
   const [errors, setErrors] = useState<{ start?: string; minutes?: string }>({});
+  // "Suggest from chat" (decision 33): kept in this form only, never saved until the person presses Save.
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestion, setSuggestion] = useState<string | null>(null);
+  const [suggestError, setSuggestError] = useState<string | null>(null);
+  const [suggestNote, setSuggestNote] = useState('');
+  const latestDescription = useRef(description);
+  latestDescription.current = description;
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const descriptionBox = useRef<HTMLTextAreaElement>(null);
   const startBox = useRef<HTMLInputElement>(null);
   const minutesBox = useRef<HTMLInputElement>(null);
@@ -114,6 +133,8 @@ function EntryForm({
     setBillableTouched(false);
     setPriv(false);
     setErrors({});
+    setSuggestion(null);
+    setSuggestError(null);
   };
   useUnsavedWork(dirty, reset);
 
@@ -253,6 +274,35 @@ function EntryForm({
     });
   };
 
+  const canSuggest = entry !== null && entry.chatId !== null && entry.suggestAllowed;
+  /** Puts words into Description, unsaved (the unsaved-work hold then covers them), and focus there. */
+  const fillDescription = (text: string) => {
+    setDescription(text);
+    setSuggestion(null);
+    setSuggestNote(SUGGESTION_ADDED);
+    descriptionBox.current?.focus();
+  };
+  /**
+   * "Suggest from chat" (plan decision 33), only when pressed. An empty Description is filled with the
+   * suggestion; one that already has words keeps them, and the suggestion shows beneath with "Use this".
+   */
+  const suggest = async () => {
+    if (!entry || suggesting || busy) return;
+    setSuggesting(true);
+    setSuggestError(null);
+    setSuggestion(null);
+    setSuggestNote('');
+    const answer = await myDay.suggest(entry.id);
+    if (!mounted.current) return;
+    setSuggesting(false);
+    if ('error' in answer) {
+      setSuggestError(answer.error);
+      return;
+    }
+    if (latestDescription.current.trim() === '') fillDescription(answer.suggestion);
+    else setSuggestion(answer.suggestion);
+  };
+
   const times = entry ? endClock(original.startAt, original.minutes) : null;
   const when = times && originalClock ? `${originalClock}–${times}` : null;
   const headingId = `${id}-head`;
@@ -339,7 +389,13 @@ function EntryForm({
             <p className="hint" id={`${id}-hint`}>
               {chatTitleWords(hint)}
             </p>
-            {canUseHint ? (
+            {entry?.hintAcceptable === false ? <p className="hint">{HINT_RESTRICTED}</p> : null}
+          </div>
+        ) : null}
+        {/* The two ways to fill Description from the chat sit on one row (live test, 2026-11-28). */}
+        {(hint !== null && canUseHint) || canSuggest ? (
+          <div className="myday-suggest">
+            {hint !== null && canUseHint ? (
               <button
                 type="button"
                 className="btn"
@@ -351,8 +407,45 @@ function EntryForm({
                 {USE_AS_DESCRIPTION}
               </button>
             ) : null}
-            {entry?.hintAcceptable === false ? <p className="hint">{HINT_RESTRICTED}</p> : null}
+            {canSuggest ? (
+              <button
+                type="button"
+                className="btn"
+                data-size="small"
+                aria-busy={suggesting || undefined}
+                aria-disabled={suggesting || busy || undefined}
+                onClick={() => void suggest()}
+              >
+                {suggesting ? SUGGESTING : SUGGEST_FROM_CHAT}
+              </button>
+            ) : null}
           </div>
+        ) : null}
+        {suggestion !== null ? (
+          <div className="myday-title-hint">
+            <p className="hint" id={`${id}-suggestion`}>
+              {suggestionWords(suggestion)}
+            </p>
+            <button
+              type="button"
+              className="btn"
+              data-size="small"
+              aria-describedby={`${id}-suggestion`}
+              onClick={() => fillDescription(suggestion)}
+            >
+              {USE_SUGGESTION}
+            </button>
+          </div>
+        ) : null}
+        {suggestError ? (
+          <p className="error" role="alert">
+            {suggestError}
+          </p>
+        ) : null}
+        {canSuggest ? (
+          <p className="visually-hidden" role="status">
+            {suggestNote}
+          </p>
         ) : null}
       </div>
       {descriptionChanged && privateAllowed ? (

@@ -29,18 +29,20 @@ My day shows one day of your time. TDS Cortex builds it from when you were chatt
 2. Use the arrows or **Today** to move between days. You can go back about two months.
 3. Press an entry to change its description, work item, start time, minutes or billable setting. Press **Save**.
 4. Press **Add an entry** for time Cortex missed. Press **Refresh** to read your chats again.
-5. If it says **Connect to Toolbox**, press it and then press Allow in Toolbox. You only do this once in a while.
+5. If it says **Connect to Toolbox**, press it, then press Allow in Toolbox.
 6. Press **Confirm day** when the day looks right.
 
 ## Good to know
 
-- Cortex counts the time near your messages. It does not keep what you or Claude said, only when it happened.
-- The chat's own title is shown to you as a hint. It only reaches Toolbox if you press **Use as description**.
-- The chat button at the end of an entry opens the chat it came from.
+- Cortex counts the time near your messages. It keeps when they happened, not what was said.
+- **Suggest from chat** has Claude read that chat and suggest a one-line description. It only runs when you press it. Nothing is kept or sent unless you save it.
+- The chat's title is shown as a hint. It only reaches Toolbox if you press **Use as description**.
+- A tick marks an entry with a description and work item.
+- The chat button on an entry opens its chat.
 - **Refresh** keeps your descriptions and work items. Times follow your chats until you change them yourself.
 - Personal chats are never counted for a client.
 - A confirmed day can be changed later. It then shows **Changed since confirmed** until you confirm it again.
-- If the send fails, your day stays on this Mac. Press **Confirm day** again.
+- If the send fails, your day stays on this Mac. Confirm it again.
 - Before a day is first confirmed, you can tick **This removes private detail** when you change a description. After that, an admin removes old wording in Toolbox.
 - An owner or scout sets the Toolbox address in Settings.
 

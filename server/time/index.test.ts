@@ -4,8 +4,16 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ChatScope } from '../../shared/chat-places-contract.ts';
 import type { DaySubmission, StoredDay, TokenStore, WireWorkItem } from '../../shared/time-contract.ts';
+import { ChatDraftError, DRAFT_CHAT_BUSY, DRAFT_TOO_LONG } from '../engine/chat-summary.ts';
 import { writeConnectionFile } from './connection.ts';
-import { createTimeService, type TimeServiceDeps } from './index.ts';
+import {
+  createTimeService,
+  SUGGEST_FAILED,
+  SUGGEST_NO_CHAT,
+  SUGGEST_REFUSED,
+  SUGGEST_TOO_LONG,
+  type TimeServiceDeps,
+} from './index.ts';
 import type { TranscriptTimes } from './transcript-times.ts';
 
 const ORIGIN = 'http://localhost:3000';
@@ -416,5 +424,167 @@ describe('TimeService: chat titles stay in the view (decision 32)', () => {
       },
     });
     expect((await time.day(DAY)).entries[0]).toMatchObject({ titleHint: null, chatId: null });
+  });
+});
+
+describe('TimeService: Suggest from chat (decision 33)', () => {
+  const SUGGESTION = 'Rewrote the Rubber4Roofs pricing page copy';
+  const listed = { chatTitles: async () => new Map([['chat-1', {}]]) };
+  /** Every file under the data folder, path → contents. */
+  const snapshot = async (dir: string, out = new Map<string, string>()): Promise<Map<string, string>> => {
+    const { readdir, readFile, stat } = await import('node:fs/promises');
+    for (const name of await readdir(dir)) {
+      const p = join(dir, name);
+      if ((await stat(p)).isDirectory()) await snapshot(p, out);
+      else out.set(p, await readFile(p, 'utf8'));
+    }
+    return out;
+  };
+
+  it('offers it for a listed chat with no title hint, and answers the parsed line', async () => {
+    const asked: Array<[string, string]> = [];
+    const time = service({
+      fetch: fakeToolbox({}).fetchFn,
+      ...listed,
+      askChat: async (chatId, prompt) => {
+        asked.push([chatId, prompt]);
+        return `${SUGGESTION}\nA second line Claude added`;
+      },
+    });
+    const day = await time.day(DAY);
+    expect(day.entries[0]).toMatchObject({ titleHint: null, chatId: 'chat-1', suggestAllowed: true });
+    const id = day.entries[0]?.id as string;
+    expect(await time.suggest(DAY, id)).toEqual({ suggestion: SUGGESTION });
+    expect(asked[0]?.[0]).toBe('chat-1');
+    // The chat ran 09:58-10:08 in London (GMT in November).
+    expect(asked[0]?.[1]).toContain('between 09:58 and 10:08 (London time) on Saturday 28 November 2026');
+  });
+
+  it('writes nothing to the data folder, logs no text and sends nothing to Toolbox', async () => {
+    const lines: string[] = [];
+    const toolbox = fakeToolbox({});
+    const time = service({
+      fetch: toolbox.fetchFn,
+      log: (l) => lines.push(l),
+      ...listed,
+      askChat: async () => SUGGESTION,
+    });
+    const id = (await time.day(DAY)).entries[0]?.id as string;
+    const before = await snapshot(dataDir);
+    const callsBefore = toolbox.calls.length;
+    await time.suggest(DAY, id);
+    expect(await snapshot(dataDir)).toEqual(before);
+    expect(toolbox.calls.length).toBe(callsBefore);
+    expect(lines.join('\n')).not.toContain('Rubber4Roofs pricing');
+    // Confirming the day afterwards sends no trace of it either.
+    await time.changeEntry(DAY, id, { workItemId: ITEM.id });
+    await time.confirm(DAY);
+    expect(JSON.stringify(toolbox.calls)).not.toContain('pricing page');
+    expect(JSON.stringify([...(await snapshot(dataDir)).values()])).not.toContain('pricing page');
+  });
+
+  it('refuses a restricted project, a failed lookup, a personal chat, and a chat no longer listed', async () => {
+    const places = new Map<string, ChatScope>([
+      ['chat-1', { client: 'rubber4roofs', project: 'rubber4roofs/seo' }],
+    ]);
+    let asked = 0;
+    const askChat = async () => {
+      asked++;
+      return SUGGESTION;
+    };
+    const refusedWith = async (deps: Partial<TimeServiceDeps>) => {
+      rmSync(join(dataDir, 'time/days'), { recursive: true, force: true });
+      const time = service({ fetch: fakeToolbox({}).fetchFn, ...listed, askChat, ...deps });
+      const entry = (await time.day(DAY)).entries[0];
+      const err = await time.suggest(DAY, entry?.id as string).catch((e: unknown) => e);
+      return { allowed: entry?.suggestAllowed, err };
+    };
+    const restricted = await refusedWith({
+      chatPlaces: { all: async () => places },
+      projectRestricted: async () => true,
+    });
+    expect(restricted).toEqual({ allowed: false, err: { code: 'bad-request', message: SUGGEST_REFUSED } });
+    const failing = await refusedWith({
+      chatPlaces: { all: async () => places },
+      projectRestricted: async () => {
+        throw new Error('index unreadable');
+      },
+    });
+    expect(failing.allowed).toBe(false);
+    expect(failing.err).toMatchObject({ code: 'bad-request' });
+    const open = await refusedWith({
+      chatPlaces: { all: async () => places },
+      projectRestricted: async () => false,
+    });
+    expect(open).toEqual({ allowed: true, err: { suggestion: SUGGESTION } });
+    const gone = await refusedWith({ chatTitles: async () => new Map() });
+    expect(gone).toEqual({ allowed: false, err: { code: 'bad-request', message: SUGGEST_NO_CHAT } });
+    expect(asked).toBe(1);
+  });
+
+  it('a chat marked personal since (an edited entry stays) is never read', async () => {
+    let personal = new Set<string>();
+    let asked = 0;
+    const time = service({
+      fetch: fakeToolbox({}).fetchFn,
+      ...listed,
+      chatKinds: { personal: async () => personal },
+      askChat: async () => {
+        asked++;
+        return SUGGESTION;
+      },
+    });
+    const id = (await time.day(DAY)).entries[0]?.id as string;
+    await time.changeEntry(DAY, id, { description: 'Kept' });
+    personal = new Set(['chat-1']);
+    const err = await time.suggest(DAY, id).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'bad-request', message: SUGGEST_REFUSED });
+    expect(asked).toBe(0);
+  });
+
+  it('maps busy, too long, empty and other failures to plain messages, logging only the kind', async () => {
+    const lines: string[] = [];
+    let fail: unknown = null;
+    let reply = SUGGESTION;
+    const time = service({
+      fetch: fakeToolbox({}).fetchFn,
+      log: (l) => lines.push(l),
+      ...listed,
+      askChat: async () => {
+        if (fail) throw fail;
+        return reply;
+      },
+    });
+    const id = (await time.day(DAY)).entries[0]?.id as string;
+    const tryIt = () => time.suggest(DAY, id).catch((e: unknown) => e);
+    fail = new ChatDraftError('busy', DRAFT_CHAT_BUSY);
+    expect(await tryIt()).toEqual({ code: 'busy', message: DRAFT_CHAT_BUSY });
+    fail = new ChatDraftError('internal', DRAFT_TOO_LONG);
+    expect(await tryIt()).toEqual({ code: 'failed', message: SUGGEST_TOO_LONG });
+    fail = new Error('the chat said something secret');
+    expect(await tryIt()).toEqual({ code: 'failed', message: SUGGEST_FAILED });
+    fail = null;
+    reply = '  \n "" \n';
+    expect(await tryIt()).toEqual({ code: 'failed', message: SUGGEST_FAILED });
+    expect(lines.filter((l) => l.startsWith('A description suggestion failed'))).toEqual([
+      'A description suggestion failed (busy).',
+      'A description suggestion failed (internal).',
+      'A description suggestion failed (internal).',
+      'A description suggestion failed (empty).',
+    ]);
+    expect(lines.join('\n')).not.toContain('secret');
+  });
+
+  it('an unknown entry is not-found; a day out of range is refused', async () => {
+    const time = service({ fetch: fakeToolbox({}).fetchFn, ...listed, askChat: async () => SUGGESTION });
+    await time.day(DAY);
+    expect(
+      await time.suggest(DAY, '00000000-0000-4000-8000-00000000ffff').catch((e: unknown) => e),
+    ).toMatchObject({
+      code: 'not-found',
+    });
+    expect(await time.suggest('2026-12-01', 'x').catch((e: unknown) => e)).toMatchObject({
+      code: 'bad-request',
+    });
   });
 });

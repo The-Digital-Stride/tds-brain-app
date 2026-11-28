@@ -125,6 +125,9 @@ export const myDay = {
       const day = await api.timeDay(date);
       if (token !== dayToken) return;
       set({ day, dayState: 'ready' });
+      // An empty list while connected usually means the last fetch failed (a Toolbox slow to answer just after
+      // Allow, for one): ask again rather than leave Work item with only "None" (live test, 2026-11-28).
+      if (connected(state.status) && state.workItems.length === 0) await myDay.loadWorkItems();
     } catch (err) {
       if (token !== dayToken) return;
       set({ day: null, dayState: 'error', dayError: failureText(err) });
@@ -166,6 +169,21 @@ export const myDay = {
   addEntry: (req: AddEntryRequest) => myDay.change((d) => api.timeAddEntry(d, req)),
   saveEntry: (id: string, req: EntryPatchRequest) => myDay.change((d) => api.timeChangeEntry(d, id, req)),
   deleteEntry: (id: string, asPrivate: boolean) => myDay.change((d) => api.timeDeleteEntry(d, id, asPrivate)),
+
+  /**
+   * "Suggest from chat" (plan decision 33): Claude's one-line suggestion for an entry, or the plain reason
+   * there isn't one. Changes nothing, here or on the server; the edit form decides what to do with it.
+   */
+  async suggest(id: string): Promise<{ suggestion: string } | { error: string }> {
+    const date = state.date;
+    if (!date) return { error: 'Something went wrong. Try again.' };
+    try {
+      const { suggestion } = await api.timeSuggest(date, id);
+      return { suggestion };
+    } catch (err) {
+      return { error: failureText(err) };
+    }
+  },
 
   async confirm(): Promise<void> {
     const date = state.date;

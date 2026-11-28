@@ -36,16 +36,18 @@ import {
   type WireWorkItem,
   type WorkItemsAnswer,
 } from '../../shared/time-contract.ts';
+import { ChatDraftError, DRAFT_TOO_LONG } from '../engine/chat-summary.ts';
 import { addEntry, deleteEntry, type EditResult, editEntry } from './changes.ts';
 import { chatBlocks } from './chat-blocks.ts';
 import type { ChatTitleSource } from './chat-titles.ts';
 import { createConnectFlow } from './connect.ts';
 import { createConnection } from './connection.ts';
 import { createDayStore, emptyDraft, isWorkDate, londonDate } from './day-store.ts';
-import { dayView } from './day-view.ts';
+import { type DayViewOptions, dayView, suggestAllowed } from './day-view.ts';
 import { applyRemember, assign, createLinksStore } from './links.ts';
 import { type CaptureBlock, canAutoRefresh, mergeCapture } from './merge-capture.ts';
 import { adoptStoredDay, applyResult, buildSubmission, markPending } from './submit.ts';
+import { buildSuggestPrompt, parseSuggestion } from './suggest.ts';
 import { createKeychainTokenStore } from './token-store.ts';
 import { createToolboxClient } from './toolbox-client.ts';
 import { createTranscriptReader, type TranscriptTimes } from './transcript-times.ts';
@@ -60,6 +62,12 @@ const MSG_ENV_ADDRESS =
 const MSG_BAD_DAY = 'Pick a day from the last 62 days, up to today.';
 const MSG_NOT_CONNECTED = 'Connect to Toolbox to confirm this day.';
 const MSG_NOT_SENT = 'Not sent. Your day is kept on this Mac; try again.';
+export const SUGGEST_FAILED = "Claude couldn't suggest a description this time. Try again.";
+export const SUGGEST_TOO_LONG = 'This chat is too long for Claude to read. Type the description yourself.';
+export const SUGGEST_NO_CHAT = "This entry's chat isn't in Cortex any more, so Claude can't read it.";
+export const SUGGEST_REFUSED =
+  'This chat is personal or in a restricted project, so type the description yourself.';
+const MSG_NO_ENTRY = "That entry isn't in this day any more.";
 const NOT_SENT_BY_KIND: Record<string, string> = {
   network: "Not sent: Toolbox couldn't be reached. Your day is kept on this Mac; try again.",
   server: 'Not sent: Toolbox had a problem. Your day is kept on this Mac; try again.',
@@ -91,6 +99,12 @@ export interface TimeServiceDeps {
   /** A project card says `visibility: restricted`. Absent or failing counts as restricted (no one-click use). */
   projectRestricted?: (key: ProjectKey) => Promise<boolean>;
   clientNames: () => Promise<Map<string, string>>;
+  /**
+   * Decision 33: one answer from a side copy of a chat (`ChatSummaryService.ask` in
+   * server/engine/chat-summary.ts), only when the person presses "Suggest from chat". Throws ChatDraftError.
+   * Absent: a suggestion fails with a plain message.
+   */
+  askChat?: (chatId: string, prompt: string) => Promise<string>;
   openBrowser: (url: string) => void;
   /** Tests. */
   tokens?: TokenStore;
@@ -202,6 +216,8 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
         itemsFetchedAt = now().toISOString();
         fetchedThisRun = true;
         await saveItems(items, itemsFetchedAt);
+      } else {
+        log(`The Toolbox work item list could not be fetched (${answer.kind}).`);
       }
     }
     return items ?? [];
@@ -263,11 +279,10 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
   }
 
   async function view(draft: DayDraft, list: WireWorkItem[], extraNotes: string[] = []): Promise<DayView> {
-    const [names, titles, chats, restricted] = await Promise.all([
+    const [names, titles, chatOpts] = await Promise.all([
       deps.clientNames(),
       projectTitles(draft),
-      chatTitles(draft),
-      restrictedProjects(draft),
+      chatOptions(draft),
     ]);
     const labelFor = (place: ChatPlace): string | null => {
       if (place.project) return titles.get(place.project) ?? null;
@@ -277,9 +292,25 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
       connected: connection.connectedOrigin() !== null,
       captureNotes: [...extraNotes, ...(captureNotes.get(draft.workDate) ?? [])],
       workItemsKnown: items !== null,
+      ...chatOpts,
+    });
+  }
+
+  /** What the view (and "Suggest from chat") knows of the day's chats: listed, restricted, personal. */
+  async function chatOptions(
+    draft: DayDraft,
+  ): Promise<Required<Pick<DayViewOptions, 'chats' | 'restricted' | 'personalChat'>>> {
+    const [chats, restricted, personal] = await Promise.all([
+      chatTitles(draft),
+      restrictedProjects(draft),
+      // Unreadable kinds: every chat counts as personal here, so nothing is offered to Claude to read.
+      deps.chatKinds.personal().catch(() => null),
+    ]);
+    return {
       chats,
       restricted: (place) => !!place.project && restricted.has(place.project),
-    });
+      personalChat: (chatId) => personal === null || personal.has(chatId),
+    };
   }
 
   /** The day's chats Cortex still lists (decision A), with their title sources (decision 32). View only. */
@@ -348,10 +379,7 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
     });
     const result = outcome as EditResult | null;
     if (!result || !result.ok) {
-      throw serviceError(
-        result?.code ?? 'not-found',
-        result?.message ?? "That entry isn't in this day any more.",
-      );
+      throw serviceError(result?.code ?? 'not-found', result?.message ?? MSG_NO_ENTRY);
     }
     return { draft: draft ?? result.draft, entry: result };
   }
@@ -508,6 +536,51 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
           : { outcome: 'not-sent', day, message: day.dayProblems[0] ?? MSG_NOT_SENT };
       }
       return { outcome: answer.code, day };
+    },
+
+    // Decision 33: reads the day and the chat, writes nothing. The suggestion goes back to the screen only:
+    // never into the draft, a file, a log line or Toolbox. Failures log their kind, never any text.
+    async suggest(workDate, id) {
+      checkDay(workDate);
+      const { draft } = await current(workDate);
+      const entry = draft.entries.find((e) => e.id === id && !e.deleted);
+      if (!entry) throw serviceError('not-found', MSG_NO_ENTRY);
+      const captured = entry.captured;
+      if (!captured) throw serviceError('bad-request', SUGGEST_NO_CHAT);
+      const opts = await chatOptions(draft);
+      if (!opts.chats.has(captured.chatId)) throw serviceError('bad-request', SUGGEST_NO_CHAT);
+      if (!suggestAllowed(entry, true, opts)) throw serviceError('bad-request', SUGGEST_REFUSED);
+      if (!deps.askChat) {
+        log('A description suggestion failed (unavailable).');
+        throw serviceError('failed', SUGGEST_FAILED);
+      }
+      // The entry's own times, or capture's when the person has cleared its clock time.
+      const timed = entry.values.startAt !== null;
+      const prompt = buildSuggestPrompt({
+        workDate,
+        startAt: timed ? entry.values.startAt : captured.startAt,
+        minutes: timed ? entry.values.minutes : captured.minutes,
+      });
+      let reply: string;
+      try {
+        reply = await deps.askChat(captured.chatId, prompt);
+      } catch (err) {
+        const kind = err instanceof ChatDraftError ? err.code : 'internal';
+        log(`A description suggestion failed (${kind}).`);
+        if (err instanceof ChatDraftError) {
+          if (err.code === 'busy') throw serviceError('busy', err.message);
+          if (err.code === 'not-found') throw serviceError('not-found', SUGGEST_NO_CHAT);
+          if (err.code === 'engine-missing') throw serviceError('failed', err.message);
+          if (err.message === DRAFT_TOO_LONG) throw serviceError('failed', SUGGEST_TOO_LONG);
+        }
+        throw serviceError('failed', SUGGEST_FAILED);
+      }
+      const suggestion = parseSuggestion(reply);
+      if (suggestion === null) {
+        log('A description suggestion failed (empty).');
+        throw serviceError('failed', SUGGEST_FAILED);
+      }
+      return { suggestion };
     },
   };
 }

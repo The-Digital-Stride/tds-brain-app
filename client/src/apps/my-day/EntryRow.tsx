@@ -6,7 +6,9 @@ import {
   certaintyWords,
   chatTitleWords,
   DESCRIPTION_PLACEHOLDER,
+  DONE_WORDS,
   endClock,
+  isDone,
   londonClock,
   openChatLabel,
   sourceWords,
@@ -41,6 +43,7 @@ export function EntryRow({
   const name = workItemName(v.workItemId, items);
   const certainty = certaintyWords(entry.certainty);
   const description = v.description.trim();
+  const done = isDone(entry);
   // The work item is named only once there is one; an empty slot is left to the day's "need attention" line.
   const itemWords = entry.workItemClosed
     ? 'Work item no longer listed'
@@ -57,6 +60,7 @@ export function EntryRow({
   return (
     <li
       className="line myday-row"
+      data-done={done || undefined}
       data-current={current || undefined}
       aria-current={current ? 'true' : undefined}
     >
@@ -73,6 +77,15 @@ export function EntryRow({
             <Duration minutes={v.minutes} />
           </span>
         </span>
+        {/* A fixed slot, so text lines up either way: an empty ring while to do, a filled tick when done. */}
+        <span className="myday-state" data-done={done || undefined}>
+          {done ? (
+            <>
+              <Icon name="check" size={12} />
+              <span className="visually-hidden">{DONE_WORDS}</span>
+            </>
+          ) : null}
+        </span>
         <span className="line-text">
           <span className="line-title">
             {description ? description : <span className="myday-placeholder">{DESCRIPTION_PLACEHOLDER}</span>}
@@ -84,7 +97,7 @@ export function EntryRow({
             {meta.map((m, i) => (
               <span key={m}>
                 {i > 0 ? (
-                  <span className="todo-sep" aria-hidden="true">
+                  <span className="myday-sep" aria-hidden="true">
                     {' · '}
                   </span>
                 ) : null}

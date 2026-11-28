@@ -52,6 +52,23 @@ export interface DayViewOptions {
   chats?: ChatTitles;
   /** The place is a restricted project, so a hint is shown with no one-click use. Absent: never restricted. */
   restricted?: (place: ChatPlace) => boolean;
+  /** A chat marked personal (decision 33: never offered to "Suggest from chat"). Absent: none is. */
+  personalChat?: (chatId: string) => boolean;
+}
+
+/**
+ * Whether "Suggest from chat" may read this entry's chat (decision 33): Cortex still lists the chat, it isn't
+ * personal (by kind or a personal project) and its project isn't restricted. Shared by the view and the route.
+ */
+export function suggestAllowed(
+  e: DraftEntry,
+  chatListed: boolean,
+  opts: Pick<DayViewOptions, 'restricted' | 'personalChat'>,
+): boolean {
+  if (!e.captured || !chatListed) return false;
+  if (e.place?.project?.startsWith('personal/')) return false;
+  if (opts.personalChat?.(e.captured.chatId)) return false;
+  return !(e.place !== null && (opts.restricted?.(e.place) ?? false));
 }
 
 export type LabelFor = (place: ChatPlace) => string | null;
@@ -127,6 +144,7 @@ export function dayView(
       evidence: fromChat ? (placeLabel ? `Cortex chat: ${placeLabel}` : 'Cortex chat') : null,
       titleHint: hint,
       hintAcceptable: hint !== null && !restricted,
+      suggestAllowed: suggestAllowed(e, chatId !== null, opts),
       chatId,
       claudeMinutes: e.captured ? e.captured.claudeMinutes : null,
       missing: e.missing,

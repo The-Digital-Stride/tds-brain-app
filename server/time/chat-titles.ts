@@ -33,8 +33,8 @@ function isControl(code: number): boolean {
   );
 }
 
-/** Every control character as a space, then one line with single spaces. */
-function oneLine(text: string): string {
+/** Every control character as a space, then one line with single spaces (also for decision 33's suggestions). */
+export function oneLine(text: string): string {
   let out = '';
   for (const ch of text) out += isControl(ch.codePointAt(0) ?? 0) ? ' ' : ch;
   return out.replace(/\s+/g, ' ').trim();

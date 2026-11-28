@@ -147,7 +147,9 @@ export const CHAT_TIME = {
 
 /**
  * What the transcript reader keeps from one jsonl line. Never text, titles, paths or tool detail (a chat's
- * title reaches the screen only as `DayEntryView.titleHint`, from Cortex's sessions list, decision 32).
+ * title reaches the screen only as `DayEntryView.titleHint`, from Cortex's sessions list, decision 32). The
+ * reader never reads what was said; only "Suggest from chat" (decision 33) has Claude read a chat, when the
+ * person presses it, through a side copy of the chat, and nothing from that is kept.
  * Only top-level `<id>.jsonl` files are read (subagent files under `<id>/subagents/` are not). A `prompt` is a
  * `user` line that is a person's turn: not a tool result, not `isMeta`, not a compaction summary, not a
  * sidechain, and not machine-made (`promptSource` other than a person's, e.g. `system` task notifications;
@@ -312,6 +314,8 @@ export const TIME_ROUTES = {
   refresh: (date: string) => `/api/time/day/${date}/refresh`,
   entries: (date: string) => `/api/time/day/${date}/entries`,
   entry: (date: string, id: string) => `/api/time/day/${date}/entries/${id}`,
+  /** `POST` → SuggestAnswer (decision 33). Changes nothing: the suggestion is not stored, logged or sent. */
+  suggest: (date: string, id: string) => `/api/time/day/${date}/entries/${id}/suggest`,
   confirm: (date: string) => `/api/time/day/${date}/confirm`,
 } as const;
 
@@ -368,6 +372,11 @@ export interface DayEntryView {
   /** "Use as description" is offered: there is a hint and the chat's project isn't restricted (decision 32.4). */
   hintAcceptable: boolean;
   /**
+   * "Suggest from chat" is offered (decision 33): the entry has a `chatId`, the chat isn't personal and its
+   * project isn't restricted (the same lookup as `hintAcceptable`, failing closed). Needs no title hint.
+   */
+  suggestAllowed: boolean;
+  /**
    * The sdkSessionId of the chat this came from, while Cortex still lists that chat (decision A), so the
    * screen can open it. Null otherwise. View only: never sent to Toolbox.
    */
@@ -419,6 +428,16 @@ export interface EntryPatchRequest {
   remember?: boolean;
 }
 
+/**
+ * `POST day/:date/entries/:id/suggest` (decision 33): a one-line description Claude suggests from the entry's
+ * chat, at most SUGGESTION_MAX_CHARS. Shown in the edit panel only; it reaches the day only if the person
+ * saves it (an ordinary description edit). Never stored, logged or sent by the server.
+ */
+export interface SuggestAnswer {
+  suggestion: string;
+}
+export const SUGGESTION_MAX_CHARS = 100;
+
 /** `DELETE day/:date/entries/:id?private=1`. */
 export interface EntryDeleteQuery {
   private?: boolean;
@@ -456,11 +475,20 @@ export interface TimeService {
   changeEntry(workDate: string, id: string, req: EntryPatchRequest): Promise<DayView>;
   deleteEntry(workDate: string, id: string, opts: EntryDeleteQuery): Promise<DayView>;
   confirm(workDate: string): Promise<ConfirmAnswer>;
+  /**
+   * Decision 33: Claude reads a side copy of the entry's chat and suggests a description. Reads the day,
+   * writes nothing. Throws TimeServiceError: bad-request (no chat, personal or restricted), not-found, busy
+   * (Claude is still working in that chat), failed.
+   */
+  suggest(workDate: string, id: string): Promise<SuggestAnswer>;
 }
 
-/** Thrown by TimeService for a bad request (400), unknown entry (404) or a day out of range (400). */
+/**
+ * Thrown by TimeService for a bad request (400), unknown entry (404), a day out of range (400), a chat Claude
+ * is still working in (`busy`, 409) or a suggestion that didn't come (`failed`, 500, message kept).
+ */
 export interface TimeServiceError {
-  code: 'bad-request' | 'not-found';
+  code: 'bad-request' | 'not-found' | 'busy' | 'failed';
   message: string;
 }
 

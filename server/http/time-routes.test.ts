@@ -56,6 +56,7 @@ function fake(): TimeService {
     changeEntry: rec('changeEntry', DAY),
     deleteEntry: rec('deleteEntry', DAY),
     confirm: rec('confirm', { outcome: 'confirmed', day: DAY, repeated: false }),
+    suggest: rec('suggest', { suggestion: 'Planned the launch' }),
   } as unknown as TimeService;
 }
 
@@ -282,5 +283,51 @@ describe('errors from the service', () => {
     expect(JSON.stringify(reply.json)).not.toContain('secret');
     expect(logged.join(' ')).not.toContain('secret');
     expect(logged.join(' ')).not.toContain(DATE);
+  });
+});
+
+describe('Suggest from chat (decision 33)', () => {
+  it('answers the suggestion for an owner or scout, through the service only', async () => {
+    for (const r of ['owner', 'scout'] as const) {
+      role = r;
+      calls = [];
+      const reply = await send(TIME_ROUTES.suggest(DATE, ID), 'POST');
+      expect(reply.status).toBe(200);
+      expect(reply.cache).toBe('no-store');
+      expect(reply.json).toEqual({ suggestion: 'Planned the launch' });
+      expect(calls).toEqual([['suggest', DATE, ID]]);
+    }
+    // Never logged.
+    expect(logged.join(' ')).not.toContain('Planned');
+  });
+
+  it.each(['team', 'unknown'] as const)('answers 404 for a %s and never asks', async (r) => {
+    role = r;
+    expect((await send(TIME_ROUTES.suggest(DATE, ID), 'POST')).status).toBe(404);
+    expect(calls).toEqual([]);
+  });
+
+  it('refuses a bad date or id, the wrong method, and suggest on anything but an entry', async () => {
+    expect((await send(TIME_ROUTES.suggest('2026-02-30', ID), 'POST')).status).toBe(400);
+    expect((await send(TIME_ROUTES.suggest(DATE, 'nope'), 'POST')).status).toBe(400);
+    expect((await send(TIME_ROUTES.suggest(DATE, ID.toUpperCase()), 'POST')).status).toBe(400);
+    expect((await send(TIME_ROUTES.suggest(DATE, ID), 'GET')).status).toBe(405);
+    expect((await send(`/api/time/day/${DATE}/refresh/${ID}/suggest`, 'POST')).status).toBe(404);
+    expect((await send(`${TIME_ROUTES.suggest(DATE, ID)}/more`, 'POST')).status).toBe(404);
+    expect(calls).toEqual([]);
+  });
+
+  it('maps busy to 409 and failed to 500, keeping the plain message and logging nothing', async () => {
+    failWith = { code: 'busy', message: 'Claude is still working in this chat.' };
+    const busy = await send(TIME_ROUTES.suggest(DATE, ID), 'POST');
+    expect(busy.status).toBe(409);
+    expect(busy.json.error).toEqual({ code: 'busy', message: 'Claude is still working in this chat.' });
+    failWith = { code: 'failed', message: "Claude couldn't suggest a description this time. Try again." };
+    const failed = await send(TIME_ROUTES.suggest(DATE, ID), 'POST');
+    expect(failed.status).toBe(500);
+    expect(failed.json.error?.message).toBe("Claude couldn't suggest a description this time. Try again.");
+    failWith = { code: 'bad-request', message: 'This chat is personal or in a restricted project.' };
+    expect((await send(TIME_ROUTES.suggest(DATE, ID), 'POST')).status).toBe(400);
+    expect(logged).toEqual([]);
   });
 });

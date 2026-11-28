@@ -553,6 +553,70 @@ describe('chat summary service: draft', () => {
   });
 });
 
+describe('chat summary service: ask (My day, decision 33)', () => {
+  it('runs the same side copy with the given prompt and answers the reply as it came', async () => {
+    const t = service({
+      script: async function* () {
+        yield result('Wrote the launch plan.\nSecond line');
+      },
+    });
+    const reply = await t.svc.ask(CHAT, 'One line, please.', 'A description suggestion');
+    expect(reply).toBe('Wrote the launch plan.\nSecond line');
+    expect(t.calls[0]?.options).toMatchObject({
+      resume: CHAT,
+      forkSession: true,
+      persistSession: false,
+      maxTurns: 1,
+      tools: [],
+      settingSources: [],
+      strictMcpConfig: true,
+      model: 'sonnet',
+    });
+    expect(t.calls[0]?.prompt).toBe('One line, please.');
+    expect(t.calls[0]?.closed).toBe(true);
+    // Nothing counted towards a saved summary, and no reply text in the log.
+    expect(t.counted.n).toBe(0);
+    expect(t.logs.join(' ')).not.toContain('launch');
+  });
+
+  it('refuses while Claude is working in the chat, and for a chat not on this Mac', async () => {
+    const busy = service({ script: async function* () {}, source: { busy: true } });
+    const err = await refusal(busy.svc.ask(CHAT, 'p', 'A description suggestion'));
+    expect([err.code, err.message]).toEqual(['busy', DRAFT_CHAT_BUSY]);
+    expect(busy.calls).toHaveLength(0);
+    const gone = service({ script: async function* () {}, owns: false });
+    expect((await refusal(gone.svc.ask(CHAT, 'p', 'x'))).code).toBe('not-found');
+    expect((await refusal(gone.svc.ask('not-a-uuid', 'p', 'x'))).code).toBe('not-found');
+  });
+
+  it('a timeout fails it, closes the query and logs its own label', async () => {
+    const t = service({ script: () => 'hang', timeoutMs: 30 });
+    const err = await refusal(t.svc.ask(CHAT, 'p', 'A description suggestion'));
+    expect([err.code, err.message]).toEqual(['internal', DRAFT_FAILED]);
+    expect(t.calls[0]?.closed).toBe(true);
+    expect(t.logs).toContain('A description suggestion took too long and was stopped.');
+  });
+
+  it('one ask per chat at a time, and a running ask never blocks a draft', async () => {
+    let finish: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      finish = r;
+    });
+    const t = service({
+      script: async function* () {
+        await gate;
+        yield result(GOOD);
+      },
+    });
+    const first = t.svc.ask(CHAT, 'p', 'x');
+    expect((await refusal(t.svc.ask(CHAT, 'p', 'x'))).code).toBe('busy');
+    const draft = t.svc.draft(INPUT);
+    finish();
+    await expect(first).resolves.toBe(GOOD);
+    await expect(draft).resolves.toMatchObject({ chat: CHAT });
+  });
+});
+
 describe('chat summary service: saved and unsaved', () => {
   const placed = (chat: string, project: string, at: string, replying = false): PlacedChat => ({
     chat,

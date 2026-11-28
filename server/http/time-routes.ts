@@ -19,7 +19,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ISO_WITH_OFFSET = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
 const MAX_ID_LENGTH = 100;
 const MAX_ADDRESS_LENGTH = 200;
-const DAY_PATH = /^\/api\/time\/day\/(\d{4}-\d{2}-\d{2})(?:\/(refresh|confirm|entries)(?:\/([^/]+))?)?$/;
+const DAY_PATH =
+  /^\/api\/time\/day\/(\d{4}-\d{2}-\d{2})(?:\/(refresh|confirm|entries)(?:\/([^/]+)(?:\/(suggest))?)?)?$/;
 
 const NOT_FOUND = 'There is nothing at that address.';
 const bad = (message: string) => new HttpError(400, 'bad-request', message);
@@ -150,6 +151,9 @@ function failure(err: unknown, ctx: TimeRouteContext, path: string): HttpError {
   if (isObject(err) && typeof err.message === 'string') {
     if (err.code === 'bad-request') return new HttpError(400, 'bad-request', err.message);
     if (err.code === 'not-found') return new HttpError(404, 'not-found', err.message);
+    // "Suggest from chat" (decision 33): the service has logged the kind; the message is fit to show.
+    if (err.code === 'busy') return new HttpError(409, 'busy', err.message);
+    if (err.code === 'failed') return new HttpError(500, 'internal', err.message);
   }
   ctx.log(`A My day request failed unexpectedly (${path}).`);
   return new HttpError(
@@ -212,6 +216,14 @@ export async function timeRoute(
     const date = dayOf(m[1]);
     const part = m[2];
     const id = m[3];
+    if (m[4] === 'suggest') {
+      if (part !== 'entries') throw new HttpError(404, 'not-found', NOT_FOUND);
+      if (method !== 'POST') throw notAllowed();
+      const entryId = entryIdOf(id ?? '');
+      await readJson(req);
+      answer(await time.suggest(date, entryId));
+      return true;
+    }
     if (!part) {
       if (method !== 'GET') throw notAllowed();
       answer(await time.day(date));

@@ -45,10 +45,12 @@
     align-items: center;
     gap: var(--sp-4) var(--sp-6);
   }
-  /* Its parts are separated by " · ", as a row's meta line is. */
-  .myday-summary .todo-sep {
-    font-size: var(--fs-control);
+  /* " · " between the parts of the header summary and of a row's meta line. */
+  .myday-sep {
     color: var(--iron);
+  }
+  .myday-summary .myday-sep {
+    font-size: var(--fs-control);
   }
   .myday-sum {
     font-size: var(--fs-control);
@@ -147,6 +149,40 @@
   .myday-mins {
     font-weight: 400;
     color: var(--iron);
+  }
+  /* State, as a task list reads (Ian, live test 2026-11-28: "show more obviously when it's been dealt with"):
+     a row still to do has an empty ring, a done row (a description and an open work item) a filled success
+     disc with a white tick. Fixed 20px slot centred on the first line, so text lines up either way. */
+  .myday-state {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 21px;
+  }
+  .myday-state::before {
+    content: "";
+    width: 18px;
+    height: 18px;
+    border: 1.5px solid var(--tick-edge);
+    border-radius: 50%;
+  }
+  .myday-state[data-done] {
+    color: var(--on-accent);
+  }
+  .myday-state[data-done]::before {
+    display: none;
+  }
+  .myday-state[data-done] .icon {
+    box-sizing: content-box;
+    padding: 3px;
+    border-radius: 50%;
+    background: var(--ok);
+  }
+  /* A done row's details step back, so what is left to do stands out. */
+  .line[data-done] .line-title {
+    font-weight: 400;
   }
   /* The chat's own title, a quiet second line while the entry has no description (plan decision 32). */
   .myday-hint {
@@ -270,6 +306,12 @@
   .myday-step {
     display: flex;
     gap: var(--sp-4);
+  }
+  /* "Suggest from chat" (decision 33) under Description, at its own width. A suggestion for a box that already
+     has words shows beneath in `.myday-title-hint`, beside "Use this", as the chat title does. */
+  .myday-suggest {
+    display: flex;
+    align-items: center;
   }
   /* Item action (Delete) on the left, Save and Cancel on the right. */
   .myday-form-actions {

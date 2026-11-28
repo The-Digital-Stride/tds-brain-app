@@ -52,6 +52,7 @@ export const DRAFT_TOO_LONG =
   "This chat is too long for Claude to summarise. Add a note on the project's Updates tab instead.";
 export const DRAFT_CHAT_BUSY = 'Claude is still working in this chat. Wait for it to finish, then try again.';
 export const DRAFT_ALREADY = 'Claude is already writing a summary of this chat. Wait for it to finish.';
+export const ASK_ALREADY = 'Claude is already reading this chat. Wait for it to finish, then try again.';
 export const DRAFT_NO_CHAT = "That chat couldn't be found on this Mac.";
 export const DRAFT_NO_ENGINE = 'Claude Code is not installed on this computer, or the app cannot find it.';
 
@@ -295,13 +296,18 @@ export interface DraftRun {
   model: string | null;
   timeoutMs: number;
   log: (line: string) => void;
+  /** What the run is, for its log lines (never any text from the chat). Default "A chat summary draft". */
+  label?: string;
 }
 
 /** What Claude Code says when a chat no longer fits in one request. */
 const TOO_LONG = /prompt is too long|too many tokens|context (?:window|length|limit)|exceeds? the maximum/i;
 
 /** Options for the side copy (exported for the tests). */
-export function draftOptions(chat: string, run: Omit<DraftRun, 'query' | 'timeoutMs' | 'log'>): Options {
+export function draftOptions(
+  chat: string,
+  run: Omit<DraftRun, 'query' | 'timeoutMs' | 'log' | 'label'>,
+): Options {
   const options: Options = {
     cwd: run.brainRoot,
     pathToClaudeCodeExecutable: run.claudePath ?? undefined,
@@ -332,6 +338,7 @@ function hasToolUse(m: Rec): boolean {
 /** Runs the side copy once and answers Claude's reply text. Throws ChatDraftError. */
 export async function runDraft(chat: string, prompt: string, run: DraftRun): Promise<string> {
   if (!run.claudePath) throw new ChatDraftError('engine-missing', DRAFT_NO_ENGINE);
+  const label = run.label ?? 'A chat summary draft';
   const message: SDKUserMessage = {
     type: 'user',
     message: { role: 'user', content: prompt },
@@ -357,7 +364,7 @@ export async function runDraft(chat: string, prompt: string, run: DraftRun): Pro
     for await (const m of q) {
       if (!isRec(m)) continue;
       if (hasToolUse(m)) {
-        run.log('A chat summary draft tried to use a tool, so it was stopped.');
+        run.log(`${label} tried to use a tool, so it was stopped.`);
         throw new ChatDraftError('internal', DRAFT_FAILED);
       }
       if (m.type !== 'result') continue;
@@ -377,7 +384,7 @@ export async function runDraft(chat: string, prompt: string, run: DraftRun): Pro
   try {
     const out = await Promise.race([read, timeout]);
     if (out === 'timeout') {
-      run.log('A chat summary draft took too long and was stopped.');
+      run.log(`${label} took too long and was stopped.`);
       throw new ChatDraftError('internal', DRAFT_FAILED);
     }
     return out;
@@ -461,6 +468,14 @@ export interface ChatSummaryService {
   owns(chat: string): Promise<boolean>;
   /** Throws ChatDraftError: not-found | busy | internal | engine-missing. */
   draft(input: ChatDraftInput): Promise<ChatSummaryDraft>;
+  /**
+   * One answer from the same side copy of the chat a draft uses (forked, not persisted, no tools, settings,
+   * hooks or MCP, one turn, the chat's model, the draft timeout), for another app's own prompt: My day's
+   * "Suggest from chat" (plan 2026-11-28-time-my-day, decision 33). Answers Claude's reply text as it came;
+   * the caller parses it. Stores nothing and logs no text (`label` names the run in failure lines). One at
+   * a time per chat. Throws ChatDraftError: not-found | busy | internal | engine-missing.
+   */
+  ask(chat: string, prompt: string, label: string): Promise<string>;
   /** After a successful save: records the chat's message count for the project. Never rejects. */
   recordSaved(chat: string, key: ProjectKey): Promise<void>;
   /** The nudge's list (contract count rule), newest first, at most UNSAVED_CHATS_MAX. */
@@ -476,6 +491,8 @@ export function createChatSummaryService(opts: ChatSummaryServiceOptions): ChatS
   const log = opts.log ?? (() => {});
   const now = opts.now ?? (() => new Date());
   const running = new Set<string>();
+  // `ask` runs, kept apart from drafts so neither refuses the other with the wrong words.
+  const asking = new Set<string>();
   // The chat's message count when its newest draft for a project was taken (correctness review): Save records
   // this, not the count at Save, so messages sent while the form was open still count as not saved.
   const draftedAt = new Map<string, number>();
@@ -553,6 +570,31 @@ export function createChatSummaryService(opts: ChatSummaryServiceOptions): ChatS
         };
       } finally {
         running.delete(chat);
+      }
+    },
+
+    async ask(chat, prompt, label) {
+      if (!CHAT_ID_PATTERN.test(chat)) throw new ChatDraftError('not-found', DRAFT_NO_CHAT);
+      if (asking.has(chat)) throw new ChatDraftError('busy', ASK_ALREADY);
+      asking.add(chat);
+      try {
+        if (!(await opts.port.owns(chat).catch(() => false)))
+          throw new ChatDraftError('not-found', DRAFT_NO_CHAT);
+        const src = await opts.port.source(chat).catch(() => null);
+        if (!src) throw new ChatDraftError('not-found', DRAFT_NO_CHAT);
+        if (src.busy) throw new ChatDraftError('busy', DRAFT_CHAT_BUSY);
+        return await runDraft(chat, prompt, {
+          query: opts.query,
+          claudePath: opts.claudePath,
+          env: opts.env,
+          brainRoot: opts.brainRoot,
+          model: src.model,
+          timeoutMs: opts.timeoutMs ?? CHAT_DRAFT_TIMEOUT_MS,
+          log,
+          label,
+        });
+      } finally {
+        asking.delete(chat);
       }
     },
 

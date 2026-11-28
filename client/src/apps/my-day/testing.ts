@@ -24,6 +24,7 @@ export function entry(over: Partial<DayEntryView> = {}): DayEntryView {
     problems: [],
     titleHint: null,
     hintAcceptable: false,
+    suggestAllowed: false,
     chatId: null,
     ...over,
   };

@@ -119,5 +119,6 @@ describe('chat title words (decisions 32 and A)', () => {
 describe('needWords', () => {
   it('is one part of the header summary, with no full stop', () => {
     expect(needWords(2, 5)).toBe('2 of 5 need a description or work item');
+    expect(needWords(0, 5)).toBe('All entries have a description and work item');
   });
 });

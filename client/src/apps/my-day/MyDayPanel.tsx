@@ -96,6 +96,8 @@ function EntryForm({
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const [suggestError, setSuggestError] = useState<string | null>(null);
   const [suggestNote, setSuggestNote] = useState('');
+  /** The last suggestion Claude gave, so "Use as description" never replaces it in one click. */
+  const [latestSuggestion, setLatestSuggestion] = useState<string | null>(null);
   const latestDescription = useRef(description);
   latestDescription.current = description;
   const mounted = useRef(true);
@@ -256,7 +258,14 @@ function EntryForm({
   };
 
   const hint = entry?.titleHint ?? null;
-  const canUseHint = entry !== null && hint !== null && entry.hintAcceptable && original.description !== hint;
+  // Hidden while Description holds the latest suggestion, so one click never replaces it (design review).
+  const holdsSuggestion = latestSuggestion !== null && description.trim() === latestSuggestion.trim();
+  const canUseHint =
+    entry !== null &&
+    hint !== null &&
+    entry.hintAcceptable &&
+    original.description !== hint &&
+    !holdsSuggestion;
   /**
    * "Use as description" (plan decision 32): saves the chat's title as an ordinary description edit, logged
    * like any other. It goes through the panel hold, so typed changes are never dropped without asking.
@@ -299,6 +308,7 @@ function EntryForm({
       setSuggestError(answer.error);
       return;
     }
+    setLatestSuggestion(answer.suggestion);
     if (latestDescription.current.trim() === '') fillDescription(answer.suggestion);
     else setSuggestion(answer.suggestion);
   };

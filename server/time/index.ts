@@ -23,6 +23,7 @@ import {
   type DayResult,
   type DaySubmission,
   type DayView,
+  type DraftEntry,
   type EntryDeleteQuery,
   type EntryPatchRequest,
   MAX_CHANGE_AGE_DAYS,
@@ -296,20 +297,34 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
     });
   }
 
-  /** What the view (and "Suggest from chat") knows of the day's chats: listed, restricted, personal. */
+  /**
+   * What the view (and "Suggest from chat") knows of the day's chats: listed, restricted, personal, and
+   * where each chat is now (it may have moved since capture saved `place`).
+   */
   async function chatOptions(
     draft: DayDraft,
-  ): Promise<Required<Pick<DayViewOptions, 'chats' | 'restricted' | 'personalChat'>>> {
-    const [chats, restricted, personal] = await Promise.all([
+  ): Promise<Required<Pick<DayViewOptions, 'chats' | 'restricted' | 'personalChat' | 'placeNow'>>> {
+    const [chats, places, personal] = await Promise.all([
       chatTitles(draft),
-      restrictedProjects(draft),
+      // Unreadable places: no chat's place is known, so none is offered to Claude to read.
+      deps.chatPlaces.all().catch(() => null),
       // Unreadable kinds: every chat counts as personal here, so nothing is offered to Claude to read.
       deps.chatKinds.personal().catch(() => null),
     ]);
+    const placeNow = (e: DraftEntry): ChatPlace | null | undefined => {
+      if (!e.captured) return e.place;
+      if (places === null) return undefined;
+      const scope = places.get(e.captured.chatId);
+      if (scope) return { client: scope.client, project: scope.project };
+      // No saved place: an unplaced chat still is; a placed one that lost its place can't be told.
+      return e.place === null ? null : undefined;
+    };
+    const restricted = await restrictedProjects(draft, placeNow);
     return {
       chats,
       restricted: (place) => !!place.project && restricted.has(place.project),
       personalChat: (chatId) => personal === null || personal.has(chatId),
+      placeNow,
     };
   }
 
@@ -327,10 +342,21 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
     return out;
   }
 
-  /** The day's restricted projects (decision 32.4). A failed lookup counts as restricted. */
-  async function restrictedProjects(draft: DayDraft): Promise<Set<string>> {
+  /**
+   * The day's restricted projects (decision 32.4), from each entry's saved place and its chat's place now.
+   * A failed lookup counts as restricted.
+   */
+  async function restrictedProjects(
+    draft: DayDraft,
+    placeNow: (e: DraftEntry) => ChatPlace | null | undefined,
+  ): Promise<Set<string>> {
     const keys = new Set<string>();
-    for (const e of draft.entries) if (!e.deleted && e.place?.project) keys.add(e.place.project);
+    for (const e of draft.entries) {
+      if (e.deleted) continue;
+      if (e.place?.project) keys.add(e.place.project);
+      const now = placeNow(e)?.project;
+      if (now) keys.add(now);
+    }
     const out = new Set<string>();
     await Promise.all(
       [...keys].map(async (k) => {

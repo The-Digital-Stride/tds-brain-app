@@ -150,9 +150,10 @@
     font-weight: 400;
     color: var(--iron);
   }
-  /* State, as a task list reads (Ian, live test 2026-11-28: "show more obviously when it's been dealt with"):
-     a row still to do has an empty ring, a done row (a description and an open work item) a filled success
-     disc with a white tick. Fixed 20px slot centred on the first line, so text lines up either way. */
+  /* State (Ian, live test 2026-11-28: "show more obviously when it's been dealt with"): a done row (a
+     description and an open work item) has an 18px filled success disc with a white tick. A row still to do
+     leaves the slot empty: an empty ring would read as a radio button that can't be pressed, and a to-do has
+     no tick box (base.css `.todo`). Fixed 20px slot centred on the first line, so text lines up either way. */
   .myday-state {
     display: flex;
     flex: none;
@@ -161,18 +162,8 @@
     width: 20px;
     height: 21px;
   }
-  .myday-state::before {
-    content: "";
-    width: 18px;
-    height: 18px;
-    border: 1.5px solid var(--tick-edge);
-    border-radius: 50%;
-  }
   .myday-state[data-done] {
     color: var(--on-accent);
-  }
-  .myday-state[data-done]::before {
-    display: none;
   }
   .myday-state[data-done] .icon {
     box-sizing: content-box;
@@ -180,8 +171,8 @@
     border-radius: 50%;
     background: var(--ok);
   }
-  /* A done row's details step back, so what is left to do stands out. */
-  .line[data-done] .line-title {
+  /* A done row's details step back, so what is left to do stands out; the open row keeps its weight. */
+  .line[data-done]:not([data-current]) .line-title {
     font-weight: 400;
   }
   /* The chat's own title, a quiet second line while the entry has no description (plan decision 32). */
@@ -289,8 +280,9 @@
     font-variant-numeric: tabular-nums;
     color: var(--iron);
   }
-  /* The chat title under Description, with "Use as description" beside it when both fit, beneath it when not.
-     The title never grows, so a short one leaves room for the button on its line. */
+  /* A line of words with a button beside it when both fit, beneath it when not: the chat title (and the
+     restricted note), or a suggestion with "Use this". The words never grow, so short ones leave room for the
+     button on their line. "Use as description" is not here: it sits in `.myday-suggest`, below. */
   .myday-title-hint {
     display: flex;
     flex-wrap: wrap;
@@ -307,11 +299,14 @@
     display: flex;
     gap: var(--sp-4);
   }
-  /* "Suggest from chat" (decision 33) under Description, at its own width. A suggestion for a box that already
-     has words shows beneath in `.myday-title-hint`, beside "Use this", as the chat title does. */
+  /* The two ways to fill Description from the chat, "Use as description" (decision 32) then "Suggest from
+     chat" (decision 33), share this row under the chat title, each at its own width, wrapping when narrow. A
+     suggestion for a box that already has words shows beneath in `.myday-title-hint`, beside "Use this". */
   .myday-suggest {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    gap: var(--sp-8);
   }
   /* Item action (Delete) on the left, Save and Cancel on the right. */
   .myday-form-actions {

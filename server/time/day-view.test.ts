@@ -277,6 +277,30 @@ describe('dayView: chat titles and the chat link (decisions 32 and A)', () => {
     expect(v.entries[0]).toMatchObject({ titleHint: 'Homepage audit', hintAcceptable: false });
   });
 
+  it("judges the chat's place now as well as the saved one; an unknown place offers nothing", () => {
+    const d = day([chatEntry(1, 'c-real', { client: 'acme', project: null })]);
+    const at = (now: ChatPlace | null | undefined) =>
+      dayView(d, ITEMS, labelFor, NOW, {
+        ...opts,
+        chats,
+        restricted: (p) => p.project === 'acme/web',
+        placeNow: () => now,
+      }).entries[0];
+    expect(at({ client: 'acme', project: null })).toMatchObject({
+      hintAcceptable: true,
+      suggestAllowed: true,
+    });
+    expect(at({ client: 'acme', project: 'acme/web' })).toMatchObject({
+      hintAcceptable: false,
+      suggestAllowed: false,
+    });
+    expect(at({ client: null, project: 'personal/me/diary' })).toMatchObject({
+      hintAcceptable: false,
+      suggestAllowed: false,
+    });
+    expect(at(undefined)).toMatchObject({ hintAcceptable: false, suggestAllowed: false });
+  });
+
   it('without chats known there are no hints or links', () => {
     const v = dayView(day([chatEntry(1, 'c-real', null)]), ITEMS, labelFor, NOW, opts);
     expect(v.entries[0]).toMatchObject({ titleHint: null, hintAcceptable: false, chatId: null });

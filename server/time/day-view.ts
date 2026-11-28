@@ -54,21 +54,47 @@ export interface DayViewOptions {
   restricted?: (place: ChatPlace) => boolean;
   /** A chat marked personal (decision 33: never offered to "Suggest from chat"). Absent: none is. */
   personalChat?: (chatId: string) => boolean;
+  /**
+   * The entry's chat's place now: a chat can be moved after capture saved `e.place` (a frozen entry, a
+   * confirmed day). `undefined`: it can't be told, so no hint is one-click and no suggestion is offered.
+   * Absent: the saved place stands.
+   */
+  placeNow?: (e: DraftEntry) => ChatPlace | null | undefined;
+}
+
+type PlaceOpts = Pick<DayViewOptions, 'restricted' | 'placeNow'>;
+
+/** The places to check for an entry: the saved one and, when given, the chat's current one. Null: unknown. */
+function placesOf(e: DraftEntry, opts: PlaceOpts): ChatPlace[] | null {
+  const saved = e.place ? [e.place] : [];
+  if (!opts.placeNow) return saved;
+  const now = opts.placeNow(e);
+  if (now === undefined) return null;
+  return now ? [...saved, now] : saved;
+}
+
+/** Either place is a restricted project, or the current place can't be told. */
+function inRestricted(e: DraftEntry, opts: PlaceOpts): boolean {
+  const places = placesOf(e, opts);
+  return places === null || places.some((p) => opts.restricted?.(p) ?? false);
 }
 
 /**
  * Whether "Suggest from chat" may read this entry's chat (decision 33): Cortex still lists the chat, it isn't
- * personal (by kind or a personal project) and its project isn't restricted. Shared by the view and the route.
+ * personal (by kind or a personal project) and its project isn't restricted, judged on the place saved at
+ * capture and the chat's place now. Shared by the view and the route.
  */
 export function suggestAllowed(
   e: DraftEntry,
   chatListed: boolean,
-  opts: Pick<DayViewOptions, 'restricted' | 'personalChat'>,
+  opts: Pick<DayViewOptions, 'restricted' | 'personalChat' | 'placeNow'>,
 ): boolean {
   if (!e.captured || !chatListed) return false;
-  if (e.place?.project?.startsWith('personal/')) return false;
   if (opts.personalChat?.(e.captured.chatId)) return false;
-  return !(e.place !== null && (opts.restricted?.(e.place) ?? false));
+  // Both the place saved at capture and the chat's place now (it may have moved since).
+  const places = placesOf(e, opts);
+  if (places === null || places.some((p) => p.project?.startsWith('personal/'))) return false;
+  return !inRestricted(e, opts);
 }
 
 export type LabelFor = (place: ChatPlace) => string | null;
@@ -133,7 +159,10 @@ export function dayView(
     const fromChat = e.source === 'cortex-chat' || e.captured !== null;
     const chatId = e.captured && opts.chats?.has(e.captured.chatId) ? e.captured.chatId : null;
     const hint = chatId === null ? null : titleHint(opts.chats?.get(chatId));
-    const restricted = e.place !== null && (opts.restricted?.(e.place) ?? false);
+    // A chat since moved to a personal project keeps its title off one-click too, as for a restricted one.
+    const restricted =
+      inRestricted(e, opts) ||
+      (placesOf(e, opts) ?? []).some((p) => p.project?.startsWith('personal/') ?? false);
     return {
       id: e.id,
       source: e.source,

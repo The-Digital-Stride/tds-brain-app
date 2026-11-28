@@ -238,7 +238,10 @@ B. **Joining blocks from the same place is deferred to phase 4**, first on its l
 33. **"Suggest from chat" (Ian: "take a very brief summary of the chat to provide some detail to the
     description").** On demand only: a "Suggest from chat" button in the edit panel, shown when
     `DayEntryView.suggestAllowed` (the entry has a `chatId`, the chat isn't personal by kind or project, and its
-    project isn't restricted, the same lookup as `hintAcceptable`, failing closed; no title hint needed). Never
+    project isn't restricted, the same lookup as `hintAcceptable`, failing closed; no title hint needed). Both
+    checks, and the route itself, judge the place saved at capture and the chat's place now
+    (`chatPlaces.all()`), since a chat can be moved after its entry froze; places that can't be read, or a placed
+    chat with no saved place now, refuse (review, 2026-11-28). Never
     automatic, never in bulk. `POST /api/time/day/:date/entries/:id/suggest` → `{ suggestion }`, owners and
     scouts only. It runs the summary drafts' side copy of the chat (`ChatSummaryService.ask`, built on
     `runDraft` in `server/engine/chat-summary.ts`): forked, `persistSession: false`, no tools, settings, hooks or
@@ -255,9 +258,10 @@ B. **Joining blocks from the same place is deferred to phase 4**, first on its l
     description edit; the unsaved-work hold covers it until then. Errors show as `role="alert"` in the form.
     Plain: Claude can suggest a line from the chat when you ask, and nothing is kept unless you save it.
 34. **Done rows (Ian: "show more obviously when a line has been dealt with").** An entry with a description and
-    an open work item (`!needsAttention`) shows a success tick (`check` icon, `--ok`) in a fixed 16px slot
-    before its text, with visually hidden "Done:" for screen readers; rows still to do leave the slot empty and
-    keep the placeholder look. When nothing needs attention the header says "All entries have a description
+    an open work item (`!needsAttention`) shows an 18px filled `--ok` disc with a white tick (`check` icon) in a
+    fixed 20px slot before its text, with visually hidden "Done:" for screen readers; rows still to do leave the
+    slot empty (no ring: it read as a radio button, and a to-do has no tick box) and keep the placeholder look.
+    The open row keeps its bold title even when done. "Edited" ends the meta line, not a chip line of its own. When nothing needs attention the header says "All entries have a description
     and work item".
 
 ## Contract

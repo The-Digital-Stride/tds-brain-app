@@ -146,6 +146,33 @@ describe('the day', () => {
     expect(screen.getByText('No chat history is kept this far back.')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Totals by work item' })).toBeTruthy();
     expect(late.getByText('Check').getAttribute('data-tone')).toBe('warn');
+    // "Edited" ends the meta line; the chips line keeps only the warnings.
+    const lateRow = rows[2] as HTMLElement;
+    expect(lateRow.querySelector('.line-meta')?.textContent).toBe(
+      'Work item no longer listed · Billable · Acme website · Edited',
+    );
+    expect(lateRow.querySelector('.myday-chips')?.textContent).not.toContain('Edited');
+  });
+
+  it('"Edited" stands alone on the meta line when there is nothing else to say', async () => {
+    api.timeDay.mockResolvedValue(
+      day({
+        entries: [
+          entry({
+            values: { ...entry().values, workItemId: null, billable: false },
+            evidence: null,
+            placeLabel: null,
+            certainty: 'unassigned',
+            edited: ['minutes'],
+          }),
+        ],
+      }),
+    );
+    render(screenUi());
+    await screen.findByText('Planning the launch');
+    const row = screen.getByRole('listitem');
+    expect(row.querySelector('.line-meta')?.textContent).toBe('Edited');
+    expect(row.querySelector('.myday-chips')?.textContent).not.toContain('Edited');
   });
 
   it('says a duration in words as well as digits', async () => {
@@ -846,6 +873,22 @@ describe('Suggest from chat (decision 33)', () => {
     expect(box.value).toBe('Audited the homepage');
     expect(form.queryByRole('button', { name: 'Use this' })).toBeNull();
     expect(api.timeChangeEntry).not.toHaveBeenCalled();
+  });
+
+  it('hides "Use as description" while Description holds the latest suggestion', async () => {
+    api.timeSuggest.mockResolvedValue({ suggestion: 'Audited the homepage' });
+    api.timeDay.mockResolvedValue(
+      day({ entries: [fromChat({ titleHint: 'Homepage audit', hintAcceptable: true })] }),
+    );
+    const form = await openForm();
+    expect(form.getByRole('button', { name: 'Use as description' })).toBeTruthy();
+    fireEvent.click(form.getByRole('button', { name: 'Suggest from chat' }));
+    const box = form.getByLabelText('Description') as HTMLTextAreaElement;
+    await waitFor(() => expect(box.value).toBe('Audited the homepage'));
+    expect(form.queryByRole('button', { name: 'Use as description' })).toBeNull();
+    // Once the person changes the words, the title can be used again (the unsaved-work hold asks first).
+    fireEvent.change(box, { target: { value: 'Audited the homepage and the menu' } });
+    expect(form.getByRole('button', { name: 'Use as description' })).toBeTruthy();
   });
 
   it('shows a failure as an alert in the panel and leaves the box alone', async () => {

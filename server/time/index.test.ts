@@ -542,6 +542,74 @@ describe('TimeService: Suggest from chat (decision 33)', () => {
     expect(asked).toBe(0);
   });
 
+  it("reads the chat's place now, not the one saved at capture: a later move to a restricted or personal project is refused", async () => {
+    const moves: Array<[ChatScope, boolean]> = [
+      [{ client: 'rubber4roofs', project: 'rubber4roofs/seo' }, true],
+      [{ client: null, project: 'personal/me/diary' }, false],
+    ];
+    for (const [moved, restrictedProject] of moves) {
+      rmSync(join(dataDir, 'time/days'), { recursive: true, force: true });
+      const places = new Map<string, ChatScope>([['chat-1', { client: 'rubber4roofs', project: null }]]);
+      let asked = 0;
+      const time = service({
+        fetch: fakeToolbox({}).fetchFn,
+        chatTitles: async () => new Map([['chat-1', { customTitle: 'Homepage audit' }]]),
+        chatPlaces: { all: async () => places },
+        projectRestricted: async (key) => restrictedProject && key === moved.project,
+        askChat: async () => {
+          asked++;
+          return SUGGESTION;
+        },
+      });
+      const first = (await time.day(DAY)).entries[0];
+      expect(first).toMatchObject({ suggestAllowed: true, hintAcceptable: true });
+      const id = first?.id as string;
+      // A time edit freezes the entry, so capture no longer updates its saved place.
+      await time.changeEntry(DAY, id, { minutes: 30 });
+      places.set('chat-1', moved);
+      const after = (await time.day(DAY)).entries[0];
+      // A move to a restricted or a personal project takes the title's one-click use away too (decision 32.4).
+      expect(after).toMatchObject({ suggestAllowed: false, hintAcceptable: false });
+      const err = await time.suggest(DAY, id).catch((e: unknown) => e);
+      expect(err).toMatchObject({ code: 'bad-request', message: SUGGEST_REFUSED });
+      expect(asked).toBe(0);
+    }
+  });
+
+  it("refuses when the chat's place can't be read now", async () => {
+    let fail = false;
+    let asked = 0;
+    const places = new Map<string, ChatScope>([['chat-1', { client: 'rubber4roofs', project: null }]]);
+    const time = service({
+      fetch: fakeToolbox({}).fetchFn,
+      chatTitles: async () => new Map([['chat-1', { customTitle: 'Homepage audit' }]]),
+      projectRestricted: async () => false,
+      chatPlaces: {
+        all: async () => {
+          if (fail) throw new Error('places unreadable');
+          return places;
+        },
+      },
+      askChat: async () => {
+        asked++;
+        return SUGGESTION;
+      },
+    });
+    const id = (await time.day(DAY)).entries[0]?.id as string;
+    await time.changeEntry(DAY, id, { minutes: 30 });
+    // (Capture itself needs the places, so the day isn't read while they fail.)
+    fail = true;
+    expect(await time.suggest(DAY, id).catch((e: unknown) => e)).toMatchObject({
+      code: 'bad-request',
+      message: SUGGEST_REFUSED,
+    });
+    // A placed chat that no longer has a saved place counts as unknown too.
+    fail = false;
+    places.delete('chat-1');
+    expect((await time.day(DAY)).entries[0]).toMatchObject({ suggestAllowed: false, hintAcceptable: false });
+    expect(asked).toBe(0);
+  });
+
   it('maps busy, too long, empty and other failures to plain messages, logging only the kind', async () => {
     const lines: string[] = [];
     let fail: unknown = null;

@@ -52,7 +52,9 @@ export function EntryRow({
   // or "Cortex chat" only when there's no chat button to say it.
   const fromChat = entry.evidence !== null;
   const whereWords = fromChat ? (entry.placeLabel ?? (chatId ? null : entry.evidence)) : null;
-  const meta = [itemWords, v.billable ? 'Billable' : null, whereWords].filter(
+  // "Edited" ends the meta line rather than adding a line of its own (design review, 2026-11-28).
+  const editedWords = entry.edited.length > 0 ? 'Edited' : null;
+  const meta = [itemWords, v.billable ? 'Billable' : null, whereWords, editedWords].filter(
     (m): m is string => m !== null && m !== '',
   );
   // "Unassigned" says what an empty work item already says; the source says what the evidence line says.
@@ -77,7 +79,7 @@ export function EntryRow({
             <Duration minutes={v.minutes} />
           </span>
         </span>
-        {/* A fixed slot, so text lines up either way: an empty ring while to do, a filled tick when done. */}
+        {/* A fixed slot, so text lines up either way: empty while to do (a to-do has no tick box), a filled tick when done. */}
         <span className="myday-state" data-done={done || undefined}>
           {done ? (
             <>
@@ -117,11 +119,6 @@ export function EntryRow({
               ) : (
                 <span className="chip">{certainty}</span>
               )
-            ) : null}
-            {entry.edited.length > 0 ? (
-              <span className="badge" data-tone="muted">
-                Edited
-              </span>
             ) : null}
             {entry.missing ? (
               <span className="badge" data-tone="warn">

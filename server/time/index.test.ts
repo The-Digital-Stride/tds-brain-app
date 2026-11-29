@@ -1,0 +1,658 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { ChatScope } from '../../shared/chat-places-contract.ts';
+import type { DaySubmission, StoredDay, TokenStore, WireWorkItem } from '../../shared/time-contract.ts';
+import { ChatDraftError, DRAFT_CHAT_BUSY, DRAFT_TOO_LONG } from '../engine/chat-summary.ts';
+import { writeConnectionFile } from './connection.ts';
+import {
+  createTimeService,
+  SUGGEST_FAILED,
+  SUGGEST_NO_CHAT,
+  SUGGEST_REFUSED,
+  SUGGEST_TOO_LONG,
+  type TimeServiceDeps,
+} from './index.ts';
+import type { TranscriptTimes } from './transcript-times.ts';
+
+const ORIGIN = 'http://localhost:3000';
+const TOKEN = `tds_time_${'a'.repeat(64)}`;
+// 28 Nov 2026 is GMT, so London time equals UTC.
+const NOW = new Date('2026-11-28T17:00:00.000Z');
+const DAY = '2026-11-28';
+const ITEM: WireWorkItem = {
+  id: 'aaaaaaaaaaaaaaaaaaaaaaaa',
+  name: 'Rubber4Roofs: SEO',
+  kind: 'retainer',
+  cortexKey: null,
+  clientId: null,
+};
+
+interface Call {
+  method: string;
+  path: string;
+  body: unknown;
+}
+
+/** A pretend Toolbox: answers by route, records every call. */
+function fakeToolbox(opts: {
+  submit?: (body: DaySubmission, n: number) => { status: number; json: unknown } | 'network';
+  stored?: () => StoredDay | null;
+}) {
+  const calls: Call[] = [];
+  let submits = 0;
+  const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const method = init?.method ?? 'GET';
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : null;
+    calls.push({ method, path: url.pathname, body });
+    const json = (status: number, value: unknown) =>
+      new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
+    if (url.pathname === '/api/time/work-items') return json(200, { items: [ITEM] });
+    if (url.pathname.startsWith('/api/time/days/') && method === 'GET') {
+      const stored = opts.stored?.() ?? null;
+      // Toolbox answers `{ ok: true, day }` (apps/portal/lib/time/store.ts ReadDayResult).
+      const day = stored ?? { personId: 'p', workDate: DAY, revision: 0, entries: [] };
+      return json(200, { ok: true, day });
+    }
+    if (url.pathname === '/api/time/days' && method === 'POST') {
+      submits += 1;
+      const answer = opts.submit?.(body as DaySubmission, submits) ?? {
+        status: 200,
+        json: { ok: true, revision: 1, repeated: false },
+      };
+      if (answer === 'network') throw new TypeError('fetch failed');
+      return json(answer.status, answer.json);
+    }
+    return json(404, { error: 'not_found' });
+  }) as typeof fetch;
+  return { fetchFn, calls };
+}
+
+const tokens: TokenStore = {
+  read: async () => TOKEN,
+  save: async () => {},
+  remove: async () => {},
+};
+
+/** Two prompts in one chat, 10:00 and 10:05, each answered a minute later. */
+function oneChat(chatId = 'chat-1'): TranscriptTimes {
+  return {
+    chats: [
+      {
+        chatId,
+        marks: [
+          { at: '2026-11-28T10:00:00.000Z', kind: 'prompt' },
+          { at: '2026-11-28T10:01:00.000Z', kind: 'answer' },
+          { at: '2026-11-28T10:05:00.000Z', kind: 'prompt' },
+          { at: '2026-11-28T10:06:00.000Z', kind: 'answer' },
+        ],
+      },
+    ],
+    notes: [],
+  };
+}
+
+let dataDir: string;
+beforeEach(() => {
+  dataDir = mkdtempSync(join(tmpdir(), 'time-service-'));
+});
+afterEach(() => {
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+function service(over: Partial<TimeServiceDeps> & { connected?: boolean } = {}) {
+  const { connected = true, ...rest } = over;
+  if (connected) {
+    writeConnectionFile(dataDir, {
+      version: 1,
+      origin: ORIGIN,
+      connectionId: 'c1',
+      expiresAt: '2027-02-20T00:00:00.000Z',
+      connectedAt: '2026-11-20T00:00:00.000Z',
+    });
+  }
+  let ids = 0;
+  const places = new Map<string, ChatScope>([['chat-1', { client: 'rubber4roofs', project: null }]]);
+  return createTimeService({
+    dataDir,
+    brainRoot: '/brain',
+    env: { TDS_TOOLBOX_URL: ORIGIN },
+    port: 3877,
+    personName: async () => 'Ian Hancock',
+    readSettings: () => ({}),
+    mergeSettings: () => {},
+    chatPlaces: { all: async () => places },
+    chatKinds: { personal: async () => new Set() },
+    projectTitle: async () => null,
+    clientNames: async () => new Map([['rubber4roofs', 'Rubber4Roofs']]),
+    openBrowser: () => {},
+    tokens,
+    readTranscripts: async () => oneChat(),
+    now: () => NOW,
+    newId: () => {
+      ids += 1;
+      return `00000000-0000-4000-8000-${String(ids).padStart(12, '0')}`;
+    },
+    ...rest,
+  });
+}
+
+describe('TimeService: a day', () => {
+  it('builds the day from chat time and shows the client as evidence, never sending anything', async () => {
+    const toolbox = fakeToolbox({});
+    const time = service({ fetch: toolbox.fetchFn });
+    const day = await time.day(DAY);
+    expect(day.entries).toHaveLength(1);
+    const [entry] = day.entries;
+    // 09:58 (2 minutes before the first prompt) to 10:08 (2 minutes after the last answer).
+    expect(entry?.values.startAt).toBe('2026-11-28T09:58:00.000Z');
+    expect(entry?.values.minutes).toBe(10);
+    expect(entry?.evidence).toContain('Rubber4Roofs');
+    expect(toolbox.calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+
+  it('leaves out personal chats', async () => {
+    const time = service({
+      fetch: fakeToolbox({}).fetchFn,
+      chatKinds: { personal: async () => new Set(['chat-1']) },
+    });
+    expect((await time.day(DAY)).entries).toHaveLength(0);
+  });
+
+  it('refuses a future day and one more than 62 days back', async () => {
+    const time = service({ fetch: fakeToolbox({}).fetchFn });
+    await expect(time.day('2026-11-29')).rejects.toMatchObject({ code: 'bad-request' });
+    await expect(time.day('2026-09-26')).rejects.toMatchObject({ code: 'bad-request' });
+    await expect(time.day('not-a-day')).rejects.toMatchObject({ code: 'bad-request' });
+  });
+
+  it('keeps an edit through a refresh', async () => {
+    const time = service({ fetch: fakeToolbox({}).fetchFn });
+    const day = await time.day(DAY);
+    const id = day.entries[0]?.id as string;
+    await time.changeEntry(DAY, id, { description: 'Keyword research', minutes: 25 });
+    const after = await time.refresh(DAY);
+    expect(after.entries).toHaveLength(1);
+    expect(after.entries[0]?.values).toMatchObject({ description: 'Keyword research', minutes: 25 });
+  });
+
+  it('remembers a work item for the place and applies it', async () => {
+    const time = service({ fetch: fakeToolbox({}).fetchFn });
+    const day = await time.day(DAY);
+    const id = day.entries[0]?.id as string;
+    const after = await time.changeEntry(DAY, id, { workItemId: ITEM.id });
+    expect(after.entries[0]?.values.workItemId).toBe(ITEM.id);
+    expect(after.entries[0]?.values.billable).toBe(true);
+  });
+});
+
+describe('TimeService: confirm', () => {
+  it('says to connect first when not connected, and sends nothing', async () => {
+    const toolbox = fakeToolbox({});
+    const time = service({ connected: false, fetch: toolbox.fetchFn });
+    const answer = await time.confirm(DAY);
+    expect(answer.outcome).toBe('not-connected');
+    expect(toolbox.calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+
+  it('sends the whole day with its changes and marks it confirmed', async () => {
+    const toolbox = fakeToolbox({});
+    const time = service({ fetch: toolbox.fetchFn });
+    const id = (await time.day(DAY)).entries[0]?.id as string;
+    await time.changeEntry(DAY, id, { description: 'Audit', workItemId: ITEM.id });
+    const answer = await time.confirm(DAY);
+    expect(answer.outcome).toBe('confirmed');
+    expect(answer.day.status).toBe('confirmed');
+    expect(answer.day.revision).toBe(1);
+    const sent = toolbox.calls.find((c) => c.method === 'POST')?.body as DaySubmission;
+    expect(sent.baseRevision).toBe(0);
+    expect(sent.workDate).toBe(DAY);
+    expect(sent.entries).toHaveLength(1);
+    expect(sent.changes.length).toBeGreaterThan(0);
+  });
+
+  it('keeps a day that failed to send and resends the identical body', async () => {
+    const toolbox = fakeToolbox({
+      submit: (_body, n) =>
+        n === 1 ? 'network' : { status: 200, json: { ok: true, revision: 1, repeated: true } },
+    });
+    const time = service({ fetch: toolbox.fetchFn });
+    const id = (await time.day(DAY)).entries[0]?.id as string;
+    await time.changeEntry(DAY, id, { description: 'Audit', workItemId: ITEM.id });
+
+    const first = await time.confirm(DAY);
+    expect(first.outcome).toBe('not-sent');
+    expect(first.day.status).toBe('not-sent');
+
+    // An edit after the failed send must not change what is resent.
+    await time.changeEntry(DAY, id, { description: 'Audit and fixes' });
+    const second = await time.confirm(DAY);
+    expect(second.outcome).toBe('confirmed');
+    const posts = toolbox.calls.filter((c) => c.method === 'POST').map((c) => c.body as DaySubmission);
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toEqual(posts[0]);
+    // The later edit is still on the day and shows as changed since confirmed.
+    expect(second.day.entries[0]?.values.description).toBe('Audit and fixes');
+    expect(second.day.status).toBe('changed');
+  });
+
+  it('on a conflict, reads Toolbox and keeps the entries it holds', async () => {
+    const stored: StoredDay = {
+      personId: 'p',
+      workDate: DAY,
+      revision: 2,
+      entries: [
+        {
+          id: '11111111-1111-4111-8111-111111111111',
+          personId: 'p',
+          workDate: DAY,
+          startAt: '2026-11-28T14:00:00.000Z',
+          minutes: 30,
+          workItemId: ITEM.id,
+          description: 'From the other Mac',
+          billable: true,
+          source: 'manual',
+          certainty: 'manual',
+          deleted: false,
+        },
+      ],
+    };
+    let readCount = 0;
+    const toolbox = fakeToolbox({
+      submit: () => ({ status: 409, json: { ok: false, code: 'conflict', problems: [] } }),
+      // The first read (opening the day) finds nothing; the read after the conflict finds the other Mac's day.
+      stored: () => {
+        readCount += 1;
+        return readCount === 1 ? null : stored;
+      },
+    });
+    const time = service({ fetch: toolbox.fetchFn });
+    const id = (await time.day(DAY)).entries[0]?.id as string;
+    await time.changeEntry(DAY, id, { description: 'Audit', workItemId: ITEM.id });
+    const answer = await time.confirm(DAY);
+    expect(answer.outcome).toBe('conflict');
+    const descriptions = answer.day.entries.map((e) => e.values.description);
+    expect(descriptions).toContain('From the other Mac');
+    expect(descriptions).toContain('Audit');
+    expect(answer.day.revision).toBe(2);
+  });
+});
+
+describe('TimeService: review follow-ups', () => {
+  const otherMac: StoredDay = {
+    personId: 'p',
+    workDate: DAY,
+    revision: 3,
+    entries: [
+      {
+        id: '22222222-2222-4222-8222-222222222222',
+        personId: 'p',
+        workDate: DAY,
+        startAt: '2026-11-28T10:00:00.000Z',
+        minutes: 10,
+        workItemId: ITEM.id,
+        description: 'Confirmed on the other Mac',
+        billable: true,
+        source: 'cortex-chat',
+        certainty: 'certain',
+        deleted: false,
+      },
+    ],
+  };
+
+  it("opens a day this Mac never confirmed from Toolbox's copy, without counting its chat time twice", async () => {
+    const time = service({ fetch: fakeToolbox({ stored: () => otherMac }).fetchFn });
+    const day = await time.day(DAY);
+    expect(day.revision).toBe(3);
+    expect(day.entries.map((e) => e.values.description)).toContain('Confirmed on the other Mac');
+    const after = await time.refresh(DAY);
+    // The chat (09:58-10:08) overlaps the stored 10:00-10:10 entry: only the 2 minutes outside it are new.
+    expect(after.totalMinutes).toBe(12);
+  });
+
+  it('treats a 401 from Toolbox as a lost connection', async () => {
+    const toolbox = fakeToolbox({ submit: () => ({ status: 401, json: { error: 'unauthorised' } }) });
+    const time = service({ fetch: toolbox.fetchFn });
+    const id = (await time.day(DAY)).entries[0]?.id as string;
+    await time.changeEntry(DAY, id, { workItemId: ITEM.id });
+    const answer = await time.confirm(DAY);
+    expect(answer.outcome).toBe('not-connected');
+    expect((await time.status()).connection.state).toBe('lost');
+  });
+
+  it('never offers a saved job list from a different Toolbox', async () => {
+    const first = service({ fetch: fakeToolbox({}).fetchFn });
+    expect((await first.workItems(true)).items).toHaveLength(1);
+    // Same data folder, a new address, not connected to it: the old list must not come back.
+    const second = service({ connected: false, env: { TDS_TOOLBOX_URL: 'https://toolbox.example.com' } });
+    expect((await second.workItems(false)).items).toEqual([]);
+  });
+});
+
+describe('TimeService: chat titles stay in the view (decision 32)', () => {
+  const TITLE = 'Secret pricing review for Rubber4Roofs';
+  const titled = { chatTitles: async () => new Map([['chat-1', { customTitle: TITLE }]]) };
+  const files = async (dir: string): Promise<string> => {
+    const { readdir, readFile, stat } = await import('node:fs/promises');
+    let all = '';
+    for (const name of await readdir(dir)) {
+      const p = join(dir, name);
+      all += (await stat(p)).isDirectory() ? await files(p) : await readFile(p, 'utf8');
+    }
+    return all;
+  };
+
+  it('shows the hint and the chat id, but never stores, logs or sends the title unless used', async () => {
+    const lines: string[] = [];
+    const toolbox = fakeToolbox({});
+    const time = service({ fetch: toolbox.fetchFn, log: (l) => lines.push(l), ...titled });
+    const day = await time.day(DAY);
+    expect(day.entries[0]).toMatchObject({ titleHint: TITLE, hintAcceptable: true, chatId: 'chat-1' });
+    const id = day.entries[0]?.id as string;
+    await time.changeEntry(DAY, id, { workItemId: ITEM.id });
+    await time.refresh(DAY);
+    expect(await files(dataDir)).not.toContain(TITLE);
+    expect(await time.confirm(DAY)).toMatchObject({ outcome: 'confirmed' });
+    const sent = toolbox.calls.find((c) => c.method === 'POST')?.body;
+    expect(JSON.stringify(sent)).not.toContain(TITLE);
+    expect(JSON.stringify(sent)).not.toContain('chat-1');
+    expect(await files(dataDir)).not.toContain(TITLE);
+    expect(lines.join('\n')).not.toContain(TITLE);
+  });
+
+  it('once used as the description it is an ordinary, logged description edit', async () => {
+    const toolbox = fakeToolbox({});
+    const time = service({ fetch: toolbox.fetchFn, ...titled });
+    const id = (await time.day(DAY)).entries[0]?.id as string;
+    await time.changeEntry(DAY, id, { description: TITLE, workItemId: ITEM.id });
+    await time.confirm(DAY);
+    const sent = toolbox.calls.find((c) => c.method === 'POST')?.body as DaySubmission;
+    expect(sent.entries[0]?.description).toBe(TITLE);
+    expect(sent.changes).toContainEqual(
+      expect.objectContaining({ action: 'update', field: 'description', oldValue: '', newValue: TITLE }),
+    );
+  });
+
+  it('a chat with no custom or AI title gives no hint; a chat no longer listed gives no link', async () => {
+    const prompt = service({
+      fetch: fakeToolbox({}).fetchFn,
+      chatTitles: async () => new Map([['chat-1', {}]]),
+    });
+    expect((await prompt.day(DAY)).entries[0]).toMatchObject({ titleHint: null, chatId: 'chat-1' });
+    const gone = service({ fetch: fakeToolbox({}).fetchFn, chatTitles: async () => new Map() });
+    expect((await gone.day(DAY)).entries[0]).toMatchObject({ titleHint: null, chatId: null });
+  });
+
+  it('a chat in a restricted project shows the hint with no one-click use; a failed lookup counts as restricted', async () => {
+    const places = new Map<string, ChatScope>([
+      ['chat-1', { client: 'rubber4roofs', project: 'rubber4roofs/seo' }],
+    ]);
+    const restricted = service({
+      fetch: fakeToolbox({}).fetchFn,
+      chatPlaces: { all: async () => places },
+      projectRestricted: async (key) => key === 'rubber4roofs/seo',
+      ...titled,
+    });
+    expect((await restricted.day(DAY)).entries[0]).toMatchObject({ titleHint: TITLE, hintAcceptable: false });
+    rmSync(join(dataDir, 'time/days'), { recursive: true, force: true });
+    const failing = service({
+      fetch: fakeToolbox({}).fetchFn,
+      chatPlaces: { all: async () => places },
+      projectRestricted: async () => {
+        throw new Error('index unreadable');
+      },
+      ...titled,
+    });
+    expect((await failing.day(DAY)).entries[0]).toMatchObject({ titleHint: TITLE, hintAcceptable: false });
+    rmSync(join(dataDir, 'time/days'), { recursive: true, force: true });
+    const open = service({
+      fetch: fakeToolbox({}).fetchFn,
+      chatPlaces: { all: async () => places },
+      projectRestricted: async () => false,
+      ...titled,
+    });
+    expect((await open.day(DAY)).entries[0]).toMatchObject({ titleHint: TITLE, hintAcceptable: true });
+  });
+
+  it('a failing sessions list just means no hints or links', async () => {
+    const time = service({
+      fetch: fakeToolbox({}).fetchFn,
+      chatTitles: async () => {
+        throw new Error('no list');
+      },
+    });
+    expect((await time.day(DAY)).entries[0]).toMatchObject({ titleHint: null, chatId: null });
+  });
+});
+
+describe('TimeService: Suggest from chat (decision 33)', () => {
+  const SUGGESTION = 'Rewrote the Rubber4Roofs pricing page copy';
+  const listed = { chatTitles: async () => new Map([['chat-1', {}]]) };
+  /** Every file under the data folder, path → contents. */
+  const snapshot = async (dir: string, out = new Map<string, string>()): Promise<Map<string, string>> => {
+    const { readdir, readFile, stat } = await import('node:fs/promises');
+    for (const name of await readdir(dir)) {
+      const p = join(dir, name);
+      if ((await stat(p)).isDirectory()) await snapshot(p, out);
+      else out.set(p, await readFile(p, 'utf8'));
+    }
+    return out;
+  };
+
+  it('offers it for a listed chat with no title hint, and answers the parsed line', async () => {
+    const asked: Array<[string, string]> = [];
+    const time = service({
+      fetch: fakeToolbox({}).fetchFn,
+      ...listed,
+      askChat: async (chatId, prompt) => {
+        asked.push([chatId, prompt]);
+        return `${SUGGESTION}\nA second line Claude added`;
+      },
+    });
+    const day = await time.day(DAY);
+    expect(day.entries[0]).toMatchObject({ titleHint: null, chatId: 'chat-1', suggestAllowed: true });
+    const id = day.entries[0]?.id as string;
+    expect(await time.suggest(DAY, id)).toEqual({ suggestion: SUGGESTION });
+    expect(asked[0]?.[0]).toBe('chat-1');
+    // The chat ran 09:58-10:08 in London (GMT in November).
+    expect(asked[0]?.[1]).toContain('between 09:58 and 10:08 (London time) on Saturday 28 November 2026');
+  });
+
+  it('writes nothing to the data folder, logs no text and sends nothing to Toolbox', async () => {
+    const lines: string[] = [];
+    const toolbox = fakeToolbox({});
+    const time = service({
+      fetch: toolbox.fetchFn,
+      log: (l) => lines.push(l),
+      ...listed,
+      askChat: async () => SUGGESTION,
+    });
+    const id = (await time.day(DAY)).entries[0]?.id as string;
+    const before = await snapshot(dataDir);
+    const callsBefore = toolbox.calls.length;
+    await time.suggest(DAY, id);
+    expect(await snapshot(dataDir)).toEqual(before);
+    expect(toolbox.calls.length).toBe(callsBefore);
+    expect(lines.join('\n')).not.toContain('Rubber4Roofs pricing');
+    // Confirming the day afterwards sends no trace of it either.
+    await time.changeEntry(DAY, id, { workItemId: ITEM.id });
+    await time.confirm(DAY);
+    expect(JSON.stringify(toolbox.calls)).not.toContain('pricing page');
+    expect(JSON.stringify([...(await snapshot(dataDir)).values()])).not.toContain('pricing page');
+  });
+
+  it('refuses a restricted project, a failed lookup, a personal chat, and a chat no longer listed', async () => {
+    const places = new Map<string, ChatScope>([
+      ['chat-1', { client: 'rubber4roofs', project: 'rubber4roofs/seo' }],
+    ]);
+    let asked = 0;
+    const askChat = async () => {
+      asked++;
+      return SUGGESTION;
+    };
+    const refusedWith = async (deps: Partial<TimeServiceDeps>) => {
+      rmSync(join(dataDir, 'time/days'), { recursive: true, force: true });
+      const time = service({ fetch: fakeToolbox({}).fetchFn, ...listed, askChat, ...deps });
+      const entry = (await time.day(DAY)).entries[0];
+      const err = await time.suggest(DAY, entry?.id as string).catch((e: unknown) => e);
+      return { allowed: entry?.suggestAllowed, err };
+    };
+    const restricted = await refusedWith({
+      chatPlaces: { all: async () => places },
+      projectRestricted: async () => true,
+    });
+    expect(restricted).toEqual({ allowed: false, err: { code: 'bad-request', message: SUGGEST_REFUSED } });
+    const failing = await refusedWith({
+      chatPlaces: { all: async () => places },
+      projectRestricted: async () => {
+        throw new Error('index unreadable');
+      },
+    });
+    expect(failing.allowed).toBe(false);
+    expect(failing.err).toMatchObject({ code: 'bad-request' });
+    const open = await refusedWith({
+      chatPlaces: { all: async () => places },
+      projectRestricted: async () => false,
+    });
+    expect(open).toEqual({ allowed: true, err: { suggestion: SUGGESTION } });
+    const gone = await refusedWith({ chatTitles: async () => new Map() });
+    expect(gone).toEqual({ allowed: false, err: { code: 'bad-request', message: SUGGEST_NO_CHAT } });
+    expect(asked).toBe(1);
+  });
+
+  it('a chat marked personal since (an edited entry stays) is never read', async () => {
+    let personal = new Set<string>();
+    let asked = 0;
+    const time = service({
+      fetch: fakeToolbox({}).fetchFn,
+      ...listed,
+      chatKinds: { personal: async () => personal },
+      askChat: async () => {
+        asked++;
+        return SUGGESTION;
+      },
+    });
+    const id = (await time.day(DAY)).entries[0]?.id as string;
+    await time.changeEntry(DAY, id, { description: 'Kept' });
+    personal = new Set(['chat-1']);
+    const err = await time.suggest(DAY, id).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'bad-request', message: SUGGEST_REFUSED });
+    expect(asked).toBe(0);
+  });
+
+  it("reads the chat's place now, not the one saved at capture: a later move to a restricted or personal project is refused", async () => {
+    const moves: Array<[ChatScope, boolean]> = [
+      [{ client: 'rubber4roofs', project: 'rubber4roofs/seo' }, true],
+      [{ client: null, project: 'personal/me/diary' }, false],
+    ];
+    for (const [moved, restrictedProject] of moves) {
+      rmSync(join(dataDir, 'time/days'), { recursive: true, force: true });
+      const places = new Map<string, ChatScope>([['chat-1', { client: 'rubber4roofs', project: null }]]);
+      let asked = 0;
+      const time = service({
+        fetch: fakeToolbox({}).fetchFn,
+        chatTitles: async () => new Map([['chat-1', { customTitle: 'Homepage audit' }]]),
+        chatPlaces: { all: async () => places },
+        projectRestricted: async (key) => restrictedProject && key === moved.project,
+        askChat: async () => {
+          asked++;
+          return SUGGESTION;
+        },
+      });
+      const first = (await time.day(DAY)).entries[0];
+      expect(first).toMatchObject({ suggestAllowed: true, hintAcceptable: true });
+      const id = first?.id as string;
+      // A time edit freezes the entry, so capture no longer updates its saved place.
+      await time.changeEntry(DAY, id, { minutes: 30 });
+      places.set('chat-1', moved);
+      const after = (await time.day(DAY)).entries[0];
+      // A move to a restricted or a personal project takes the title's one-click use away too (decision 32.4).
+      expect(after).toMatchObject({ suggestAllowed: false, hintAcceptable: false });
+      const err = await time.suggest(DAY, id).catch((e: unknown) => e);
+      expect(err).toMatchObject({ code: 'bad-request', message: SUGGEST_REFUSED });
+      expect(asked).toBe(0);
+    }
+  });
+
+  it("refuses when the chat's place can't be read now", async () => {
+    let fail = false;
+    let asked = 0;
+    const places = new Map<string, ChatScope>([['chat-1', { client: 'rubber4roofs', project: null }]]);
+    const time = service({
+      fetch: fakeToolbox({}).fetchFn,
+      chatTitles: async () => new Map([['chat-1', { customTitle: 'Homepage audit' }]]),
+      projectRestricted: async () => false,
+      chatPlaces: {
+        all: async () => {
+          if (fail) throw new Error('places unreadable');
+          return places;
+        },
+      },
+      askChat: async () => {
+        asked++;
+        return SUGGESTION;
+      },
+    });
+    const id = (await time.day(DAY)).entries[0]?.id as string;
+    await time.changeEntry(DAY, id, { minutes: 30 });
+    // (Capture itself needs the places, so the day isn't read while they fail.)
+    fail = true;
+    expect(await time.suggest(DAY, id).catch((e: unknown) => e)).toMatchObject({
+      code: 'bad-request',
+      message: SUGGEST_REFUSED,
+    });
+    // A placed chat that no longer has a saved place counts as unknown too.
+    fail = false;
+    places.delete('chat-1');
+    expect((await time.day(DAY)).entries[0]).toMatchObject({ suggestAllowed: false, hintAcceptable: false });
+    expect(asked).toBe(0);
+  });
+
+  it('maps busy, too long, empty and other failures to plain messages, logging only the kind', async () => {
+    const lines: string[] = [];
+    let fail: unknown = null;
+    let reply = SUGGESTION;
+    const time = service({
+      fetch: fakeToolbox({}).fetchFn,
+      log: (l) => lines.push(l),
+      ...listed,
+      askChat: async () => {
+        if (fail) throw fail;
+        return reply;
+      },
+    });
+    const id = (await time.day(DAY)).entries[0]?.id as string;
+    const tryIt = () => time.suggest(DAY, id).catch((e: unknown) => e);
+    fail = new ChatDraftError('busy', DRAFT_CHAT_BUSY);
+    expect(await tryIt()).toEqual({ code: 'busy', message: DRAFT_CHAT_BUSY });
+    fail = new ChatDraftError('internal', DRAFT_TOO_LONG);
+    expect(await tryIt()).toEqual({ code: 'failed', message: SUGGEST_TOO_LONG });
+    fail = new Error('the chat said something secret');
+    expect(await tryIt()).toEqual({ code: 'failed', message: SUGGEST_FAILED });
+    fail = null;
+    reply = '  \n "" \n';
+    expect(await tryIt()).toEqual({ code: 'failed', message: SUGGEST_FAILED });
+    expect(lines.filter((l) => l.startsWith('A description suggestion failed'))).toEqual([
+      'A description suggestion failed (busy).',
+      'A description suggestion failed (internal).',
+      'A description suggestion failed (internal).',
+      'A description suggestion failed (empty).',
+    ]);
+    expect(lines.join('\n')).not.toContain('secret');
+  });
+
+  it('an unknown entry is not-found; a day out of range is refused', async () => {
+    const time = service({ fetch: fakeToolbox({}).fetchFn, ...listed, askChat: async () => SUGGESTION });
+    await time.day(DAY);
+    expect(
+      await time.suggest(DAY, '00000000-0000-4000-8000-00000000ffff').catch((e: unknown) => e),
+    ).toMatchObject({
+      code: 'not-found',
+    });
+    expect(await time.suggest('2026-12-01', 'x').catch((e: unknown) => e)).toMatchObject({
+      code: 'bad-request',
+    });
+  });
+});

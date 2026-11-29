@@ -24,6 +24,15 @@ import {
   USE_AS_DESCRIPTION,
   USE_SUGGESTION,
 } from './words.ts';
+import {
+  fullName,
+  projectOf,
+  SEARCH_MIN_ITEMS,
+  searchItems,
+  staleText,
+  tasksFor,
+  topLevel,
+} from './workItems.ts';
 
 const NEW_VALUES: EntryValues = {
   startAt: null,
@@ -57,6 +66,9 @@ export function MyDayPanel() {
       order={entriesInOrder(day).map((e) => e.id)}
       privateAllowed={day.privateAllowed}
       workItems={s.workItems}
+      stale={s.workItemsStale}
+      canRefresh={day.status !== 'confirmed'}
+      fetchedAt={s.workItemsFetchedAt}
       busy={s.busy}
     />
   );
@@ -68,6 +80,9 @@ function EntryForm({
   order,
   privateAllowed,
   workItems,
+  stale,
+  canRefresh,
+  fetchedAt,
   busy,
 }: {
   date: string;
@@ -75,6 +90,9 @@ function EntryForm({
   order: string[];
   privateAllowed: boolean;
   workItems: ReturnType<typeof useMyDay>['workItems'];
+  stale: boolean;
+  canRefresh: boolean;
+  fetchedAt: string | null;
   busy: boolean;
 }) {
   const { state, dispatch, modes, guardPanel, panelHold } = useShell();
@@ -108,15 +126,22 @@ function EntryForm({
     };
   }, []);
   const descriptionBox = useRef<HTMLTextAreaElement>(null);
+  const workItemBox = useRef<HTMLSelectElement>(null);
   const startBox = useRef<HTMLInputElement>(null);
   const minutesBox = useRef<HTMLInputElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
   const putBack = useRef(false);
 
   const place = entry?.placeLabel ?? null;
+  const [query, setQuery] = useState('');
   const known = workItems.find((w) => w.id === workItemId);
-  const options = [...workItems];
+  const options = topLevel(workItems);
   const orphan = workItemId !== null && !known;
+  // The project is the chosen item, or a task's parent; the Task field lists that project's tasks.
+  const project = projectOf(workItemId, workItems);
+  const taskOptions = tasksFor(workItems, project, date, workItemId);
+  const taskId = known?.parentId ? known.id : '';
+  const matches = searchItems(workItems, query, date, workItemId);
   const descriptionChanged = description !== original.description;
   const workItemChanged = workItemId !== original.workItemId;
   const dirty =
@@ -129,6 +154,7 @@ function EntryForm({
   const reset = () => {
     setDescription(original.description);
     setWorkItemId(original.workItemId);
+    setQuery('');
     setStart(originalClock);
     setMinutes(String(original.minutes));
     setBillable(original.billable);
@@ -201,9 +227,20 @@ function EntryForm({
     setWorkItemId(next);
     if (next === null) setBillable(false);
     else if (!billableTouched) {
-      const item = workItems.find((w) => w.id === next);
+      const item = projectOf(next, workItems);
       if (item) setBillable(item.kind !== 'internal');
     }
+  };
+  /** The Task field: a task's id, or "No task" which goes back to the project itself. */
+  const pickTask = (value: string) => {
+    if (value === '') setWorkItemId(project?.id ?? null);
+    else setWorkItemId(value);
+  };
+  /** A search result is a project or a task; either way it sets the work item. */
+  const pickMatch = (value: string) => {
+    pickWorkItem(value);
+    setQuery('');
+    setTimeout(() => workItemBox.current?.focus(), 0);
   };
 
   const save = async () => {
@@ -474,8 +511,9 @@ function EntryForm({
         <label htmlFor={`${id}-item`}>Work item</label>
         <select
           id={`${id}-item`}
+          ref={workItemBox}
           className="field"
-          value={workItemId ?? ''}
+          value={project?.id ?? workItemId ?? ''}
           onChange={(e) => pickWorkItem(e.target.value)}
         >
           <option value="">None</option>
@@ -489,7 +527,62 @@ function EntryForm({
         {entry?.workItemClosed ? (
           <p className="hint">This work item is closed in Toolbox. Pick another.</p>
         ) : null}
+        {stale ? <p className="hint">{staleText(londonClock(fetchedAt), canRefresh)}</p> : null}
       </div>
+      {taskOptions.length > 0 ? (
+        <div className="form-field">
+          <label htmlFor={`${id}-task`}>Task</label>
+          <select
+            id={`${id}-task`}
+            className="field"
+            value={taskId}
+            onChange={(e) => pickTask(e.target.value)}
+          >
+            <option value="">No task (whole project)</option>
+            {taskOptions.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
+      {options.length > SEARCH_MIN_ITEMS ? (
+        <div className="form-field">
+          <label htmlFor={`${id}-find`}>Find a project or task</label>
+          <input
+            id={`${id}-find`}
+            type="search"
+            className="field"
+            autoComplete="off"
+            value={query}
+            aria-describedby={query ? `${id}-found` : undefined}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          {query.trim() ? (
+            <>
+              <p className="visually-hidden" role="status" id={`${id}-found`}>
+                {matches.length === 0
+                  ? 'Nothing matches.'
+                  : `${matches.length} ${matches.length === 1 ? 'match' : 'matches'}.`}
+              </p>
+              {matches.length > 0 ? (
+                <ul className="myday-matches" aria-label="Matches">
+                  {matches.map((m) => (
+                    <li key={m.id}>
+                      <button type="button" className="myday-match" onClick={() => pickMatch(m.id)}>
+                        {fullName(m, workItems)}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="hint">Nothing matches.</p>
+              )}
+            </>
+          ) : null}
+        </div>
+      ) : null}
       {entry && place ? (
         <label className="myday-check">
           <input

@@ -224,6 +224,8 @@ export interface DayStore {
    * saved draft (or null) and answers the draft to save, or null to save nothing. Resolves to what is saved.
    */
   update(workDate: string, change: (current: DayDraft | null) => DayDraft | null): Promise<DayDraft | null>;
+  /** The dates of the saved days (`<date>.json` with a real date), oldest first. Reads names only. */
+  dates(): Promise<string[]>;
 }
 
 export interface DayStoreDeps {
@@ -320,6 +322,20 @@ export function createDayStore(dataDir: string, deps: DayStoreDeps = {}): DaySto
         await writeNow(next);
         return next;
       });
+    },
+    async dates() {
+      let names: string[];
+      try {
+        names = await fs.readdir(daysDir);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+        throw err;
+      }
+      return names
+        .filter((n) => n.endsWith('.json'))
+        .map((n) => n.slice(0, -'.json'.length))
+        .filter(isWorkDate)
+        .sort();
     },
   };
 }

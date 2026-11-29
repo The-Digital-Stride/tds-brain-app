@@ -11,11 +11,15 @@ import {
   type ToolboxCall,
 } from '../../shared/time-contract.ts';
 import { emptyDraft } from './day-store.ts';
+import { buildMergeMap } from './repoint.ts';
 import {
+  adoptForResend,
+  adoptLanded,
   adoptStoredDay,
   applyResult,
   buildSubmission,
   markPending,
+  mergeOnlyConflict,
   SUBMISSION_BYTE_LIMIT,
 } from './submit.ts';
 
@@ -445,5 +449,137 @@ describe('adoptStoredDay', () => {
     );
     expect(out.entries[0]?.values).toEqual(values({ workItemId: WI, billable: true }));
     expect(out.status).toBe('confirmed');
+  });
+});
+
+// ─── Following merges (plan 2026-11-29-time-monday-cortex, decisions 12 and 13) ─────────────────────────
+
+describe('merges', () => {
+  const OLD = 'eeeeeeeeeeeeeeeeeeeeeeee';
+  const KEEP = 'ffffffffffffffffffffffff';
+  const map = buildMergeMap([{ from: OLD, into: KEEP }]);
+  const onOld = values({ workItemId: OLD, billable: true });
+  const onKeep = values({ workItemId: KEEP, billable: true });
+  const conflict = okCall({ ok: false, code: 'conflict', problems: [] });
+  const sent = (d: DayDraft, sub = SUB) => {
+    const body = buildSubmission(d, () => sub, NOW);
+    return { body, draft: markPending(d, body, NOW) };
+  };
+
+  describe('accepted', () => {
+    it('re-points the confirmed copy taken from a body that still named the closed item', () => {
+      // The body went with the old id; the day was re-pointed while it was in flight.
+      const { body, draft } = sent(day([entry(1, { values: onOld })], { revision: 2 }));
+      const during: DayDraft = {
+        ...draft,
+        entries: [{ ...(draft.entries[0] as DraftEntry), values: onKeep }],
+      };
+      const out = applyResult(
+        during,
+        body,
+        okCall({ ok: true, revision: 3, repeated: false }),
+        null,
+        NOW,
+        map,
+      );
+      expect(out.entries[0]?.confirmed).toEqual(onKeep);
+      expect(out.entries[0]?.edited).toEqual([]);
+      expect(out.status).toBe('confirmed');
+    });
+
+    it('without the map it would read as changed (the case this guards)', () => {
+      const { body, draft } = sent(day([entry(1, { values: onOld })], { revision: 2 }));
+      const during: DayDraft = {
+        ...draft,
+        entries: [{ ...(draft.entries[0] as DraftEntry), values: onKeep }],
+      };
+      const out = applyResult(during, body, okCall({ ok: true, revision: 3, repeated: false }), null, NOW);
+      expect(out.status).toBe('changed');
+    });
+
+    it("a conflict merges Toolbox's stored day re-pointed", () => {
+      const { body, draft } = sent(day([entry(1, { values: onKeep, confirmed: onKeep })], { revision: 1 }));
+      const out = applyResult(draft, body, conflict, storedDay(3, [storedEntry(1, onOld)]), NOW, map);
+      expect(out.entries[0]?.confirmed).toEqual(onKeep);
+      expect(out.status).toBe('conflict');
+    });
+  });
+
+  describe('mergeOnlyConflict', () => {
+    it('stored equals the body sent (re-pointed): it already landed', () => {
+      const { body, draft } = sent(day([entry(1, { values: onOld, confirmed: onOld })], { revision: 2 }));
+      expect(mergeOnlyConflict(draft, body, storedDay(3, [storedEntry(1, onKeep)]), map)).toBe('landed');
+    });
+
+    it('stored equals the confirmed copies and the day has a revision: re-send', () => {
+      const d = day([entry(1, { values: values({ ...onKeep, minutes: 45 }), confirmed: onOld })], {
+        revision: 2,
+      });
+      const { body, draft } = sent(d);
+      expect(mergeOnlyConflict(draft, body, storedDay(3, [storedEntry(1, onKeep)]), map)).toBe('resend');
+    });
+
+    it('counts an entry deleted here but still confirmed as one Toolbox holds', () => {
+      const d = day(
+        [entry(1, { values: onKeep, confirmed: onKeep }), entry(2, { confirmed: onOld, deleted: true })],
+        { revision: 2 },
+      );
+      const { body, draft } = sent(d);
+      const stored = storedDay(3, [storedEntry(1, onKeep), storedEntry(2, onKeep)]);
+      expect(mergeOnlyConflict(draft, body, stored, map)).toBe('resend');
+    });
+
+    it('revision 0 is an ordinary conflict, even with nothing else different', () => {
+      const d = day([entry(1, { values: values({ ...onKeep, minutes: 45 }) })]);
+      const { body, draft } = sent(d);
+      expect(mergeOnlyConflict(draft, body, storedDay(3, [storedEntry(1, onKeep)]), map)).toBeNull();
+    });
+
+    it('any real difference is an ordinary conflict', () => {
+      const d = day([entry(1, { values: values({ ...onKeep, minutes: 45 }), confirmed: onOld })], {
+        revision: 2,
+      });
+      const { body, draft } = sent(d);
+      const changedElsewhere = storedDay(3, [
+        storedEntry(1, values({ ...onKeep, description: 'Other Mac' })),
+      ]);
+      expect(mergeOnlyConflict(draft, body, changedElsewhere, map)).toBeNull();
+      const extra = storedDay(3, [storedEntry(1, onKeep), storedEntry(9, onKeep)]);
+      expect(mergeOnlyConflict(draft, body, extra, map)).toBeNull();
+      const removed = storedDay(3, [storedEntry(1, onKeep, { deleted: true })]);
+      expect(mergeOnlyConflict(draft, body, removed, map)).toBeNull();
+    });
+
+    it('a stored day that is not newer, or for another date, is ordinary', () => {
+      const { body, draft } = sent(day([entry(1, { values: onOld, confirmed: onOld })], { revision: 2 }));
+      expect(mergeOnlyConflict(draft, body, storedDay(2, [storedEntry(1, onKeep)]), map)).toBeNull();
+      const other = { ...storedDay(3, [storedEntry(1, onKeep)]), workDate: '2026-11-19' };
+      expect(mergeOnlyConflict(draft, body, other, map)).toBeNull();
+    });
+  });
+
+  it('adoptLanded: confirmed at the stored revision, nothing pending, no Edited mark', () => {
+    const { body, draft } = sent(day([entry(1, { values: onOld, confirmed: onOld })], { revision: 2 }));
+    const repointed: DayDraft = {
+      ...draft,
+      entries: [{ ...(draft.entries[0] as DraftEntry), values: onKeep, confirmed: onKeep }],
+    };
+    const out = adoptLanded(repointed, body, storedDay(3, [storedEntry(1, onKeep)]), NOW, map);
+    expect(out).toMatchObject({ revision: 3, pending: null, status: 'confirmed', problems: [] });
+    expect(out.entries[0]).toMatchObject({ confirmed: onKeep, values: onKeep, edited: [] });
+    expect(out.storedReadAt).toBe(NOW.toISOString());
+  });
+
+  it('adoptForResend: the stored revision, nothing pending, so the next body is fresh', () => {
+    const edited = values({ ...onKeep, minutes: 45 });
+    const { draft } = sent(
+      day([entry(1, { values: edited, confirmed: onKeep, edited: ['minutes'] })], { revision: 2 }),
+    );
+    const out = adoptForResend(draft, storedDay(3, [storedEntry(1, onKeep)]), NOW);
+    expect(out).toMatchObject({ revision: 3, pending: null, changes: [] });
+    expect(out.entries).toEqual(draft.entries);
+    const next = buildSubmission(out, () => SUB2, NOW);
+    expect(next).toMatchObject({ submissionId: SUB2, baseRevision: 3, changes: [] });
+    expect(next.entries[0]).toMatchObject({ workItemId: KEEP, minutes: 45 });
   });
 });

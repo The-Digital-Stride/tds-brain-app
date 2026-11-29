@@ -63,13 +63,71 @@ export function status(over: Partial<TimeStatus> = {}): TimeStatus {
 }
 
 export const WORK_ITEMS = [
-  { id: 'wi-1', name: 'Acme retainer', kind: 'retainer' as const, cortexKey: null, clientId: null },
+  {
+    id: 'wi-1',
+    name: 'Acme retainer',
+    kind: 'retainer' as const,
+    cortexKey: null,
+    clientId: null,
+    parentId: null,
+    month: null,
+  },
   {
     id: 'wi-2',
     name: 'Acme website build',
     kind: 'project' as const,
     cortexKey: 'acme/website',
     clientId: null,
+    parentId: null,
+    month: null,
   },
-  { id: 'wi-3', name: 'TDS admin', kind: 'internal' as const, cortexKey: null, clientId: null },
+  {
+    id: 'wi-3',
+    name: 'TDS admin',
+    kind: 'internal' as const,
+    cortexKey: null,
+    clientId: null,
+    parentId: null,
+    month: null,
+  },
+];
+
+/** Tasks under the work items above: two on the retainer (Nov and Oct), one with no month, one on the project. */
+export const TASK_ITEMS = [
+  {
+    id: 'tk-nov',
+    name: 'November SEO',
+    kind: 'retainer' as const,
+    cortexKey: null,
+    clientId: null,
+    parentId: 'wi-1',
+    month: '2026-11',
+  },
+  {
+    id: 'tk-oct',
+    name: 'October SEO',
+    kind: 'retainer' as const,
+    cortexKey: null,
+    clientId: null,
+    parentId: 'wi-1',
+    month: '2026-10',
+  },
+  {
+    id: 'tk-any',
+    name: 'Reporting',
+    kind: 'retainer' as const,
+    cortexKey: null,
+    clientId: null,
+    parentId: 'wi-1',
+    month: null,
+  },
+  {
+    id: 'tk-build',
+    name: 'Homepage design',
+    kind: 'project' as const,
+    cortexKey: null,
+    clientId: null,
+    parentId: 'wi-2',
+    month: null,
+  },
 ];

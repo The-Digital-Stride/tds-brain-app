@@ -15,8 +15,24 @@ const WEB = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 const ADMIN = 'bbbbbbbbbbbbbbbbbbbbbbbb';
 const CLOSED = 'cccccccccccccccccccccccc';
 const ITEMS: WireWorkItem[] = [
-  { id: WEB, name: 'Acme web', kind: 'project', cortexKey: null, clientId: null },
-  { id: ADMIN, name: 'Admin', kind: 'internal', cortexKey: null, clientId: null },
+  {
+    id: WEB,
+    name: 'Acme web',
+    kind: 'project',
+    cortexKey: null,
+    clientId: null,
+    parentId: null,
+    month: null,
+  },
+  {
+    id: ADMIN,
+    name: 'Admin',
+    kind: 'internal',
+    cortexKey: null,
+    clientId: null,
+    parentId: null,
+    month: null,
+  },
 ];
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const t = (hhmm: string, day = DAY) => `${day}T${hhmm}:00.000Z`;

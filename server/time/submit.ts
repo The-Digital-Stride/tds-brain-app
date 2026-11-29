@@ -1,7 +1,9 @@
 /**
  * My day (plan decisions 11, 19, 20 and 26): the submission for a draft, and the draft after Toolbox
  * answers it. Pure. A failed send keeps the exact body (`pending`) so a retry is a repeat; a conflict
- * merges Toolbox's stored day by entry id and never sends anything by itself.
+ * merges Toolbox's stored day by entry id and never sends anything by itself, with one narrow exception:
+ * a conflict caused only by a merge in Toolbox (plan 2026-11-29-time-monday-cortex, decision 12), which
+ * `mergeOnlyConflict` recognises by content and the service settles once.
  */
 import {
   type ApplyResultFn,
@@ -21,6 +23,7 @@ import {
   type ToolboxCall,
 } from '../../shared/time-contract.ts';
 import { changedFields, collapseChanges, deriveStatus, sameValues } from './changes.ts';
+import { type MergeMap, NO_MERGES, repointStored, repointValues } from './repoint.ts';
 
 /** Toolbox takes 1 MB; Cortex stays under this (decision 10). */
 export const SUBMISSION_BYTE_LIMIT = 900 * 1024;
@@ -180,8 +183,14 @@ function mergeEntries(entries: readonly DraftEntry[], stored: StoredDay): DraftE
  * Opening a day while connected: Toolbox's stored day is read first and merged in when it is newer than
  * the draft (same rules as a conflict; the change list is dropped once the day has a revision).
  */
-export function adoptStoredDay(draft: DayDraft, stored: StoredDay, now: Date): DayDraft {
-  if (stored.workDate !== draft.workDate) return draft;
+export function adoptStoredDay(
+  draft: DayDraft,
+  storedIn: StoredDay,
+  now: Date,
+  merges: MergeMap = NO_MERGES,
+): DayDraft {
+  if (storedIn.workDate !== draft.workDate) return draft;
+  const stored = repointStored(storedIn, merges);
   const at = now.toISOString();
   if (stored.revision <= draft.revision) return { ...draft, storedReadAt: at };
   const next: DayDraft = {
@@ -197,11 +206,21 @@ export function adoptStoredDay(draft: DayDraft, stored: StoredDay, now: Date): D
 
 // ─── Toolbox's answer ──────────────────────────────────────────────────────────────────────────────────
 
-function accepted(draft: DayDraft, body: DaySubmission, revision: number, at: string): DayDraft {
+/**
+ * `confirmed` is copied from the body sent, which may still name an item merged since it was built (a
+ * pending body is never rewritten): it is re-pointed here, before the status is worked out (decision 13).
+ */
+function accepted(
+  draft: DayDraft,
+  body: DaySubmission,
+  revision: number,
+  at: string,
+  merges: MergeMap,
+): DayDraft {
   const sent = new Map(body.entries.map((e) => [e.id, e]));
   const entries = draft.entries.map((e) => {
     const s = sent.get(e.id);
-    if (s) return { ...e, confirmed: valuesOf(s) };
+    if (s) return { ...e, confirmed: repointValues(valuesOf(s), merges) };
     return e.deleted ? { ...e, confirmed: null } : e;
   });
   const next: DayDraft = {
@@ -274,7 +293,16 @@ function keepsBody(result: Extract<ToolboxCall<DayResult>, { ok: false }>): bool
   return result.kind !== 'too-large' && result.kind !== 'forbidden';
 }
 
-export const applyResult: ApplyResultFn = (draft, body, result, stored, now) => {
+/** `ApplyResultFn`, plus the merge map so a send that crossed a merge confirms on the kept item. */
+export function applyResult(
+  draft: DayDraft,
+  body: DaySubmission,
+  result: ToolboxCall<DayResult>,
+  storedIn: StoredDay | null,
+  now: Date,
+  merges: MergeMap = NO_MERGES,
+): DayDraft {
+  const stored = storedIn ? repointStored(storedIn, merges) : null;
   const at = now.toISOString();
   if (!result.ok) {
     const keep = keepsBody(result);
@@ -288,7 +316,78 @@ export const applyResult: ApplyResultFn = (draft, body, result, stored, now) => 
     };
   }
   const answer = result.value;
-  if (answer.ok) return accepted(draft, body, answer.revision, at);
+  if (answer.ok) return accepted(draft, body, answer.revision, at, merges);
   if (answer.code === 'conflict') return conflicted(draft, stored, at);
   return refused(draft, body, answer, at);
-};
+}
+// Still the contract's shape when called without a map.
+applyResult satisfies ApplyResultFn;
+
+// ─── A conflict caused only by a merge (decision 12) ───────────────────────────────────────────────────
+
+/** Two copies of a day's live entries hold the same ids with the same five logged values. */
+function sameDay(a: ReadonlyMap<string, EntryValues>, b: ReadonlyMap<string, EntryValues>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [id, v] of a) {
+    const w = b.get(id);
+    if (!w || !sameValues(v, w)) return false;
+  }
+  return true;
+}
+
+/**
+ * After a 409, with the merge list just fetched: whether the only thing that happened in Toolbox is a merge.
+ * Cortex can't see Toolbox's merge marker, so this is judged by content, both sides re-pointed:
+ * - `landed`: the stored day is exactly the body sent (it reached Toolbox, then a merge bumped the revision);
+ * - `resend`: the stored day is exactly what Toolbox last accepted from here (`confirmed`) and the day has
+ *   been confirmed before, so the person's edits since go again once, on the stored revision;
+ * - null: anything else, revision 0 included, is an ordinary conflict.
+ */
+export function mergeOnlyConflict(
+  draft: DayDraft,
+  body: DaySubmission,
+  storedIn: StoredDay,
+  merges: MergeMap,
+): 'landed' | 'resend' | null {
+  if (storedIn.workDate !== draft.workDate || storedIn.revision <= body.baseRevision) return null;
+  const stored = repointStored(storedIn, merges);
+  const held = new Map(stored.entries.filter((s) => !s.deleted).map((s) => [s.id, valuesOf(s)]));
+  const sent = new Map(body.entries.map((e) => [e.id, repointValues(valuesOf(e), merges)]));
+  if (sameDay(held, sent)) return 'landed';
+  if (draft.revision < 1) return null;
+  const confirmed = new Map<string, EntryValues>();
+  for (const e of draft.entries) {
+    if (e.confirmed) confirmed.set(e.id, repointValues(valuesOf(e.confirmed), merges));
+  }
+  return sameDay(held, confirmed) ? 'resend' : null;
+}
+
+/** `landed`: the body is confirmed at the stored revision, as if Toolbox had answered ok. Nothing is sent. */
+export function adoptLanded(
+  draft: DayDraft,
+  body: DaySubmission,
+  stored: StoredDay,
+  now: Date,
+  merges: MergeMap,
+): DayDraft {
+  const at = now.toISOString();
+  return { ...accepted(draft, body, stored.revision, at, merges), storedReadAt: at };
+}
+
+/**
+ * `resend`: the draft on the stored revision with nothing pending, so `buildSubmission` makes a fresh body
+ * (a new submissionId, `changes: []`) from the entries as they are. The old pending body is dropped, never
+ * rewritten.
+ */
+export function adoptForResend(draft: DayDraft, stored: StoredDay, now: Date): DayDraft {
+  const at = now.toISOString();
+  return {
+    ...draft,
+    revision: stored.revision,
+    changes: [],
+    pending: null,
+    problems: [],
+    storedReadAt: at,
+    updatedAt: at,
+  };
+}

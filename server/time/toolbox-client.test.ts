@@ -77,7 +77,7 @@ describe('every call', () => {
     const { c, seen } = client(() => json(200, { items: [] }));
     await c.workItems();
     const call = seen[0] as Seen;
-    expect(call.url).toBe(`${ORIGIN}/api/time/work-items`);
+    expect(call.url).toBe(`${ORIGIN}/api/time/work-items?tasks=1`);
     expect(call.init.redirect).toBe('error');
     expect(call.init.credentials).toBe('omit');
     expect(call.init.signal).toBeInstanceOf(AbortSignal);
@@ -256,20 +256,77 @@ describe('revoke', () => {
 });
 
 describe('workItems', () => {
-  it('returns valid items and skips broken ones', async () => {
-    const item = {
-      id: 'w1',
-      name: 'Acme retainer',
-      kind: 'retainer',
-      cortexKey: 'acme/retainer',
-      clientId: null,
-    };
+  const project = {
+    id: 'w1',
+    name: 'Acme retainer',
+    kind: 'retainer',
+    cortexKey: 'acme/retainer',
+    clientId: null,
+    parentId: null,
+    month: null,
+  };
+  const task = {
+    ...project,
+    id: 't1',
+    name: 'November posts',
+    cortexKey: null,
+    parentId: 'w1',
+    month: '2026-11',
+  };
+
+  it('always asks with ?tasks=1', async () => {
+    const { c, seen } = client(() => json(200, { items: [], merged: [] }));
+    await c.workItems();
+    expect(new URL((seen[0] as Seen).url).search).toBe('?tasks=1');
+  });
+
+  it('returns valid items and their tasks with the merge list, and skips broken items', async () => {
     const { c } = client(() =>
       json(200, {
-        items: [item, { id: 'w2', name: 'x', kind: 'odd', cortexKey: null, clientId: null }, null],
+        items: [
+          project,
+          task,
+          { id: 'w2', name: 'x', kind: 'odd', cortexKey: null, clientId: null, parentId: null, month: null },
+          { ...project, id: 'w3', parentId: 7 },
+          { ...project, id: 'w4', month: '2026-13' },
+          { ...project, id: 'w5', month: 'November' },
+          null,
+        ],
+        merged: [{ from: 'old1', into: 'w1' }],
       }),
     );
-    expect(await c.workItems()).toEqual({ ok: true, value: [item] });
+    expect(await c.workItems()).toEqual({
+      ok: true,
+      value: { items: [project, task], merged: [{ from: 'old1', into: 'w1' }] },
+    });
+  });
+
+  it('drops a task whose parent is not in the list, or is itself a task', async () => {
+    const orphan = { ...task, id: 't2', parentId: 'gone' };
+    const grandchild = { ...task, id: 't3', parentId: 't1' };
+    const own = { ...task, id: 't4', parentId: 't4' };
+    const { c } = client(() => json(200, { items: [project, task, orphan, grandchild, own], merged: [] }));
+    expect(await c.workItems()).toEqual({ ok: true, value: { items: [project, task], merged: [] } });
+  });
+
+  it('an answer with no merge list (or no task fields) reads as none', async () => {
+    const { parentId: _p, month: _m, ...old } = project;
+    const { c } = client(() => json(200, { items: [old] }));
+    expect(await c.workItems()).toEqual({ ok: true, value: { items: [project], merged: [] } });
+  });
+
+  it('one malformed merge row fails the whole call, never a partial map', async () => {
+    const bad: unknown[] = [
+      'no',
+      [{ from: 'a', into: 'b' }, { from: 'c' }],
+      [{ from: 'a', into: 5 }],
+      [{ from: '', into: 'b' }],
+      [null],
+    ];
+    for (const merged of bad) {
+      const { c } = client(() => json(200, { items: [project], merged }));
+      expect(await c.workItems()).toEqual({ ok: false, kind: 'server' });
+    }
   });
 });
 
@@ -389,7 +446,7 @@ describe('against a real socket', () => {
 
   beforeAll(async () => {
     server = createServer((req, res) => {
-      if (req.url === '/api/time/work-items') {
+      if (req.url === '/api/time/work-items?tasks=1') {
         res.writeHead(302, { Location: '/elsewhere' });
         res.end();
         return;

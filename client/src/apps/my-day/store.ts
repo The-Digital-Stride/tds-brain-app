@@ -24,6 +24,9 @@ export interface MyDayState {
   dayState: 'idle' | 'loading' | 'ready' | 'error';
   dayError: string | null;
   workItems: WorkItemOption[];
+  /** The last fetch failed, so `workItems` is the copy saved at `workItemsFetchedAt`. */
+  workItemsStale: boolean;
+  workItemsFetchedAt: string | null;
   /** An entry id, 'new' for the add form, or null. Shown in the panel. */
   editing: string | null;
   /** A change, a refresh or a confirm is on its way. */
@@ -43,6 +46,8 @@ const initial = (): MyDayState => ({
   dayState: 'idle',
   dayError: null,
   workItems: [],
+  workItemsStale: false,
+  workItemsFetchedAt: null,
   editing: null,
   busy: false,
   notice: null,
@@ -112,7 +117,11 @@ export const myDay = {
     if (!connected(state.status)) return;
     try {
       const answer = await api.timeWorkItems(refresh);
-      set({ workItems: answer.items });
+      set({
+        workItems: answer.items,
+        workItemsStale: answer.stale === true,
+        workItemsFetchedAt: answer.fetchedAt ?? null,
+      });
     } catch {
       // The day still shows; names fall back to "Closed in Toolbox".
     }
@@ -238,7 +247,7 @@ export const myDay = {
     set({ notice: null });
     try {
       const status = await api.timeDisconnect();
-      set({ status, workItems: [], connectUrl: null });
+      set({ status, workItems: [], workItemsStale: false, workItemsFetchedAt: null, connectUrl: null });
       if (state.date) await myDay.loadDay(state.date);
     } catch (err) {
       set({ notice: { tone: 'error', text: failureText(err) } });

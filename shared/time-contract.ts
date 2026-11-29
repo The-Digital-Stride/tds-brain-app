@@ -94,7 +94,11 @@ export interface StoredDay {
   entries: StoredEntry[];
 }
 
-/** `GET /api/time/work-items` → `{ items: WireWorkItem[] }` (active only, A to Z). */
+/**
+ * `GET /api/time/work-items?tasks=1` → `WireWorkItemList` (active items and their tasks, A to Z; plan
+ * docs/plans/2026-11-29-time-monday-cortex.md, decision 1). Without `?tasks=1` Toolbox sends top-level items only
+ * and no `merged`: Cortex always asks with it.
+ */
 export interface WireWorkItem {
   id: string;
   name: string;
@@ -102,6 +106,21 @@ export interface WireWorkItem {
   /** Cortex key `client/project`, or null. */
   cortexKey: string | null;
   clientId: string | null;
+  /** The project a task sits under; null for a project, retainer or internal item. Two levels only. */
+  parentId: string | null;
+  /** A retainer task's month (`YYYY-MM`, from monday's End Date), else null. */
+  month: string | null;
+}
+
+/** Every closed duplicate and the item it went into, chains already resolved by Toolbox. */
+export interface WireMerge {
+  from: string;
+  into: string;
+}
+
+export interface WireWorkItemList {
+  items: WireWorkItem[];
+  merged: WireMerge[];
 }
 
 /** `POST /api/time/token` 200. */
@@ -349,6 +368,8 @@ export interface WorkItemOption extends WireWorkItem {}
 /** `GET work-items`. `items` is empty when not connected. */
 export interface WorkItemsAnswer {
   items: WorkItemOption[];
+  /** True when the last fetch failed (for example Toolbox's list is over its cap) and `items` is the saved copy. */
+  stale: boolean;
   fetchedAt: string | null;
 }
 
@@ -510,7 +531,8 @@ export type ToolboxCall<T> =
 export interface ToolboxClient {
   exchange(origin: string, code: string, codeVerifier: string): Promise<ToolboxCall<TokenAnswer>>;
   revoke(): Promise<ToolboxCall<void>>;
-  workItems(): Promise<ToolboxCall<WireWorkItem[]>>;
+  /** Always `?tasks=1`. A malformed `merged` row fails the whole call (never a partial merge map). */
+  workItems(): Promise<ToolboxCall<WireWorkItemList>>;
   readDay(workDate: string): Promise<ToolboxCall<StoredDay>>;
   /** `DayResult` covers 200/400/403/409/423 answers in the `{ok}` shape. */
   submitDay(body: DaySubmission): Promise<ToolboxCall<DayResult>>;

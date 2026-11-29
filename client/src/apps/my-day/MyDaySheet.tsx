@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { Fragment, useEffect, useMemo, useRef } from 'react';
 import type { DayView, WorkItemOption } from '../../../../shared/time-contract.ts';
 import { Icon } from '../../shell/Icon.tsx';
 import { useShell } from '../../shell/ShellProvider.tsx';
@@ -17,6 +17,7 @@ import {
   STATUS_TONE,
   STATUS_WORDS,
 } from './words.ts';
+import { rollUpTotals, staleText } from './workItems.ts';
 
 /** How long Cortex keeps asking whether Toolbox has been allowed (plan 2026-11-28-time-my-day, decision 12). */
 export const POLL_EVERY_MS = 2000;
@@ -48,30 +49,68 @@ export function timeline(day: DayView): Line[] {
   return [...timed.map((t) => t.line), ...untimed];
 }
 
-function Totals({ day, items }: { day: DayView; items: readonly WorkItemOption[] }) {
+function TotalTime({ minutes, billable }: { minutes: number; billable: number }) {
+  return (
+    <>
+      <Duration minutes={minutes} />
+      {billable > 0 ? (
+        <>
+          {' ('}
+          <Duration minutes={billable} />
+          {' billable)'}
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function Totals({
+  day,
+  items,
+  stale,
+  fetchedAt,
+  canRefresh,
+}: {
+  day: DayView;
+  items: readonly WorkItemOption[];
+  stale: boolean;
+  fetchedAt: string | null;
+  canRefresh: boolean;
+}) {
   if (day.totals.length === 0) return null;
   return (
     <section className="card" aria-labelledby="myday-totals-h">
       <div className="card-head">
         <h3 id="myday-totals-h">Totals by work item</h3>
       </div>
+      {stale ? <p className="hint">{staleText(londonClock(fetchedAt), canRefresh)}</p> : null}
       <dl className="kv myday-totals">
-        {day.totals.map((t) => (
-          <div className="myday-total-row" key={t.workItemId ?? 'none'}>
-            <dt>
-              {workItemName(t.workItemId, items) ?? (t.workItemId ? 'Work item not loaded' : 'No work item')}
-            </dt>
-            <dd>
-              <Duration minutes={t.minutes} />
-              {t.billableMinutes > 0 ? (
-                <>
-                  {' ('}
-                  <Duration minutes={t.billableMinutes} />
-                  {' billable)'}
-                </>
-              ) : null}
-            </dd>
-          </div>
+        {rollUpTotals(day.totals, items).map((t) => (
+          <Fragment key={t.workItemId ?? 'none'}>
+            <div className="myday-total-row">
+              <dt>
+                {workItemName(t.workItemId, items) ??
+                  (t.workItemId ? 'Work item not loaded' : 'No work item')}
+              </dt>
+              <dd>
+                <TotalTime minutes={t.minutes} billable={t.billableMinutes} />
+              </dd>
+            </div>
+            {t.tasks.map((k) => (
+              <div className="myday-total-row" data-task="true" key={k.workItemId}>
+                <dt>
+                  {workItemName(k.workItemId, items)}
+                  <span className="visually-hidden">
+                    {' '}
+                    (task of {workItemName(t.workItemId, items) ?? 'this project'})
+                  </span>
+                </dt>
+                <dd>
+                  <TotalTime minutes={k.minutes} billable={k.billableMinutes} />
+                </dd>
+              </div>
+            ))}
+          </Fragment>
         ))}
       </dl>
     </section>
@@ -389,7 +428,13 @@ export function MyDaySheet() {
               </ul>
             )}
           </section>
-          <Totals day={day} items={s.workItems} />
+          <Totals
+            day={day}
+            items={s.workItems}
+            stale={s.workItemsStale}
+            fetchedAt={s.workItemsFetchedAt}
+            canRefresh={!confirmed}
+          />
         </div>
       ) : null}
     </div>

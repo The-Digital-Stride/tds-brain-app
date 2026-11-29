@@ -17,6 +17,7 @@ import {
   type WireWorkItem,
 } from '../../shared/time-contract.ts';
 import { defaultBillable, statusAfterEdit } from './changes.ts';
+import { type MergeMap, repointLinks } from './repoint.ts';
 
 const WORK_ITEM_ID = /^[0-9a-f]{24}$/;
 const CLIENT_SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -135,6 +136,12 @@ export interface LinksStore {
    * Queued; resolves to the links as saved.
    */
   remember(place: ChatPlace, workItemId: string | null): Promise<TimeLinksFile>;
+  /**
+   * Swap every merged work item for its keeper (plan 2026-11-29-time-monday-cortex, decision 13), in the same
+   * queue as `remember`, so the two never overwrite each other. Saves only when something changed; resolves
+   * to whether it did.
+   */
+  repoint(map: MergeMap): Promise<boolean>;
 }
 
 export function createLinksStore(
@@ -208,6 +215,14 @@ export function createLinksStore(
         }
         await save(links);
         return links;
+      });
+    },
+    repoint(map) {
+      return enqueue(async () => {
+        if (map.size === 0) return false;
+        const { links, changed } = repointLinks(await load(), map);
+        if (changed) await save(links);
+        return changed;
       });
     },
   };

@@ -19,7 +19,9 @@ import type {
   ToolboxCall,
   ToolboxClient,
   ToolboxErrorCode,
+  WireMerge,
   WireWorkItem,
+  WireWorkItemList,
 } from '../../shared/time-contract.ts';
 
 export const TOOLBOX_TIMEOUT_MS = 10_000;
@@ -48,6 +50,10 @@ const DAY_ERROR_CODES: ReadonlySet<string> = new Set<DayErrorCode>([
 /** Statuses whose `{ ok }` body is a `DayResult` (Toolbox `POST /api/time/days`). */
 const DAY_RESULT_STATUSES = new Set([200, 400, 403, 409, 423]);
 const WORK_ITEM_KINDS = new Set(['retainer', 'project', 'internal']);
+/** A retainer task's month. */
+const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+/** Always with tasks and the merge list (plan 2026-11-29-time-monday-cortex, decision 1). */
+export const WORK_ITEMS_PATH = '/api/time/work-items?tasks=1';
 
 /** Why the client reports the connection lost: a 401, or no token in the Keychain for a live connection. */
 export type UnauthorisedCause = 'unauthorised' | 'missing-token';
@@ -122,13 +128,43 @@ function tokenAnswer(body: unknown): TokenAnswer | null {
   return { token, tokenType, expiresAt, connectionId };
 }
 
+/** An item, checked; `parentId` and `month` absent read as null (an item with neither is top-level). */
 function workItem(v: unknown): WireWorkItem | null {
   if (!isRecord(v)) return null;
   const { id, name, kind, cortexKey, clientId } = v;
+  const parentId = v.parentId === undefined ? null : v.parentId;
+  const month = v.month === undefined ? null : v.month;
   if (typeof id !== 'string' || id === '' || typeof name !== 'string') return null;
   if (typeof kind !== 'string' || !WORK_ITEM_KINDS.has(kind)) return null;
   if (!nullableString(cortexKey) || !nullableString(clientId)) return null;
-  return { id, name, kind: kind as WireWorkItem['kind'], cortexKey, clientId };
+  if (!nullableString(parentId) || parentId === '') return null;
+  if (month !== null && (typeof month !== 'string' || !MONTH_PATTERN.test(month))) return null;
+  return { id, name, kind: kind as WireWorkItem['kind'], cortexKey, clientId, parentId, month };
+}
+
+/** Valid items, then only tasks whose parent is a listed top-level item (two levels only, decision 16). */
+function workItemList(raw: readonly unknown[]): WireWorkItem[] {
+  const all: WireWorkItem[] = [];
+  for (const one of raw) {
+    const item = workItem(one);
+    if (item) all.push(item);
+  }
+  const tops = new Set(all.filter((w) => w.parentId === null).map((w) => w.id));
+  return all.filter((w) => w.parentId === null || tops.has(w.parentId));
+}
+
+/** The merge list, or null when any row is malformed (never a partial map). Absent reads as none. */
+function mergeList(raw: unknown): WireMerge[] | null {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) return null;
+  const out: WireMerge[] = [];
+  for (const row of raw) {
+    if (!isRecord(row)) return null;
+    const { from, into } = row;
+    if (typeof from !== 'string' || from === '' || typeof into !== 'string' || into === '') return null;
+    out.push({ from, into });
+  }
+  return out;
 }
 
 function storedEntry(v: unknown): StoredEntry | null {
@@ -335,16 +371,17 @@ export function createToolboxClient(deps: ToolboxClientDeps): TimeToolboxClient 
     revokeToken: revokeWith,
 
     async workItems() {
-      const answer = await authed('work-items', 'GET', '/api/time/work-items');
+      const answer = await authed('work-items', 'GET', WORK_ITEMS_PATH);
       if (!('answered' in answer)) return answer;
       if (answer.status !== 200) return failureFor(answer.status, answer.body);
       const items = isRecord(answer.body) ? answer.body.items : null;
       if (!Array.isArray(items)) return { ok: false, kind: 'server' };
-      const value: WireWorkItem[] = [];
-      for (const raw of items) {
-        const item = workItem(raw);
-        if (item) value.push(item);
+      const merged = mergeList((answer.body as Record<string, unknown>).merged);
+      if (merged === null) {
+        log('Toolbox work-items: the merge list was malformed.');
+        return { ok: false, kind: 'server' };
       }
+      const value: WireWorkItemList = { items: workItemList(items), merged };
       return { ok: true, value };
     },
 

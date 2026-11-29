@@ -10,6 +10,7 @@ import {
 } from '../../shared/time-contract.ts';
 import { emptyDraft } from './day-store.ts';
 import { applyRemember, assign, createLinksStore, emptyLinks, parseLinks } from './links.ts';
+import { buildMergeMap } from './repoint.ts';
 
 const dirs: string[] = [];
 function tmp(): string {
@@ -26,10 +27,42 @@ const RETAINER = 'bbbbbbbbbbbbbbbbbbbbbbbb';
 const ADMIN = 'cccccccccccccccccccccccc';
 const KEYED = 'dddddddddddddddddddddddd';
 const ITEMS: WireWorkItem[] = [
-  { id: WEB, name: 'Acme web', kind: 'project', cortexKey: null, clientId: null },
-  { id: RETAINER, name: 'Acme retainer', kind: 'retainer', cortexKey: null, clientId: null },
-  { id: ADMIN, name: 'Admin', kind: 'internal', cortexKey: null, clientId: null },
-  { id: KEYED, name: 'Beta app', kind: 'project', cortexKey: 'beta/app', clientId: null },
+  {
+    id: WEB,
+    name: 'Acme web',
+    kind: 'project',
+    cortexKey: null,
+    clientId: null,
+    parentId: null,
+    month: null,
+  },
+  {
+    id: RETAINER,
+    name: 'Acme retainer',
+    kind: 'retainer',
+    cortexKey: null,
+    clientId: null,
+    parentId: null,
+    month: null,
+  },
+  {
+    id: ADMIN,
+    name: 'Admin',
+    kind: 'internal',
+    cortexKey: null,
+    clientId: null,
+    parentId: null,
+    month: null,
+  },
+  {
+    id: KEYED,
+    name: 'Beta app',
+    kind: 'project',
+    cortexKey: 'beta/app',
+    clientId: null,
+    parentId: null,
+    month: null,
+  },
 ];
 
 describe('assign', () => {
@@ -139,6 +172,33 @@ describe('links store', () => {
       store.remember({ client: 'c', project: null }, RETAINER),
     ]);
     expect(Object.keys((await store.read()).clients).sort()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('re-points merged links in the queue, saving only when something changed', async () => {
+    const dir = tmp();
+    const store = createLinksStore(dir);
+    await store.remember({ client: 'acme', project: 'acme/web' }, WEB);
+    await store.remember({ client: 'acme', project: null }, WEB);
+    await store.remember({ client: 'tds', project: null }, ADMIN);
+    const map = buildMergeMap([{ from: WEB, into: KEYED }]);
+    // Queued behind a remember made at the same moment, so neither write loses the other.
+    const [, changed] = await Promise.all([
+      store.remember({ client: 'beta', project: null }, WEB),
+      store.repoint(map),
+    ]);
+    expect(changed).toBe(true);
+    expect(JSON.parse(readFileSync(join(dir, TIME_LINKS_FILE), 'utf8'))).toEqual({
+      version: 1,
+      projects: { 'acme/web': KEYED },
+      clients: { acme: KEYED, tds: ADMIN, beta: KEYED },
+    });
+    const before = statSync(join(dir, TIME_LINKS_FILE)).mtimeMs;
+    expect(await store.repoint(map)).toBe(false);
+    expect(statSync(join(dir, TIME_LINKS_FILE)).mtimeMs).toBe(before);
+    // No file yet: nothing to do, nothing written.
+    const empty = tmp();
+    expect(await createLinksStore(empty).repoint(map)).toBe(false);
+    expect(readdirSync(empty)).toEqual([]);
   });
 
   it('a broken file is kept aside and the links start empty', async () => {

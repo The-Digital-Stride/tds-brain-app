@@ -34,6 +34,7 @@ import {
   type TimeStatus,
   type TokenStore,
   type ToolboxCall,
+  type WireMerge,
   type WireWorkItem,
   type WorkItemsAnswer,
 } from '../../shared/time-contract.ts';
@@ -47,7 +48,16 @@ import { createDayStore, emptyDraft, isWorkDate, londonDate } from './day-store.
 import { type DayViewOptions, dayView, suggestAllowed } from './day-view.ts';
 import { applyRemember, assign, createLinksStore } from './links.ts';
 import { type CaptureBlock, canAutoRefresh, mergeCapture } from './merge-capture.ts';
-import { adoptStoredDay, applyResult, buildSubmission, markPending } from './submit.ts';
+import { buildMergeMap, type MergeMap, NO_MERGES, repointDraft, repointId, repointLinks } from './repoint.ts';
+import {
+  adoptForResend,
+  adoptLanded,
+  adoptStoredDay,
+  applyResult,
+  buildSubmission,
+  markPending,
+  mergeOnlyConflict,
+} from './submit.ts';
 import { buildSuggestPrompt, parseSuggestion } from './suggest.ts';
 import { createKeychainTokenStore } from './token-store.ts';
 import { createToolboxClient } from './toolbox-client.ts';
@@ -63,6 +73,8 @@ const MSG_ENV_ADDRESS =
 const MSG_BAD_DAY = 'Pick a day from the last 62 days, up to today.';
 const MSG_NOT_CONNECTED = 'Connect to Toolbox to confirm this day.';
 const MSG_NOT_SENT = 'Not sent. Your day is kept on this Mac; try again.';
+const MSG_SENT_ELSEWHERE =
+  'This day was being sent from another window at the same time. Check it, then confirm again if needed.';
 export const SUGGEST_FAILED = "Claude couldn't suggest a description this time. Try again.";
 export const SUGGEST_TOO_LONG = 'This chat is too long for Claude to read. Type the description yourself.';
 export const SUGGEST_NO_CHAT = "This entry's chat isn't in Cortex any more, so Claude can't read it.";
@@ -168,10 +180,36 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
   // ─── Work items: the last list from Toolbox, kept in memory and on disk (decision 26) ────────────────
 
   let items: WireWorkItem[] | null = null;
+  /** Toolbox's merge list with the items (plan 2026-11-29-time-monday-cortex, decision 1), and its map. */
+  let merged: WireMerge[] = [];
+  let merges: MergeMap = NO_MERGES;
   let itemsFetchedAt: string | null = null;
+  /** The last fetch failed, so `items` is the saved copy (decision 1). */
+  let stale = false;
   /** The list is fetched once per run of the app (then on Refresh), and read from disk before that. */
   let fetchedThisRun = false;
   const itemsFile = join(deps.dataDir, TIME_WORK_ITEMS_FILE);
+
+  function forgetItems(): void {
+    items = null;
+    merged = [];
+    merges = NO_MERGES;
+    itemsFetchedAt = null;
+    stale = false;
+    fetchedThisRun = false;
+  }
+
+  /** A saved item; one saved before tasks (no `parentId`/`month`) reads as a top-level item. */
+  function savedItem(w: unknown): WireWorkItem | null {
+    if (!w || typeof w !== 'object') return null;
+    const item = w as Partial<WireWorkItem>;
+    if (typeof item.id !== 'string' || typeof item.name !== 'string') return null;
+    return {
+      ...(item as WireWorkItem),
+      parentId: typeof item.parentId === 'string' ? item.parentId : null,
+      month: typeof item.month === 'string' ? item.month : null,
+    };
+  }
 
   async function loadItemsFromDisk(): Promise<void> {
     if (items !== null) return;
@@ -179,15 +217,21 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
       const raw = JSON.parse(await fsp.readFile(itemsFile, 'utf8')) as {
         origin?: unknown;
         items?: unknown;
+        merged?: unknown;
         fetchedAt?: unknown;
       };
       // A list from another Toolbox (the address changed) is never offered (review, 2026-11-28).
       if (raw.origin !== connection.address().url) return;
       if (Array.isArray(raw.items)) {
-        items = raw.items.filter(
-          (w): w is WireWorkItem =>
-            !!w && typeof (w as WireWorkItem).id === 'string' && typeof (w as WireWorkItem).name === 'string',
-        );
+        items = raw.items.map(savedItem).filter((w): w is WireWorkItem => w !== null);
+        // A file from before merges has none.
+        merged = Array.isArray(raw.merged)
+          ? raw.merged.filter(
+              (m): m is WireMerge =>
+                !!m && typeof (m as WireMerge).from === 'string' && typeof (m as WireMerge).into === 'string',
+            )
+          : [];
+        merges = buildMergeMap(merged);
         itemsFetchedAt = typeof raw.fetchedAt === 'string' ? raw.fetchedAt : null;
       }
     } catch {
@@ -195,12 +239,12 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
     }
   }
 
-  async function saveItems(list: WireWorkItem[], at: string): Promise<void> {
+  async function saveItems(at: string): Promise<void> {
     try {
       await fsp.mkdir(dirname(itemsFile), { recursive: true, mode: 0o700 });
       const tmp = `${itemsFile}.${process.pid}.tmp`;
       const origin = connection.connectedOrigin();
-      await fsp.writeFile(tmp, JSON.stringify({ origin, items: list, fetchedAt: at }), { mode: 0o600 });
+      await fsp.writeFile(tmp, JSON.stringify({ origin, items, merged, fetchedAt: at }), { mode: 0o600 });
       await fsp.chmod(tmp, 0o600);
       await fsp.rename(tmp, itemsFile);
     } catch {
@@ -208,21 +252,67 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
     }
   }
 
+  /**
+   * Decisions 4a and 13: after a fetch, every saved day in the change window and `links.json` follow the
+   * merges, each through its own queue (a send in flight or an edit can't be overwritten), one day at a time.
+   */
+  async function followMerges(map: MergeMap): Promise<void> {
+    if (map.size === 0) return;
+    try {
+      await links.repoint(map);
+    } catch {
+      log('The saved work item links could not be updated to follow a merge in Toolbox.');
+    }
+    const { earliest } = range();
+    let dates: string[] = [];
+    try {
+      dates = await days.dates();
+    } catch {
+      log('The saved days could not be listed to follow a merge in Toolbox.');
+    }
+    for (const date of dates) {
+      if (date < earliest) continue;
+      try {
+        await days.update(date, (cur) => {
+          if (!cur) return null;
+          const { draft, changed } = repointDraft(cur, map);
+          return changed ? draft : null;
+        });
+      } catch {
+        log('A saved day could not be updated to follow a merge in Toolbox.');
+      }
+    }
+  }
+
+  /** Fetch the list now. A failure keeps the saved list and marks it stale. Answers whether it worked. */
+  async function fetchItems(): Promise<boolean> {
+    const answer = await client.workItems();
+    if (!answer.ok) {
+      stale = true;
+      log(`The Toolbox work item list could not be fetched (${answer.kind}).`);
+      return false;
+    }
+    items = answer.value.items;
+    merged = answer.value.merged;
+    merges = buildMergeMap(merged);
+    itemsFetchedAt = now().toISOString();
+    fetchedThisRun = true;
+    stale = false;
+    await saveItems(itemsFetchedAt);
+    await followMerges(merges);
+    return true;
+  }
+
   async function workItemsList(refresh: boolean): Promise<WireWorkItem[]> {
     await loadItemsFromDisk();
     if (connection.connectedOrigin() !== null && (refresh || itemsFetchedAt === null || !fetchedThisRun)) {
-      const answer = await client.workItems();
-      if (answer.ok) {
-        items = answer.value;
-        itemsFetchedAt = now().toISOString();
-        fetchedThisRun = true;
-        await saveItems(items, itemsFetchedAt);
-      } else {
-        log(`The Toolbox work item list could not be fetched (${answer.kind}).`);
-      }
+      await fetchItems();
     }
     return items ?? [];
   }
+
+  /** The day as it stands with every merged item on its keeper (decision 14). Not the person's edit. */
+  const repointed = (draft: DayDraft): DayDraft => repointDraft(draft, merges).draft;
 
   // ─── Days ────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -271,7 +361,9 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
    * day's queue, so an edit saved meanwhile is never overwritten.
    */
   async function capture(workDate: string, list: WireWorkItem[]): Promise<(d: DayDraft) => DayDraft> {
-    const [{ blocks, personal }, saved] = await Promise.all([captureBlocks(workDate), links.read()]);
+    const [{ blocks, personal }, read] = await Promise.all([captureBlocks(workDate), links.read()]);
+    // A link saved before a merge Cortex hasn't written back yet still assigns the keeper.
+    const saved = repointLinks(read, merges).links;
     return (d) =>
       mergeCapture(d, blocks, (place) => assign(place, saved, list), now(), {
         personalChatIds: personal,
@@ -380,15 +472,19 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
     return out;
   }
 
-  /** Read a day, creating an empty one in memory when none is saved. */
+  /**
+   * Read a day, creating an empty one in memory when none is saved. Re-pointed in memory only (decision 14):
+   * a read never writes.
+   */
   async function current(workDate: string): Promise<{ draft: DayDraft; note: string | null }> {
+    await loadItemsFromDisk();
     const read = await days.read(workDate);
-    return { draft: read.draft ?? emptyDraft(workDate, now()), note: read.note };
+    return { draft: repointed(read.draft ?? emptyDraft(workDate, now())), note: read.note };
   }
 
-  /** Apply a pure change inside the day's queue and save it. */
+  /** Apply a pure change inside the day's queue and save it, on the day re-pointed first (decision 14). */
   async function save(workDate: string, change: (d: DayDraft) => DayDraft): Promise<DayDraft> {
-    const saved = await days.update(workDate, (cur) => change(cur ?? emptyDraft(workDate, now())));
+    const saved = await days.update(workDate, (cur) => change(repointed(cur ?? emptyDraft(workDate, now()))));
     return saved ?? emptyDraft(workDate, now());
   }
 
@@ -400,7 +496,7 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
     const list = await workItemsList(false);
     let outcome: EditResult | null = null;
     const draft = await days.update(workDate, (cur) => {
-      outcome = run(cur ?? emptyDraft(workDate, now()), list);
+      outcome = run(repointed(cur ?? emptyDraft(workDate, now())), list);
       return outcome.ok ? outcome.draft : null;
     });
     const result = outcome as EditResult | null;
@@ -408,6 +504,25 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
       throw serviceError(result?.code ?? 'not-found', result?.message ?? MSG_NO_ENTRY);
     }
     return { draft: draft ?? result.draft, entry: result };
+  }
+
+  /** Decision 14: an id from a picker left open on a closed item lands on its keeper. */
+  function pickedValues(values: AddEntryRequest['values']): AddEntryRequest['values'] {
+    // The route passes the body on unchecked; addEntry checks it, so anything odd goes through as it is.
+    if (typeof values?.workItemId !== 'string') return values;
+    return { ...values, workItemId: repointId(values.workItemId, merges) };
+  }
+  function pickedPatch(req: EntryPatchRequest): EntryPatchRequest {
+    if (typeof req.workItemId !== 'string') return req;
+    return { ...req, workItemId: repointId(req.workItemId, merges) };
+  }
+
+  const isConflict = (result: ToolboxCall<DayResult>): boolean =>
+    result.ok && !result.value.ok && result.value.code === 'conflict';
+
+  async function readStored(workDate: string): Promise<StoredDay | null> {
+    const answer = await client.readDay(workDate);
+    return answer.ok ? answer.value : null;
   }
 
   async function status(): Promise<TimeStatus> {
@@ -437,9 +552,7 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
 
     async disconnect() {
       await connection.disconnect();
-      items = null;
-      itemsFetchedAt = null;
-      fetchedThisRun = false;
+      forgetItems();
       return status();
     },
 
@@ -448,11 +561,7 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
       const result = await connection.setAddress(url);
       if (result === 'invalid') throw serviceError('bad-request', MSG_BAD_ADDRESS);
       if (result === 'env') throw serviceError('bad-request', MSG_ENV_ADDRESS);
-      if (connection.address().url !== before) {
-        items = null;
-        itemsFetchedAt = null;
-        fetchedThisRun = false;
-      }
+      if (connection.address().url !== before) forgetItems();
       return status();
     },
 
@@ -460,7 +569,7 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
 
     async workItems(refresh): Promise<WorkItemsAnswer> {
       const list = await workItemsList(refresh);
-      return { items: list, fetchedAt: itemsFetchedAt };
+      return { items: list, stale, fetchedAt: itemsFetchedAt };
     },
 
     async day(workDate) {
@@ -476,7 +585,7 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
       }
       const merge = canAutoRefresh(first) ? await capture(workDate, list) : null;
       const final = await save(workDate, (cur) => {
-        let next = stored ? adoptStoredDay(cur, stored, now()) : cur;
+        let next = stored ? adoptStoredDay(cur, stored, now(), merges) : cur;
         // Only a day never confirmed, with nothing pending or under review, refreshes on its own (decision 24).
         if (merge && canAutoRefresh(next)) next = merge(next);
         return next;
@@ -493,15 +602,18 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
     },
 
     async addEntry(workDate, req: AddEntryRequest) {
-      const { draft } = await edit(workDate, (d) => addEntry(d, req.values, now(), newId));
+      const { draft } = await edit(workDate, (d) => addEntry(d, pickedValues(req.values), now(), newId));
       return view(draft, items ?? []);
     },
 
     async changeEntry(workDate, id, req: EntryPatchRequest) {
-      const { draft, entry } = await edit(workDate, (d, list) => editEntry(d, id, req, list, now()));
+      // `edit` loads the list (and the merge map) before it runs this, so a stale pick is re-pointed.
+      const { draft, entry } = await edit(workDate, (d, list) =>
+        editEntry(d, id, pickedPatch(req), list, now()),
+      );
       let final = draft;
       const place = entry.entry.place;
-      const picked = req.workItemId;
+      const picked = pickedPatch(req).workItemId;
       if (place && typeof picked === 'string' && req.remember !== false) {
         await links.remember(place, picked);
         const list = items ?? [];
@@ -539,14 +651,61 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
       const body: DaySubmission | undefined = pendingDraft.pending?.body;
       if (!body) return { outcome: 'not-sent', day: await view(pendingDraft, list), message: MSG_NOT_SENT };
 
-      const result = await client.submitDay(body);
+      let sent: DaySubmission = body;
+      let result = await client.submitDay(sent);
       let stored: StoredDay | null = null;
-      if (result.ok && !result.value.ok && result.value.code === 'conflict') {
-        const answer = await client.readDay(workDate);
-        if (answer.ok) stored = answer.value;
+      let settled: DayDraft | null = null;
+      if (isConflict(result)) {
+        // Decisions 11 and 12: a merge made while Cortex was open is unknown until the list is fetched again.
+        // Without a fresh list it is an ordinary conflict.
+        const fresh = await fetchItems();
+        stored = await readStored(workDate);
+        if (fresh && stored) {
+          const held = stored;
+          const first = result;
+          // Decided inside the day's queue, on the day as it is then (an edit may have landed meanwhile).
+          const step: { kind: 'landed' | 'resend' | 'superseded' | null; resend: DaySubmission | null } = {
+            kind: null,
+            resend: null,
+          };
+          settled = await save(workDate, (cur) => {
+            // Another confirm (a second window) already moved this day on: leave it to that one, so a merge
+            // re-sends at most once.
+            if (cur.pending?.submissionId !== body.submissionId) {
+              step.kind = 'superseded';
+              return cur;
+            }
+            step.kind = mergeOnlyConflict(cur, body, held, merges);
+            if (step.kind === 'landed') return adoptLanded(cur, body, held, now(), merges);
+            if (step.kind === 'resend') {
+              const base = adoptForResend(cur, held, now());
+              step.resend = buildSubmission(base, newId, now());
+              return markPending(base, step.resend, now());
+            }
+            return applyResult(cur, body, first, held, now(), merges);
+          });
+          if (step.kind === 'landed') {
+            return { outcome: 'confirmed', day: await view(settled, items ?? list), repeated: true };
+          }
+          if (step.kind === 'superseded') {
+            const day = await view(settled, items ?? list);
+            return settled.pending === null && settled.status === 'confirmed'
+              ? { outcome: 'confirmed', day, repeated: true }
+              : { outcome: 'not-sent', day, message: MSG_SENT_ELSEWHERE };
+          }
+          if (step.resend) {
+            // Once only: a second conflict, or anything else, is answered as usual.
+            sent = step.resend;
+            settled = null;
+            result = await client.submitDay(sent);
+            stored = isConflict(result) ? await readStored(workDate) : null;
+          }
+        }
       }
-      const after = await save(workDate, (cur) => applyResult(cur, body, result, stored, now()));
-      const day = await view(after, list);
+      const answered = sent;
+      const after =
+        settled ?? (await save(workDate, (cur) => applyResult(cur, answered, result, stored, now(), merges)));
+      const day = await view(after, items ?? list);
 
       if (!result.ok) {
         if (result.kind === 'unauthorised') {

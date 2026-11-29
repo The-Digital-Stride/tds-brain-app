@@ -2,9 +2,13 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here. See `scripts/bump-version.ts`.
 
-## v0.97.2 — 2026-11-28
+## v0.98.1 — 2026-11-29
 
 - **test**: the brain folder watcher (`server/brain/watch.ts`) has its own tests: which changes reach the library, projects and Ad Manager, the 400 ms wait, and stopping
+
+## v0.98.0 — 2026-11-29
+
+- **feat**: Performance tab for owners and scouts
 
 ## v0.97.1 — 2026-11-27
 

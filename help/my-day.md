@@ -7,7 +7,7 @@ summary: Check the day Cortex built from your chats, fix it, and send it to Tool
 benefit: Your time is recorded in minutes, not guessed at the end of the week.
 roles: [owner, scout]
 related: [settings, projects, sharing-with-your-team]
-since: 0.98.0
+since: 0.99.0
 reviewed: 2026-11-28
 ---
 

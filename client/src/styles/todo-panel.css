@@ -206,7 +206,9 @@
     font-size: var(--fs-control);
   }
 
-  .todo-facts {
+  /* Also the facts beside a proposal in Ads Manager's proposal drawer (.am-prop-facts), so the two read alike. */
+  .todo-facts,
+  .am-prop-facts {
     display: grid;
     gap: var(--sp-10);
     margin: 0;
@@ -215,12 +217,14 @@
     background: var(--tint-1);
     font-size: var(--fs-control);
   }
-  .todo-facts dt {
+  .todo-facts dt,
+  .am-prop-facts dt {
     font-size: var(--fs-small);
     font-weight: 600;
     color: var(--iron);
   }
-  .todo-facts dd {
+  .todo-facts dd,
+  .am-prop-facts dd {
     margin: 1px 0 0;
     overflow-wrap: anywhere;
   }

@@ -79,6 +79,11 @@ export interface ShellState {
   /** The width the person dragged the chat drawer to, in px, or null for its default. Saved, like `viewerWidth`. */
   chatDrawerWidth: number | null;
   /**
+   * The width the person dragged a floating wide panel to (a tool with `panelFloats`, e.g. Ads Manager's proposal), in
+   * px, or null for its default. Saved, like `viewerWidth`.
+   */
+  panelWidth: number | null;
+  /**
    * The Customise Home panel is open in the right dock (plan 2026-11-25-home-card-library, decision 15). Never saved,
    * and separate from `panelOpen` (This chat's), which opening it leaves alone. It shows only while Home is on the
    * sheet; whatever closes the right panel (`set-panel` false, the docks giving way, a resize, leaving Home) shuts it.
@@ -221,6 +226,9 @@ export type ShellAction =
   | { type: 'set-viewer-width'; width: number | null }
   /** The chat drawer's width in px, or null for its default. */
   | { type: 'set-chat-drawer-width'; width: number | null }
+  | { type: 'set-panel-width'; width: number | null }
+  /** P or N while a floating wide panel that steps is open: handed to the panel's own step (`ShellApi.setPanelStep`). */
+  | { type: 'panel-step'; dir: -1 | 1 }
   /** Hides the chat drawer. Held in the store (`hideChatDrawer`): `ShellProvider` hands it over, the reducer ignores it. */
   | { type: 'close-chat-drawer' };
 
@@ -287,6 +295,11 @@ export interface ShellApi {
   openCustomiseHome: () => void;
   /** Shuts it; the dock hands focus back to the button that opened it. */
   closeCustomiseHome: () => void;
+  /**
+   * A floating panel that steps through items registers its step here (null when it goes), so P and N reach it.
+   * Optional: test doubles leave it out.
+   */
+  setPanelStep?: (step: ((dir: -1 | 1) => void) | null) => void;
 }
 
 /** An unsaved-work hold (the right panel's or the sheet form's). */
@@ -311,6 +324,8 @@ export interface KeyContext {
   state: ShellState;
   /** The right panel is showing and floats over the sheet, so Esc closes it. Missing means no. */
   panelFloating?: boolean;
+  /** The floating panel steps through items (it registered `ShellApi.setPanelStep`): P and N step. Missing means no. */
+  panelSteps?: boolean;
   /** Help is switched on for this person's role (`helpVisible`). Missing means no. */
   helpVisible?: boolean;
   /** The Skills drawer is not this person's (`skillsMenuVisible`): `s` does nothing. Missing means shown. */
@@ -438,6 +453,18 @@ export interface DockProps {
   onClose: () => void;
   /** Sits in the heading row before the close button (e.g. the Chats drawer's "New chat"). */
   actions?: ReactNode;
+  /**
+   * Replaces the visible heading (its own `h2` with `tabIndex={-1}`, e.g. a proposal's title with a line under it).
+   * `label` stays the region's name and the close button's, so changing the head never moves focus.
+   */
+  head?: ReactNode;
+  /** A wide floating panel (`AppSlot.panelFloats`): a dialog, as wide as `width` (px; undefined for the default). */
+  wide?: boolean;
+  width?: number;
+  /** The resize grip on the panel's left edge (a `ResizeHandle`), when it can be resized. */
+  resize?: ReactNode;
+  /** Where focus goes when it closes, before the control that opened it (e.g. the row of the item last shown). */
+  returnFocus?: () => HTMLElement | null;
   children: ReactNode;
 }
 
@@ -566,6 +593,15 @@ export interface AppSlot {
   Panel?: ComponentType;
   /** The right panel's heading while this app is on the sheet. Default: the app's title. */
   panelLabel?: string;
+  /**
+   * The right panel always floats over the sheet as a wide drawer (modal, veil, resizable, width saved as
+   * `panelWidth`), for reading one item at a time. Ads Manager's proposal (2026-11-30).
+   */
+  panelFloats?: boolean;
+  /** With `panelFloats`: the panel's header (its `h2`, a line under it, previous / next). Default: `panelLabel`. */
+  PanelHead?: ComponentType;
+  /** With `panelFloats`: where focus goes when the panel closes (the row of the item last shown), or null. */
+  panelReturn?: () => HTMLElement | null;
 }
 
 // ── To-dos drawer ──────────────────────────────────────────────────────────────────────────────

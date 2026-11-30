@@ -7,6 +7,6 @@ import '../../styles/summary.css';
 export { AdManagerBar } from './AdManagerBar.tsx';
 export { AdManagerSheet } from './AdManagerSheet.tsx';
 export { CommandSheet } from './CommandSheet.tsx';
-export { ProposalPanel } from './ProposalPanel.tsx';
+export { ProposalHead, ProposalPanel } from './ProposalPanel.tsx';
 export { RateCalls } from './RateCalls.tsx';
 export { SummarySheet } from './SummarySheet.tsx';

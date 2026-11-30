@@ -22,6 +22,11 @@ export const adManagerTool: ToolSlot = {
   BarActions: lazy(() => ui().then((m) => ({ default: m.AdManagerBar }))),
   Panel: lazy(() => ui().then((m) => ({ default: m.ProposalPanel }))),
   panelLabel: 'Proposal',
+  // The proposal reads in a wide drawer over the page, one at a time (2026-11-30: the 332px panel was too narrow).
+  panelFloats: true,
+  PanelHead: lazy(() => ui().then((m) => ({ default: m.ProposalHead }))),
+  // Closing lands on the Details button of the proposal shown last, not the one first opened.
+  panelReturn: () => document.querySelector<HTMLElement>('button[data-am-details="shown"]'),
   search: adManagerSearch,
   visible: (snap) => snap.ads?.visible === true,
   badge: (snap) => snap.ads?.waiting ?? 0,

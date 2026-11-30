@@ -340,3 +340,28 @@ describe('keyAction: Esc and Customise Home', () => {
     });
   });
 });
+
+describe('keyAction: P and N in a floating panel that steps', () => {
+  const on = { typing: false, state: state({ panelOpen: true }), panelFloating: true, panelSteps: true };
+
+  it('P and N step back and forward', () => {
+    expect(keyAction(key('p'), on)).toEqual({ type: 'panel-step', dir: -1 });
+    expect(keyAction(key('n'), on)).toEqual({ type: 'panel-step', dir: 1 });
+  });
+  it('need both a floating panel and a step to go to', () => {
+    expect(keyAction(key('n'), { ...on, panelSteps: false })).toBeNull();
+    expect(keyAction(key('n'), { ...on, panelFloating: false })).toBeNull();
+    expect(keyAction(key('p'), { ...on, panelFloating: false, panelSteps: false })).toBeNull();
+  });
+  it('are left alone while typing, with a modifier, or with single keys off', () => {
+    expect(keyAction(key('n'), { ...on, typing: true })).toBeNull();
+    expect(keyAction(key('n', { metaKey: true }), on)).toBeNull();
+    expect(keyAction(key('n', { shiftKey: true }), on)).toBeNull();
+    expect(keyAction(key('n'), { ...on, state: state({ panelOpen: true, singleKeys: false }) })).toBeNull();
+  });
+  it('the to-do panel keeps P and N when it is open', () => {
+    const todo = state({ panelOpen: true, todoPanel: { key: 'a/b' } as ShellState['todoPanel'] });
+    expect(keyAction(key('n'), { ...on, state: todo })).toEqual({ type: 'todo-step', dir: 1 });
+    expect(keyAction(key('p'), { ...on, state: todo })).toEqual({ type: 'todo-step', dir: -1 });
+  });
+});

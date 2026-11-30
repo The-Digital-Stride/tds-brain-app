@@ -7,11 +7,12 @@ import {
   type ProposalSummary,
 } from '../../../../shared/ads-contract.ts';
 import { api } from '../../api.ts';
+import { Markdown } from '../../markdown.tsx';
 import { Confirm } from '../../shell/Confirm.tsx';
-import { Fold } from '../../shell/Fold.tsx';
 import { Icon } from '../../shell/Icon.tsx';
-import { useShell } from '../../shell/ShellProvider.tsx';
+import { useDesk, useShell } from '../../shell/ShellProvider.tsx';
 import { StateNote } from '../../shell/StateNote.tsx';
+import { FULL_WIDTH_AT, useLayerWidth } from '../../shell/useLayerWidth.ts';
 import { useStore } from '../../store.tsx';
 import { StatusBadge } from './Approvals.tsx';
 import { type RunOptions, useAdsRunner } from './actions.ts';
@@ -79,16 +80,7 @@ function LastResult() {
   );
 }
 
-function Actions({
-  client,
-  p,
-  onDirty,
-}: {
-  client: ClientApprovals;
-  p: ProposalSummary;
-  /** Tells the panel whether anything is typed, so stepping to another proposal can ask first. */
-  onDirty: (dirty: boolean) => void;
-}) {
+function Actions({ client, p }: { client: ClientApprovals; p: ProposalSummary }) {
   const { ads } = useStore();
   const { busy, unknownApply, approvals } = useAd();
   const run = useAdsRunner();
@@ -103,10 +95,6 @@ function Actions({
   const key = proposalKey(client.slug, p.id);
   useRestoreFocus(ask, () => document.querySelector<HTMLElement>('.am-title'));
   const typed = note.trim() !== '' || who.trim() !== '' || decided.trim() !== '';
-  useEffect(() => {
-    onDirty(typed);
-    return () => onDirty(false);
-  }, [typed, onDirty]);
   // The shell holds a close, or another proposal, until this is answered; Discard empties the boxes.
   useUnsavedWork(typed, () => {
     setNote('');
@@ -452,13 +440,116 @@ function Actions({
   );
 }
 
-/** The right panel for Ad Manager: the chosen proposal's facts, full text and the buttons the person may use. */
-export function ProposalPanel() {
-  const { approvals, selected, full, last, busy, focusTitle } = useAd();
-  const { dispatch, panelHold } = useShell();
-  const [dirty, setDirty] = useState(false);
-  const [askStep, setAskStep] = useState<-1 | 1 | null>(null);
+/**
+ * Where the chosen proposal sits among its account's open ones, and the step to the one before or after. Previous and
+ * Next follow the page's order: waiting for a decision, then approved and ready to apply. A step over typed text asks
+ * first, through the shell's panel hold ("Discard your changes?").
+ */
+function useProposalNav() {
+  const { approvals, selected } = useAd();
+  const { guardPanel } = useShell();
   const found = findProposal(approvals, selected);
+  const order = found
+    ? [...found.client.open.filter(isWaiting), ...found.client.open.filter((x) => !isWaiting(x))]
+    : [];
+  const at = found ? order.findIndex((x) => x.id === found.proposal.id) : -1;
+  const step = (by: -1 | 1) => {
+    const to = order[at + by];
+    // At either end the button is aria-disabled but still pressable: nothing to step to, so nothing to ask.
+    if (!found || at < 0 || !to) return;
+    const slug = found.client.slug;
+    guardPanel(() => adStore.set({ selected: { client: slug, id: to.id }, panelMode: 'proposal' }));
+  };
+  return { found, order, at, step };
+}
+
+/**
+ * The proposal drawer's header (the dock's head, plan 2026-11-30): the proposal's title as the heading, "Proposal 3 of
+ * 8 · Acme Heating" under it, then Full width, Previous and Next. Close is the dock's own, last.
+ */
+export function ProposalHead() {
+  const { found, order, at, step } = useProposalNav();
+  const { state, setPanelStep } = useShell();
+  const { width: windowWidth } = useDesk();
+  const layer = useLayerWidth('panel');
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  const steps = order.length > 1 && at >= 0;
+  // P and N reach the step through the shell's one key listener, only while there is somewhere to step.
+  useEffect(() => {
+    if (!steps || !setPanelStep) return;
+    setPanelStep((dir) => stepRef.current(dir));
+    return () => setPanelStep(null);
+  }, [steps, setPanelStep]);
+  const keys = state.singleKeys;
+  const full = layer.width >= layer.max;
+  const sub = found
+    ? [at >= 0 ? `Proposal ${at + 1} of ${order.length}` : 'Proposal', found.client.name].join(' · ')
+    : '';
+  return (
+    <>
+      <div className="am-head-name">
+        <h2 className="am-title" tabIndex={-1}>
+          {found ? found.proposal.fm.title : 'Proposal'}
+        </h2>
+        {sub ? <p className="am-head-sub">{sub}</p> : null}
+        {/* Said once per step, without moving focus off the button that was pressed. */}
+        <span className="visually-hidden" aria-live="polite">
+          {found && steps ? `Proposal ${at + 1} of ${order.length}, ${found.proposal.fm.title}` : ''}
+        </span>
+      </div>
+      {/* Wider in one press, for those who don't drag (WCAG 2.5.7); press again for the usual width. */}
+      {layer.resizable && windowWidth > FULL_WIDTH_AT ? (
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Full width"
+          data-tip={full ? 'Usual width' : 'Full width'}
+          aria-pressed={full}
+          onClick={() => layer.commit(full ? null : layer.max)}
+        >
+          <Icon name="wide" size={18} />
+        </button>
+      ) : null}
+      {steps ? (
+        <>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Previous proposal"
+            data-tip={keys ? 'Previous proposal (P)' : 'Previous proposal'}
+            aria-keyshortcuts={keys ? 'P' : undefined}
+            aria-disabled={at === 0 || undefined}
+            onClick={() => step(-1)}
+          >
+            <Icon name="up" size={18} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Next proposal"
+            data-tip={keys ? 'Next proposal (N)' : 'Next proposal'}
+            aria-keyshortcuts={keys ? 'N' : undefined}
+            aria-disabled={at === order.length - 1 || undefined}
+            onClick={() => step(1)}
+          >
+            <Icon name="chevron" size={18} />
+          </button>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The proposal drawer's body (Ads Manager's right panel, which floats as a wide drawer: `panelFloats`). The full text
+ * is the main column, the facts a strip beside it (under it when the drawer is narrow), and the decision buttons stay
+ * in view at the foot. The title, the count and Previous / Next are in the header (`ProposalHead`).
+ */
+export function ProposalPanel() {
+  const { approvals, full, last, busy, focusTitle, account } = useAd();
+  const { dispatch, panelHold } = useShell();
+  const { found } = useProposalNav();
   const key = found ? proposalKey(found.client.slug, found.proposal.id) : '';
   // After a decision the next proposal replaces this one and the button that was pressed is gone: the heading
   // takes focus, so it doesn't drop to the page.
@@ -477,6 +568,32 @@ export function ProposalPanel() {
     title.focus();
     adStore.set({ focusTitle: false });
   }, [focusTitle, key]);
+  // The full text is what people read, so it loads as soon as the proposal shows.
+  const slug = found?.client.slug;
+  const id = found?.proposal.id;
+  const loaded = key ? full[key] !== undefined : true;
+  // A failed read says so in place of the text, with Try again (`attempt` runs it again); it never replaces the last
+  // decision's result line at the foot.
+  const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` re-runs the read for "Try again".
+  useEffect(() => {
+    if (!slug || !id || loaded) return;
+    let live = true;
+    const k = proposalKey(slug, id);
+    setFailed(null);
+    api
+      .adsProposal(slug, id)
+      .then((r) => {
+        if (live) adStore.set({ full: { ...adStore.get().full, [k]: r } });
+      })
+      .catch((err) => {
+        if (live) setFailed({ key: k, text: adsErrorText(err) });
+      });
+    return () => {
+      live = false;
+    };
+  }, [slug, id, loaded, attempt]);
   // One status region for the whole panel, always mounted, so each result is announced once.
   const spoken = busy
     ? busy.startsWith('apply:')
@@ -490,109 +607,58 @@ export function ProposalPanel() {
       {spoken}
     </p>
   );
-  if (!found)
+  if (!found) {
+    // Every proposal of the account is decided: say so, rather than asking for a choice there is none to make.
+    const none = approvals?.clients.find((c) => c.slug === account)?.open.length === 0;
     return (
-      <div className="am-panel">
+      <div className="am-panel am-drawer-empty">
         {region}
-        <p className="dock-empty">Choose a proposal to see its details.</p>
+        <p className="dock-empty">
+          {none ? 'Nothing left to decide.' : 'Choose a proposal to see its details.'}
+        </p>
         <LastResult />
       </div>
     );
+  }
   const { client, proposal: p } = found;
-  // Previous and Next follow the page's order: waiting for a decision, then approved and ready to apply.
-  const order = [...client.open.filter(isWaiting), ...client.open.filter((x) => !isWaiting(x))];
-  const at = order.findIndex((x) => x.id === p.id);
-  const go = (by: -1 | 1) => {
-    const to = order[at + by];
-    if (to) adStore.set({ selected: { client: client.slug, id: to.id }, panelMode: 'proposal' });
-  };
-  // Typed text is lost when the next proposal replaces this one, so a step with text in the boxes asks first.
-  const step = (by: -1 | 1) => {
-    // At either end the button is aria-disabled but still pressable: nothing to step to, so nothing to ask.
-    if (!order[at + by]) return;
-    if (dirty) setAskStep(by);
-    else go(by);
-  };
   const text = full[key];
   const facts = proposalFacts(text ?? p, undefined, approvals?.people);
-  const loadText = (open: boolean) => {
-    if (!open || full[key]) return;
-    api
-      .adsProposal(client.slug, p.id)
-      .then((r) => adStore.set({ full: { ...adStore.get().full, [key]: r } }))
-      .catch((err) =>
-        adStore.set({ last: { client: client.slug, id: p.id, ok: false, text: adsErrorText(err) } }),
-      );
-  };
-  // Previous and Next sit in the panel's fixed band, like a drawer's filters; only the proposal scrolls.
-  const stepper =
-    order.length > 1 && at >= 0 ? (
-      <nav className="am-step" aria-label="Proposals">
-        <span className="am-sub" aria-hidden="true">
-          {at + 1} of {order.length}
-        </span>
-        <span className="visually-hidden" aria-live="polite">
-          {`Proposal ${at + 1} of ${order.length}, ${p.fm.title}`}
-        </span>
-        {/* Up and down icon buttons, as the to-do panel steps (design system, Actions rule 11). */}
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label="Previous proposal"
-          data-tip="Previous proposal"
-          aria-disabled={at === 0 || undefined}
-          onClick={() => step(-1)}
-        >
-          <Icon name="up" size={18} />
-        </button>
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label="Next proposal"
-          data-tip="Next proposal"
-          aria-disabled={at === order.length - 1 || undefined}
-          onClick={() => step(1)}
-        >
-          <Icon name="chevron" size={18} />
-        </button>
-      </nav>
-    ) : null;
   return (
-    <div className="drawer-split">
-      {stepper ? <div className="drawer-tools">{stepper}</div> : null}
-      <div className="drawer-scroll">
-        <div className="am-panel">
-          {region}
-          {/* One strip for both: a step from this panel, or what the shell held back (a close, another proposal). */}
-          {askStep !== null || panelHold.asking ? (
-            <Confirm
-              label="Discard your changes"
-              text="Discard your changes?"
-              action="Discard changes"
-              safe="Keep editing"
-              variant="danger"
-              busy={false}
-              onConfirm={() => {
-                const by = askStep;
-                setAskStep(null);
-                if (panelHold.asking) dispatch({ type: 'discard-panel' });
-                else if (by !== null) {
-                  setDirty(false);
-                  go(by);
-                }
-              }}
-              onCancel={() => {
-                setAskStep(null);
-                if (panelHold.asking) dispatch({ type: 'keep-panel' });
-              }}
-            />
-          ) : null}
-          <h3 className="am-title" tabIndex={-1}>
-            {p.fm.title}
-          </h3>
-          <dl className="kv">
+    <div className="drawer-split am-drawer">
+      {region}
+      {/* What the shell held back (a close, a step, another proposal) asks here, above the proposal. */}
+      {panelHold.asking ? (
+        <div className="am-drawer-ask">
+          <Confirm
+            label="Discard your changes"
+            text="Discard your changes?"
+            action="Discard changes"
+            safe="Keep editing"
+            variant="danger"
+            busy={false}
+            onConfirm={() => dispatch({ type: 'discard-panel' })}
+            onCancel={() => dispatch({ type: 'keep-panel' })}
+          />
+        </div>
+      ) : null}
+      <div className="drawer-scroll am-drawer-scroll">
+        <div className="am-read">
+          <div className="am-read-main">
+            {text ? (
+              <div className="am-read-text">
+                <Markdown text={text.body} />
+              </div>
+            ) : failed?.key === key ? (
+              <StateNote kind="error" onRetry={() => setAttempt((n) => n + 1)}>
+                {`Couldn't load the proposal's text. ${failed.text}`}
+              </StateNote>
+            ) : (
+              <StateNote kind="loading" />
+            )}
+          </div>
+          <dl className="am-prop-facts">
             {facts.map(([k, v]) => (
-              <div key={k} className="am-kvrow">
+              <div key={k}>
                 <dt>{k}</dt>
                 <dd data-warn={k === 'Warnings' ? 'true' : undefined}>
                   {k === 'Status' ? <StatusBadge status={p.fm.status} /> : v}
@@ -600,12 +666,12 @@ export function ProposalPanel() {
               </div>
             ))}
           </dl>
-          <Fold key={`${key}-text`} title="Full proposal text" defaultOpen={false} onToggle={loadText}>
-            {text ? <pre className="am-body">{text.body}</pre> : <StateNote kind="loading" />}
-          </Fold>
-          <Actions key={key} client={client} p={p} onDirty={setDirty} />
-          <LastResult />
         </div>
+      </div>
+      {/* The decision stays in view under a long proposal (Actions rule 6). */}
+      <div className="am-drawer-foot">
+        <Actions key={key} client={client} p={p} />
+        <LastResult />
       </div>
     </div>
   );

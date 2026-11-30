@@ -32,7 +32,11 @@ const store = vi.hoisted(() => ({
   openChat: vi.fn(),
   sessions: null as unknown,
 }));
-const shell = vi.hoisted(() => ({ dispatch: vi.fn(), state: { panelOpen: true, singleKeys: true } }));
+const shell = vi.hoisted(() => ({
+  dispatch: vi.fn(),
+  guard: vi.fn((run: () => void) => run()),
+  state: { panelOpen: true, singleKeys: true },
+}));
 const api = vi.hoisted(() => ({
   adsAccounts: vi.fn(),
   adsApprovals: vi.fn(),
@@ -65,13 +69,15 @@ vi.mock('../../shell/ShellProvider.tsx', () => ({
     dispatch: shell.dispatch,
     modes: {},
     panelHold: { dirty: false, asking: false },
-    guardPanel: (run: () => void) => run(),
+    guardPanel: (run: () => void) => shell.guard(run),
+    setPanelStep: () => {},
   }),
+  useDesk: () => ({ width: 1440, focusIntent: { current: null } }),
 }));
 
 const { AdManagerSheet } = await import('./AdManagerSheet.tsx');
 const { AdManagerBar } = await import('./AdManagerBar.tsx');
-const { ProposalPanel } = await import('./ProposalPanel.tsx');
+const { ProposalPanel, ProposalHead } = await import('./ProposalPanel.tsx');
 const { adStore } = await import('./store.ts');
 
 const flags = {
@@ -184,6 +190,7 @@ function mount() {
     <>
       <AdManagerBar />
       <AdManagerSheet />
+      <ProposalHead />
       <ProposalPanel />
     </>,
   );
@@ -196,6 +203,7 @@ async function ready() {
 beforeEach(() => {
   adStore.reset();
   shell.state.panelOpen = true;
+  shell.guard.mockImplementation((run: () => void) => run());
   store.toolArg = null;
   store.sessions = null;
   store.ads = {
@@ -279,80 +287,45 @@ describe('panel', () => {
     api.adsApprovals.mockResolvedValue(approvals([p3, p1, p2]));
     await ready();
     await screen.findByRole('heading', { name: 'Raise the budget' });
-    const nav = screen.getByRole('navigation', { name: 'Proposals' });
-    const prev = within(nav).getByRole('button', { name: 'Previous proposal' });
-    const next = within(nav).getByRole('button', { name: 'Next proposal' });
-    expect(nav.textContent).toContain('1 of 3');
+    const prev = screen.getByRole('button', { name: 'Previous proposal' });
+    const next = screen.getByRole('button', { name: 'Next proposal' });
+    const count = () => document.querySelector('.am-head-sub')?.textContent ?? '';
+    expect(count()).toContain('Proposal 1 of 3');
     expect(prev.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(prev);
     expect(screen.getByRole('heading', { name: 'Raise the budget' })).toBeTruthy();
     fireEvent.click(next);
     expect(await screen.findByRole('heading', { name: 'Add negatives' })).toBeTruthy();
-    fireEvent.click(
-      within(screen.getByRole('navigation', { name: 'Proposals' })).getByRole('button', {
-        name: 'Next proposal',
-      }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Next proposal' }));
     expect(await screen.findByRole('heading', { name: 'Ready to apply' })).toBeTruthy();
-    const nav3 = screen.getByRole('navigation', { name: 'Proposals' });
-    expect(nav3.textContent).toContain('3 of 3');
-    expect(within(nav3).getByRole('button', { name: 'Next proposal' }).getAttribute('aria-disabled')).toBe(
-      'true',
-    );
+    expect(count()).toContain('Proposal 3 of 3');
+    expect(screen.getByRole('button', { name: 'Next proposal' }).getAttribute('aria-disabled')).toBe('true');
   });
 
-  it('keeps Previous and Next in the panel’s fixed band above the proposal, so they never scroll away', async () => {
+  it('keeps Previous and Next in the drawer header, beside the title, outside the scrolling text', async () => {
     await ready();
     const title = await screen.findByRole('heading', { name: 'Raise the budget' });
-    const band = screen
-      .getByRole('navigation', { name: 'Proposals' })
-      .closest('.drawer-tools') as HTMLElement;
-    const list = title.closest('.drawer-scroll') as HTMLElement;
-    expect(band).not.toBeNull();
-    expect(list).not.toBeNull();
-    expect(list.contains(band)).toBe(false);
-    expect(band.parentElement).toBe(list.parentElement);
+    const prev = screen.getByRole('button', { name: 'Previous proposal' });
+    const next = screen.getByRole('button', { name: 'Next proposal' });
+    const body = document.querySelector('.drawer-scroll') as HTMLElement;
+    expect(body).not.toBeNull();
+    expect(body.contains(prev)).toBe(false);
+    expect(body.contains(next)).toBe(false);
+    expect(body.contains(title)).toBe(false);
+    expect(prev.parentElement).toBe(next.parentElement);
+    expect(document.querySelector('.drawer-tools')).toBeNull();
   });
 
-  it('asks "Discard your changes?" when stepping with a typed note, and keeps the note on Keep editing', async () => {
+  it("steps through the shell's panel hold, which asks before typed text is lost", async () => {
     await ready();
     await screen.findByRole('heading', { name: 'Raise the budget' });
-    const box = screen.getByLabelText(/Reason or note/) as HTMLTextAreaElement;
-    fireEvent.change(box, { target: { value: 'Too high for March' } });
-    const nav = screen.getByRole('navigation', { name: 'Proposals' });
-    fireEvent.click(within(nav).getByRole('button', { name: 'Next proposal' }));
-    const ask = screen.getByRole('group', { name: 'Discard your changes' });
-    expect(ask.textContent).toContain('Discard your changes?');
+    shell.guard.mockImplementation(() => {}); // the shell is holding the step to ask
+    fireEvent.click(screen.getByRole('button', { name: 'Next proposal' }));
+    expect(shell.guard).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('heading', { name: 'Raise the budget' })).toBeTruthy();
-    const keep = within(ask).getByRole('button', { name: 'Keep editing' });
-    expect(document.activeElement).toBe(keep);
-    fireEvent.click(keep);
-    expect(screen.queryByRole('group', { name: 'Discard your changes' })).toBeNull();
-    expect((screen.getByLabelText(/Reason or note/) as HTMLTextAreaElement).value).toBe('Too high for March');
-    expect(screen.getByRole('heading', { name: 'Raise the budget' })).toBeTruthy();
-  });
-
-  it('Discard changes steps on and drops the note; a clean panel steps with no question', async () => {
-    await ready();
-    await screen.findByRole('heading', { name: 'Raise the budget' });
-    fireEvent.change(screen.getByLabelText(/Reason or note/), { target: { value: 'Draft' } });
-    const nav = screen.getByRole('navigation', { name: 'Proposals' });
-    fireEvent.click(within(nav).getByRole('button', { name: 'Next proposal' }));
-    fireEvent.click(
-      within(screen.getByRole('group', { name: 'Discard your changes' })).getByRole('button', {
-        name: 'Discard changes',
-      }),
-    );
+    shell.guard.mockImplementation((run: () => void) => run());
+    fireEvent.click(screen.getByRole('button', { name: 'Next proposal' }));
     expect(await screen.findByRole('heading', { name: 'Add negatives' })).toBeTruthy();
-    expect(screen.queryByRole('group', { name: 'Discard your changes' })).toBeNull();
-    expect((screen.getByLabelText(/Reason or note/) as HTMLTextAreaElement).value).toBe('');
-    fireEvent.click(
-      within(screen.getByRole('navigation', { name: 'Proposals' })).getByRole('button', {
-        name: 'Previous proposal',
-      }),
-    );
-    expect(await screen.findByRole('heading', { name: 'Raise the budget' })).toBeTruthy();
-    expect(screen.queryByRole('group', { name: 'Discard your changes' })).toBeNull();
   });
 
   it('names the reviewer from the roster when the skill sends people, and keeps the slug otherwise', async () => {
@@ -377,6 +350,24 @@ describe('panel', () => {
     expect(shell.dispatch).toHaveBeenCalledWith({ type: 'set-panel', open: false });
   });
 
+  it('puts away a panel left open even when a proposal is already chosen: the drawer opens only from Details', () => {
+    // The first waiting proposal is picked without a press, and the panel flag is shared with Rate calls and This chat.
+    adStore.set({ approvals: approvals([p1, p2]), selected: { client: 'acme', id: p1.id } });
+    shell.state.panelOpen = true;
+    mount();
+    expect(shell.dispatch).toHaveBeenCalledWith({ type: 'set-panel', open: false });
+  });
+
+  it("says when the full text couldn't load, offers Try again, and leaves the last result alone", async () => {
+    api.adsProposal.mockRejectedValueOnce(new Error('offline'));
+    await ready();
+    expect(await screen.findByText(/Couldn't load the proposal's text/)).toBeTruthy();
+    expect(adStore.get().last).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Body of Raise the budget')).toBeTruthy();
+    expect(api.adsProposal).toHaveBeenCalledTimes(2);
+  });
+
   it("doesn't show the first proposal as chosen while the panel is shut", async () => {
     shell.state.panelOpen = false;
     await ready();
@@ -393,7 +384,7 @@ describe('panel', () => {
     fireEvent.click(details);
     const title = await screen.findByRole('heading', { name: 'Add negatives' });
     await waitFor(() => expect(document.activeElement).toBe(title));
-    const badge = within(title.parentElement as HTMLElement)
+    const badge = within(document.querySelector('.am-prop-facts') as HTMLElement)
       .getAllByText('Proposed')
       .find((b) => b.classList.contains('badge'));
     expect(badge?.getAttribute('data-tone')).toBe('waiting');
@@ -411,12 +402,11 @@ describe('panel', () => {
     expect(document.activeElement).toBe(details);
   });
 
-  it('fetches the full text only when its fold opens', async () => {
+  it('fetches the full text when the proposal shows, once, with no fold to open', async () => {
     await ready();
-    await screen.findByRole('heading', { name: 'Raise the budget' });
-    expect(api.adsProposal).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Full proposal text' }));
     expect(await screen.findByText('Body of Raise the budget')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Full proposal text' })).toBeNull();
+    expect(api.adsProposal).toHaveBeenCalledTimes(1);
     expect(api.adsProposal).toHaveBeenCalledWith('acme', p1.id);
   });
 

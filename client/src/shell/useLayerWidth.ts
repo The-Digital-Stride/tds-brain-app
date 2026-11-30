@@ -14,8 +14,12 @@ const DEFAULT_WIDTH = 1040;
 export const CHAT_DRAWER_DEFAULT = 520;
 export const CHAT_DRAWER_MIN = 380;
 
-/** Which right-hand layer a width is for: the file viewer or the chat drawer. Each has its own saved width. */
-export type Layer = 'viewer' | 'chat';
+/** A floating wide panel's default and narrowest widths (`AppSlot.panelFloats`; the task panel's 760px). */
+export const PANEL_DEFAULT = 760;
+export const PANEL_MIN = 480;
+
+/** Which right-hand layer a width is for: the file viewer, the chat drawer or a floating wide panel. Each has its own saved width. */
+export type Layer = 'viewer' | 'chat' | 'panel';
 /** At or under this window width the drawer fills the window (viewer.css) and cannot be resized. */
 export const FULL_WIDTH_AT = 640;
 export const KEY_STEP = 32;
@@ -36,6 +40,11 @@ function layerLimits(windowWidth: number, narrowest: number): WidthLimits {
   const room = windowWidth - 2 * VIEWER_PAD - RAIL_ROOM;
   const min = Math.min(narrowest, room);
   return { min, max: Math.max(min, room) };
+}
+
+/** A floating wide panel: 480px (or the room, if less) up to the room beside the rail, as the viewer. */
+export function panelLimits(windowWidth: number): WidthLimits {
+  return layerLimits(windowWidth, PANEL_MIN);
 }
 
 /**
@@ -118,16 +127,27 @@ export function useLayerWidth(layer: Layer = 'viewer', sheetWidth?: number, maxW
   const { width: windowWidth } = useDesk();
   const [draft, setDraft] = useState<number | null>(null);
   const chat = layer === 'chat';
-  const full = chat ? chatDrawerLimits(sheetWidth ?? windowWidth) : viewerLimits(windowWidth);
+  const panel = layer === 'panel';
+  const full = chat
+    ? chatDrawerLimits(sheetWidth ?? windowWidth)
+    : panel
+      ? panelLimits(windowWidth)
+      : viewerLimits(windowWidth);
   // A session cap is the handle's real maximum too, so a drag or End can't save a width wider than is shown (which
   // tools would then open at): correctness re-check of the design round.
   const limits: WidthLimits =
     maxWidth === undefined ? full : { min: full.min, max: Math.max(full.min, Math.min(full.max, maxWidth)) };
   const resizable = windowWidth > FULL_WIDTH_AT && limits.max - limits.min >= MIN_TRAVEL;
-  const wanted = draft ?? (chat ? state.chatDrawerWidth : state.viewerWidth);
+  const wanted = draft ?? (chat ? state.chatDrawerWidth : panel ? state.panelWidth : state.viewerWidth);
   // The width without the cap; the cap shows (inline) whenever it makes the drawer narrower than that.
   const natural =
-    wanted === null ? (chat ? clampWidth(CHAT_DRAWER_DEFAULT, full) : full.min) : clampWidth(wanted, full);
+    wanted === null
+      ? chat
+        ? clampWidth(CHAT_DRAWER_DEFAULT, full)
+        : panel
+          ? clampWidth(PANEL_DEFAULT, full)
+          : full.min
+      : clampWidth(wanted, full);
   const capped = natural > limits.max;
   const width = capped ? limits.max : natural;
   const preview = useCallback((w: number) => setDraft(w), []);
@@ -136,9 +156,12 @@ export function useLayerWidth(layer: Layer = 'viewer', sheetWidth?: number, maxW
     (w: number | null) => {
       setDraft(null);
       const saved = w !== null && maxWidth !== undefined ? Math.min(w, capMax) : w;
-      dispatch({ type: chat ? 'set-chat-drawer-width' : 'set-viewer-width', width: saved });
+      dispatch({
+        type: chat ? 'set-chat-drawer-width' : panel ? 'set-panel-width' : 'set-viewer-width',
+        width: saved,
+      });
     },
-    [dispatch, chat, maxWidth, capMax],
+    [dispatch, chat, panel, maxWidth, capMax],
   );
   return {
     ...limits,

@@ -2,9 +2,10 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { DayView, WorkItemOption } from '../../../../shared/time-contract.ts';
 import { Icon } from '../../shell/Icon.tsx';
 import { useShell } from '../../shell/ShellProvider.tsx';
+import { CONNECTION_STRIP_ID } from '../../time/ConnectionStrip.tsx';
 import { LogTimeForm, TimeButtons } from '../../time/LogTime.tsx';
 import { time } from '../../time/store.ts';
-import { CONNECT_NOTICE_ID, ConnectPanel } from './ConnectPanel.tsx';
+import { ConnectPanel } from './ConnectPanel.tsx';
 import { Duration } from './Duration.tsx';
 import { EntryRow, workItemName } from './EntryRow.tsx';
 import { myDay, useMyDay } from './store.ts';
@@ -20,10 +21,6 @@ import {
   STATUS_WORDS,
 } from './words.ts';
 import { rollUpTotals, staleText } from './workItems.ts';
-
-/** How long Cortex keeps asking whether Toolbox has been allowed (plan 2026-11-28-time-my-day, decision 12). */
-export const POLL_EVERY_MS = 2000;
-export const POLL_FOR_MS = 10 * 60 * 1000;
 
 type Line =
   | { kind: 'entry'; key: string; entry: DayView['entries'][number] }
@@ -127,35 +124,22 @@ export function MyDaySheet() {
   // Opening: the status first (it says whether Toolbox is connected), then the day.
   useEffect(() => {
     let live = true;
+    myDay.setOpen(true);
     void (async () => {
-      const loaded = await myDay.loadStatus();
+      const loaded = await myDay.loadStatus({ open: true });
       const date = myDay.get().date;
       if (live && !loaded && date) await myDay.loadDay(date);
     })();
     return () => {
       live = false;
+      myDay.setOpen(false);
     };
   }, []);
 
-  // Start timer: the timer bar and the buttons learn at once when Toolbox has just been connected.
-  const connection = s.status?.connection.state;
-  useEffect(() => {
-    if (connection) void time.loadStatus();
-  }, [connection]);
   const [starting, setStarting] = useState(false);
   const startRef = useRef<HTMLButtonElement>(null);
 
-  // Waiting for Allow in Toolbox: ask every 2 seconds, for up to 10 minutes.
-  const pending = s.status?.connection.state === 'not-connected' && s.status.connection.pending;
-  useEffect(() => {
-    if (!pending) return;
-    const until = Date.now() + POLL_FOR_MS;
-    const timer = setInterval(() => {
-      if (Date.now() > until) clearInterval(timer);
-      else void myDay.loadStatus();
-    }, POLL_EVERY_MS);
-    return () => clearInterval(timer);
-  }, [pending]);
+  // The status is read about every 30 seconds (every 2 while waiting for Allow) by the timer bar's polling.
 
   // The window narrowed so the panel would float over the day: with nothing in it, it closes rather than
   // turn into an empty modal. Only on the change, so opening the panel deliberately still works.
@@ -209,7 +193,12 @@ export function MyDaySheet() {
         {s.statusError ? (
           <p className="notice" data-shape="box" data-level="error" role="alert">
             My day can't be loaded right now. {s.statusError}{' '}
-            <button type="button" className="btn" data-size="small" onClick={() => void myDay.loadStatus()}>
+            <button
+              type="button"
+              className="btn"
+              data-size="small"
+              onClick={() => void myDay.loadStatus({ open: true })}
+            >
               Try again
             </button>
           </p>
@@ -226,13 +215,13 @@ export function MyDaySheet() {
   const confirmed = day?.status === 'confirmed';
   const blocked =
     day?.confirmBlocked ?? (confirmed ? 'This day is confirmed. Change an entry to send it again.' : null);
-  // Not connected, the connect notice already says why the day can't be confirmed.
+  // Not connected, the connection strip already says why the day can't be confirmed.
   const reason = connected ? blocked : null;
   const atEarliest = !date || date <= status.earliest;
   const atToday = !date || date >= status.today;
   const reasonId = 'myday-reason';
   const disabled = s.busy || !day || blocked !== null || confirmed;
-  const describedBy = reason ? reasonId : connected ? undefined : CONNECT_NOTICE_ID;
+  const describedBy = reason ? reasonId : connected ? undefined : CONNECTION_STRIP_ID;
   const needing = day ? day.entries.filter(needsAttention).length : 0;
   const plainStatus = day?.status === 'not-confirmed' && date === status.today;
   // A past day that was never confirmed is time that has not been sent: warn, not the quiet grey.
@@ -350,7 +339,7 @@ export function MyDaySheet() {
         </div>
       </div>
 
-      <ConnectPanel status={status} connectUrl={s.connectUrl} />
+      <ConnectPanel status={status} />
 
       {starting ? (
         <LogTimeForm

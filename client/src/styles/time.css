@@ -11,6 +11,38 @@
     border-bottom: 1px solid var(--navy);
     color: var(--paper);
   }
+  /* The Toolbox connection strip, stacked above the timer bar in the same zone: a solid amber band (a lost
+   connection is a solid red one), so it can't be missed. Contrast: amber text on amber wash about 12:1, paper
+   on --danger about 7:1. */
+  .conn-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-8) var(--sp-12);
+    min-height: 44px;
+    padding: var(--sp-6) var(--sheet-gutter);
+    background: var(--amber-bg);
+    color: var(--amber-text);
+    border-bottom: 2px solid var(--amber-edge);
+    font-size: var(--fs-control);
+    font-weight: 600;
+  }
+  .conn-strip[data-kind="lost"] {
+    background: var(--danger);
+    color: var(--paper);
+    border-bottom-color: var(--danger-hover);
+  }
+  .conn-text {
+    flex: 1 1 16rem;
+    min-width: 0;
+    /* Room on the left, so a numbered callout in a help picture never covers the words. */
+    padding-inline-start: var(--sp-12);
+  }
+  .conn-link {
+    color: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+  }
   .timer-bar {
     display: flex;
     flex-wrap: wrap;

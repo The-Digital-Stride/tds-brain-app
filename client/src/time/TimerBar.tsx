@@ -1,15 +1,36 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { useMyDay } from '../apps/my-day/store.ts';
 import { Confirm } from '../shell/Confirm.tsx';
 import { useNow } from '../shell/useNow.ts';
 import { useTimeAllowed } from './access.ts';
+import { ConnectionStrip, STRIP_WORDS, stripKind } from './ConnectionStrip.tsx';
 import { time, useTime } from './store.ts';
 import { askReasons, clockWords, minutesWords, SHORTEN_ERROR } from './words.ts';
 
 /** How often the timer is read: it is also the server's heartbeat, so a sleeping Mac is noticed. */
 export const TIMER_POLL_MS = 30_000;
 
-/** Reads the status and the timer about every 30 seconds, and again when the window is used. */
+/** While Cortex waits for Allow in Toolbox: the status is read this often, for up to this long. */
+export const PENDING_POLL_MS = 2000;
+export const PENDING_POLL_FOR_MS = 10 * 60 * 1000;
+
+/**
+ * Reads the status and the timer about every 30 seconds, and again when the window is used, whatever the
+ * connection (so one that runs out, is revoked or moves is noticed). While waiting for Allow in Toolbox the
+ * status is read every 2 seconds, for up to 10 minutes. Both are local and cheap.
+ */
 function useTimePolling(enabled: boolean): void {
+  const status = useMyDay().status;
+  const pending = status?.connection.state === 'not-connected' && status.connection.pending;
+  useEffect(() => {
+    if (!enabled || !pending) return;
+    const until = Date.now() + PENDING_POLL_FOR_MS;
+    const timer = setInterval(() => {
+      if (Date.now() > until) clearInterval(timer);
+      else void time.loadStatus();
+    }, PENDING_POLL_MS);
+    return () => clearInterval(timer);
+  }, [enabled, pending]);
   useEffect(() => {
     if (!enabled) return;
     void time.poll();
@@ -41,7 +62,9 @@ export function TimerBar({ inert }: { inert?: boolean }) {
   // Whether the keyboard was inside the bar, so that when the bar goes (stopped, answered, dismissed) focus
   // is handed on instead of dropping to the page's top.
   const inside = useRef(false);
-  const shown = allowed && (s.timer.state !== 'idle' || s.notice !== null);
+  const mine = useMyDay();
+  const strip = allowed ? stripKind(mine.status) : null;
+  const shown = allowed && (s.timer.state !== 'idle' || s.notice !== null || strip !== null);
 
   // Tells the desk how tall the bar is, so the page below shrinks to fit instead of sliding under it.
   useEffect(() => {
@@ -63,11 +86,13 @@ export function TimerBar({ inert }: { inert?: boolean }) {
     const gone = () => {
       if (!inside.current) return;
       inside.current = false;
-      // To the control that can start the next timer, when one is on screen.
+      // To the control that can start the next timer, when one is on screen; else the page's main area.
       requestAnimationFrame(() => {
         const a = document.activeElement;
         if (a && a !== document.body) return;
-        document.querySelector<HTMLElement>('[data-timer-start]')?.focus({ preventScroll: true });
+        const next =
+          document.querySelector<HTMLElement>('[data-timer-start]') ?? document.getElementById('main');
+        next?.focus({ preventScroll: true });
       });
     };
     const measure = () => root.style.setProperty('--timer-bar-h', `${el.offsetHeight}px`);
@@ -90,8 +115,13 @@ export function TimerBar({ inert }: { inert?: boolean }) {
       <p className="visually-hidden" role="status" data-testid="timer-status">
         {s.announce}
       </p>
+      {/* Says the connection sentence when it changes (and nothing when it is right); the strip itself is silent. */}
+      <p className="visually-hidden" role="status" data-testid="connection-status">
+        {strip ? STRIP_WORDS[strip] : ''}
+      </p>
       {shown ? (
         <div className="timer-zone" ref={zone} inert={inert}>
+          {strip ? <ConnectionStrip kind={strip} connectUrl={mine.connectUrl} /> : null}
           {s.timer.state === 'running' ? <Running /> : null}
           {s.timer.state === 'asking' ? <Asking /> : null}
           {s.notice ? (

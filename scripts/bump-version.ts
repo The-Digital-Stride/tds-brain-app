@@ -18,6 +18,10 @@
  *   - package.json or CHANGELOG.md already has changes of its own, which the release commit
  *     would otherwise sweep up.
  * The release commit is made without running hooks, so it never triggers itself.
+ *
+ * With --ci (from .github/workflows/release.yml, after a PR is merged on GitHub, where no hook runs), it
+ * counts every commit since the last release, pushed or not, and writes `version=X.Y.Z` to $GITHUB_OUTPUT
+ * when it makes a release commit, so the workflow can open and merge the release PR.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -25,6 +29,7 @@ import { isAbsolute, join } from 'node:path';
 import { addChangelogEntry, nextVersion, parseCommit, releaseBump, setPackageVersion } from './version.ts';
 
 const RELEASE_BRANCH = 'main';
+const CI = process.argv.includes('--ci');
 const FILES = ['package.json', 'CHANGELOG.md'];
 
 const git = (...args: string[]): string => execFileSync('git', args, { encoding: 'utf8' }).trim();
@@ -52,7 +57,9 @@ function localDate(d = new Date()): string {
 
 /** Full messages of the unreleased, unpushed commits on HEAD, oldest first. Merge commits are left out. */
 function unreleasedMessages(): string[] {
-  const lastRelease = git('log', '-1', '--format=%H', '-E', '--grep=^chore\\(release\\): ');
+  // --no-merges: a release PR's merge commit carries the PR title, `chore(release): …`, in its body, and
+  // taking it for the release would skip anything merged to main while that PR was open.
+  const lastRelease = git('log', '-1', '--no-merges', '--format=%H', '-E', '--grep=^chore\\(release\\): ');
   const args = [
     'log',
     '--reverse',
@@ -60,7 +67,7 @@ function unreleasedMessages(): string[] {
     '--format=%B%x00',
     lastRelease ? `${lastRelease}..HEAD` : 'HEAD',
   ];
-  if (tryGit('rev-parse', '--verify', '--quiet', '@{u}')) args.push('--not', '@{u}');
+  if (!CI && tryGit('rev-parse', '--verify', '--quiet', '@{u}')) args.push('--not', '@{u}');
   return git(...args)
     .split('\0')
     .map((m) => m.trim())
@@ -143,6 +150,8 @@ try {
     say(`Added the release commit for v${made}, so this push stopped. Push again to include it.`);
     process.exitCode = 3;
   }
+  if (made && CI && process.env.GITHUB_OUTPUT)
+    writeFileSync(process.env.GITHUB_OUTPUT, `version=${made}\n`, { flag: 'a' });
 } catch (err) {
   say(`Skipped: ${err instanceof Error ? err.message : String(err)}`);
 }

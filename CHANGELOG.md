@@ -2,6 +2,12 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here; for a pull request merged on GitHub, the Release workflow (`.github/workflows/release.yml`) does the same through a small release PR. See `scripts/bump-version.ts`.
 
+## v0.101.0 — 2026-11-30
+
+- **feat**: group the work item pickers by client, project and task
+- **fix**: keep the My day page within its word limit after the merge
+- **fix**: trim the My day page to its word limit
+
 ## v0.100.1 — 2026-11-30
 
 - **fix**: keep checking the Toolbox connection and show it on every screen

@@ -12,6 +12,7 @@ export const keyAction: KeyAction = (
     typing,
     state,
     panelFloating = false,
+    panelSteps = false,
     helpVisible = false,
     skillsHidden = false,
     sectionKeys,
@@ -70,6 +71,10 @@ export const keyAction: KeyAction = (
   // With the to-do panel open, P and N walk through the to-dos (the rail's own key stays `[`).
   if (state.todoPanel?.key != null && (key === 'p' || key === 'n')) {
     return { type: 'todo-step', dir: key === 'p' ? -1 : 1 };
+  }
+  // With a floating panel that steps (Ads Manager's proposal), P and N walk through its items.
+  if (panelFloating && panelSteps && (key === 'p' || key === 'n')) {
+    return { type: 'panel-step', dir: key === 'p' ? -1 : 1 };
   }
   if (key === 'h') return helpVisible ? { type: 'toggle-drawer', drawer: 'help' } : null;
   const section = sectionKeys?.[key];

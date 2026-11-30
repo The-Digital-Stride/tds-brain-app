@@ -32,6 +32,7 @@ export const DEFAULT_SHELL: ShellState = {
   singleKeys: true,
   viewerWidth: null,
   chatDrawerWidth: null,
+  panelWidth: null,
   homeCustomiseOpen: false,
 };
 
@@ -193,6 +194,8 @@ const coreReducer: ShellReducer = (state, action) => {
       return state.viewerWidth === action.width ? state : { ...state, viewerWidth: action.width };
     case 'set-chat-drawer-width':
       return state.chatDrawerWidth === action.width ? state : { ...state, chatDrawerWidth: action.width };
+    case 'set-panel-width':
+      return state.panelWidth === action.width ? state : { ...state, panelWidth: action.width };
     default:
       return state;
   }
@@ -231,6 +234,7 @@ export const loadShell: LoadShell = (raw) => {
     singleKeys: bool('singleKeys', DEFAULT_SHELL.singleKeys),
     viewerWidth: savedWidth(parsed.viewerWidth),
     chatDrawerWidth: savedWidth(parsed.chatDrawerWidth),
+    panelWidth: savedWidth(parsed.panelWidth),
     // Never saved: Customise Home is always shut after a reload.
     homeCustomiseOpen: false,
   };
@@ -246,6 +250,7 @@ export const saveShell: SaveShell = (state) =>
     // Only a chosen width is saved; the default is the absence of one.
     ...(state.viewerWidth === null ? {} : { viewerWidth: state.viewerWidth }),
     ...(state.chatDrawerWidth === null ? {} : { chatDrawerWidth: state.chatDrawerWidth }),
+    ...(state.panelWidth === null ? {} : { panelWidth: state.panelWidth }),
   });
 
 /** A saved width in px, or null for anything that isn't one (a hand-edited or older save). */
@@ -274,22 +279,26 @@ function withoutPanel(state: ShellState): ShellState {
  * the most recent wins. Opening a drawer closes a panel that would then float. Opening the panel
  * closes the drawer when the panel could push without it; under 1100px the panel floats instead.
  * Customise Home is the right panel too, so the same rules apply to it.
+ * `panelFloats`: the sheet's tool always floats its panel (`AppSlot.panelFloats`). It floats whatever the width, so
+ * opening it never closes the drawer, and opening a drawer closes it as it would any floating panel.
  */
 export function giveWay(
   state: ShellState,
   action: ShellAction,
   width: number,
   railShowsNames = state.railWide,
+  panelFloats = false,
 ): ShellState {
   const next = shellReducer(state, action);
   const shown = (s: ShellState) => ({ ...s, railWide: railShowsNames });
   const openedDrawer = next.drawer !== null && next.drawer !== state.drawer;
   const openedPanel =
     (next.panelOpen && !state.panelOpen) || (next.homeCustomiseOpen && !state.homeCustomiseOpen);
-  if (openedDrawer && panelWanted(next) && dockModes(width, shown(next)).panelOverlays) {
+  if (openedDrawer && panelWanted(next) && (panelFloats || dockModes(width, shown(next)).panelOverlays)) {
     return withoutPanel(next);
   }
   if (
+    !panelFloats &&
     openedPanel &&
     next.drawer !== null &&
     dockModes(width, shown(next)).panelOverlays &&
@@ -301,9 +310,16 @@ export function giveWay(
 }
 
 /** After a resize: when both docks are open and one of them must float, the panel closes. */
-export function fitToWidth(state: ShellState, width: number, railShowsNames = state.railWide): ShellState {
+export function fitToWidth(
+  state: ShellState,
+  width: number,
+  railShowsNames = state.railWide,
+  panelFloats = false,
+): ShellState {
   if (state.drawer === null || !panelWanted(state)) return state;
   const modes = dockModes(width, { ...state, railWide: railShowsNames });
+  // A panel that always floats sits over a pushing drawer at any width; only a floating drawer shuts it.
+  if (panelFloats) return modes.drawerOverlays ? withoutPanel(state) : state;
   return modes.drawerOverlays || modes.panelOverlays ? withoutPanel(state) : state;
 }
 
@@ -335,9 +351,12 @@ export function layoutOf(
     liveOnSheet,
     railOverride,
     onHome = false,
+    panelFloats = false,
   }: {
     liveOnSheet: boolean;
     railOverride: boolean;
+    /** The sheet's tool always floats its panel (`AppSlot.panelFloats`): modal at any width, and the rail isn't held. */
+    panelFloats?: boolean;
     /** Home is on the sheet, where the right panel is Customise Home (`homeCustomiseOpen`), not This chat. */
     onHome?: boolean;
   },
@@ -346,14 +365,16 @@ export function layoutOf(
   const panelWanted = (state.panelOpen && liveOnSheet) || (state.homeCustomiseOpen && onHome);
   const pass = (held: boolean) => {
     const railShowsNames = chosen && !held;
-    const modes = dockModes(width, { ...state, railWide: railShowsNames });
+    const natural = dockModes(width, { ...state, railWide: railShowsNames });
+    const modes = panelFloats ? { ...natural, panelOverlays: true } : natural;
     const drawerModal = state.drawer !== null && modes.drawerOverlays;
     return { railShowsNames, modes, drawerModal, panelShowing: panelWanted && !drawerModal };
   };
   // A narrower rail only makes a drawer less likely to float, so a second pass settles it.
-  let p = pass(panelWanted && !railOverride);
+  // A floating panel takes no room from the sheet, so it never holds the rail to icons.
+  let p = pass(panelWanted && !railOverride && !panelFloats);
   // Only names can be held: with icons chosen there is nothing to tuck away.
-  const railHeld = chosen && p.panelShowing && !railOverride;
+  const railHeld = chosen && p.panelShowing && !railOverride && !panelFloats;
   if (!railHeld) p = pass(false);
   return { ...p, railHeld, panelModal: p.panelShowing && p.modes.panelOverlays };
 }

@@ -8,7 +8,7 @@ benefit: Ad changes get a clear yes or no from you, and nothing goes live by acc
 roles: all
 related: [workbench, ads-command-centre, ads-account-summary, documents]
 since: 0.46.0
-reviewed: 2026-11-20
+reviewed: 2026-11-30
 ---
 
 ## What it does
@@ -36,7 +36,7 @@ Anyone on the team can open them if their Mac reaches Google Ads.
 1. Open **Workbench** on the rail, then open **Ads** and choose **Ads Manager**.
 2. Pick a client in **Account**. A number in brackets shows how many proposals wait for you.
 3. Read **Needs you**. Each line has one button: open the report, go to the Ads Command Centre, or go to the monthly close.
-4. Under **Waiting for a decision**, press **Details** on a proposal. Its facts open in the panel. The up and down arrows above it move between proposals.
+4. Under **Waiting for a decision**, press **Details** to read a proposal in a wide drawer you can drag wider. Its arrows, or P and N, move between proposals.
 5. Choose **Approve**, **Request changes** or **Reject**. Rejecting and requesting changes both need a note.
 6. For an approved change, try **Dry run** first. It checks everything and changes nothing. Then press **Apply now** to make it live.
 7. At **Monthly close**, read the draft PDF, then press **Sign off the report**. **Earlier months** holds past reports.
@@ -51,4 +51,4 @@ Anyone on the team can open them if their Mac reaches Google Ads.
 
 ## Try this
 
-Open Ads Manager, press **Details** on the first proposal, and read it without deciding.
+Press **Details** on the first proposal and read it without deciding.

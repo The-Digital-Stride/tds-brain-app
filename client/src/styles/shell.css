@@ -553,6 +553,12 @@
     max-width: calc(100vw - 2 * var(--desk-pad));
     transform: translateX(12px);
   }
+  /* A wide floating panel (`AppSlot.panelFloats`: Ads Manager's proposal). Its width is the person's, set inline from
+     `useLayerWidth('panel')` (760px by default); with none (a window up to 640px wide) it fills the window less the pad.
+     Only its own body scrolls, so the resize grip on its left edge isn't clipped. */
+  .dock[data-overlay="true"][data-wide="true"] .dock-panel {
+    width: calc(100vw - 2 * var(--desk-pad));
+  }
   .dock[data-overlay="true"][data-open="true"] .dock-panel {
     opacity: 1;
     visibility: visible;

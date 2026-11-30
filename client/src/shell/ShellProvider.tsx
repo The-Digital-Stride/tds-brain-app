@@ -126,14 +126,16 @@ const LEAVE_CLOSE_TODO: ShellAction = { type: 'close-todo' };
 
 /** A shell action with the width it happened at, a resize to fit the docks to, or a page change (Home or not). */
 type Step =
-  | { action: ShellAction; width: number; rail: boolean }
-  | { fit: number; rail: boolean }
-  | { onHome: boolean };
+  | { action: ShellAction; width: number; rail: boolean; floats?: boolean }
+  | { fit: number; rail: boolean; floats?: boolean }
+  | { onHome: boolean; floats?: boolean };
 
 /** `rail`: whether the rail shows names, since a drawer's push-or-float depends on it. */
 function step(state: ShellState, s: Step): ShellState {
   if ('onHome' in s) return followHome(state, s.onHome);
-  return 'fit' in s ? fitToWidth(state, s.fit, s.rail) : giveWay(state, s.action, s.width, s.rail);
+  return 'fit' in s
+    ? fitToWidth(state, s.fit, s.rail, s.floats)
+    : giveWay(state, s.action, s.width, s.rail, s.floats);
 }
 
 /**
@@ -186,6 +188,14 @@ function draftInChatDrawer(el: Element | null): boolean {
 
 export function ShellProvider({ children }: { children: ReactNode }) {
   const [state, rawDispatch] = useReducer(step, undefined, initialState);
+  // The sheet's tool floats its panel (`AppSlot.panelFloats`): every step is told, so the docks give way the right way.
+  const floatsRef = useRef(false);
+  // The step a floating panel registered (`setPanelStep`), for P and N.
+  const panelStepRef = useRef<((dir: -1 | 1) => void) | null>(null);
+  const setPanelStep = useCallback((fn: ((dir: -1 | 1) => void) | null) => {
+    panelStepRef.current = fn;
+  }, []);
+  const send = useCallback((s: Step) => rawDispatch({ ...s, floats: floatsRef.current } as Step), []);
   const [width, setWidth] = useState(windowWidth);
   const widthRef = useRef(width);
   widthRef.current = width;
@@ -249,13 +259,15 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     (view === 'chat' && activeChat?.kind === 'live') ||
     appsFor(role).some((a) => view === `app:${a.id}` && a.Panel !== undefined) ||
     visibleToolFor(view, snap)?.tool.Panel !== undefined;
+  const panelFloats = visibleToolFor(view, snap)?.tool.panelFloats === true;
+  floatsRef.current = panelFloats;
   const onHome = homeOnSheet(view, activeChat, snap, helpOn, role);
   const onHomeRef = useRef(onHome);
   onHomeRef.current = onHome;
   const [railOverride, setRailOverride] = useState(false);
   const layout = useMemo(
-    () => layoutOf(state, width, { liveOnSheet, railOverride, onHome }),
-    [state, width, liveOnSheet, railOverride, onHome],
+    () => layoutOf(state, width, { liveOnSheet, railOverride, onHome, panelFloats }),
+    [state, width, liveOnSheet, railOverride, onHome, panelFloats],
   );
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -340,6 +352,11 @@ export function ShellProvider({ children }: { children: ReactNode }) {
         else chatDrawerRef.current.hide?.();
         return;
       }
+      // P or N for a floating panel that steps: the panel's own step runs it (it asks first over unsaved work).
+      if (action.type === 'panel-step') {
+        panelStepRef.current?.(action.dir);
+        return;
+      }
       // The right panel's unsaved-work hold (its state is the provider's own, not the reducer's).
       if (action.type === 'set-panel-dirty') {
         if (!action.dirty) heldRun.current = null;
@@ -404,7 +421,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       // "Discard": drop the unsaved changes, then do what was asked.
       if (action.type === 'discard-todo') {
         const then = s.todoPanel?.ask ?? null;
-        rawDispatch({
+        send({
           action: { type: 'set-todo-dirty', dirty: false },
           width: widthRef.current,
           rail: now.railShowsNames,
@@ -436,7 +453,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
         ) {
           // Another question replaces the leave guard's: the page change waiting on it is dropped.
           if (action !== LEAVE_CLOSE_TODO) afterTodo.current = null;
-          rawDispatch({
+          send({
             action: { type: 'ask-todo', after: action },
             width: widthRef.current,
             rail: now.railShowsNames,
@@ -449,7 +466,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       if (
         holdRef.current.dirty &&
         s.panelOpen &&
-        !giveWay(s, action, widthRef.current, now.railShowsNames).panelOpen
+        !giveWay(s, action, widthRef.current, now.railShowsNames, floatsRef.current).panelOpen
       ) {
         heldRun.current = () => dispatch(action);
         setHold({ dirty: true, asking: true });
@@ -462,8 +479,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
           railOverride: overrideRef.current,
         });
         setRailOverride(next.railOverride);
-        if (next.railWide !== s.railWide)
-          rawDispatch({ action, width: widthRef.current, rail: now.railShowsNames });
+        if (next.railWide !== s.railWide) send({ action, width: widthRef.current, rail: now.railShowsNames });
         return;
       }
       if (action.type === 'open-todo') {
@@ -487,7 +503,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
             ? action.page
             : helpForContext(helpContext(whereRef.current, s.drawer), helpLibrary);
         focusIntent.current = 'left';
-        rawDispatch({
+        send({
           action: { type: 'open-help', page },
           width: widthRef.current,
           rail: now.railShowsNames,
@@ -511,9 +527,9 @@ export function ShellProvider({ children }: { children: ReactNode }) {
         (action.type === 'show-chat-file' && !now.panelShowing);
       if (opensDrawer) focusIntent.current = 'left';
       else if (opensPanel) focusIntent.current = 'right';
-      rawDispatch({ action, width: widthRef.current, rail: now.railShowsNames });
+      send({ action, width: widthRef.current, rail: now.railShowsNames });
     },
-    [setHold, setSheet, setDrawer, guardDrawer, dropDrawerRun],
+    [setHold, setSheet, setDrawer, guardDrawer, dropDrawerRun, send],
   );
 
   // Opening an app or a tool (from the rail, a drawer, the palette or a search result) closes the open drawer, so it
@@ -535,8 +551,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   // Customise Home belongs to Home: any other page on the sheet shuts it (decision 15). The layout already hides it
   // there, so nothing shows in between.
   useEffect(() => {
-    if (!onHome) rawDispatch({ onHome });
-  }, [onHome]);
+    if (!onHome) send({ onHome });
+  }, [onHome, send]);
 
   // Customise Home opens only on Home; it never touches `panelOpen` (This chat's).
   const openCustomiseHome = useCallback(() => {
@@ -579,11 +595,11 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       const w = window.innerWidth;
       setWidth(w);
       const rail = stateRef.current.railWide && w >= RAIL_NAMES_FROM && !layoutRef.current.railHeld;
-      rawDispatch({ fit: w, rail });
+      send({ fit: w, rail });
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, []);
+  }, [send]);
 
   // The one global key listener. Anything that handles a key itself calls preventDefault first.
   useEffect(() => {
@@ -594,6 +610,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
         typing: isTyping(document.activeElement),
         state: stateRef.current,
         panelFloating: layoutRef.current.panelModal,
+        panelSteps: panelStepRef.current !== null,
         helpVisible: helpOnRef.current,
         skillsHidden: skillsHiddenRef.current,
         sectionKeys: sectionKeysRef.current,
@@ -697,6 +714,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       homeCustomiseOpen: state.homeCustomiseOpen,
       openCustomiseHome,
       closeCustomiseHome,
+      setPanelStep,
     }),
     [
       state,
@@ -711,6 +729,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       onHome,
       openCustomiseHome,
       closeCustomiseHome,
+      setPanelStep,
     ],
   );
   const desk = useMemo<Desk>(

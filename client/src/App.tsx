@@ -20,6 +20,7 @@ import { Home } from './shell/Home.tsx';
 import { Inspector } from './shell/Inspector.tsx';
 import { Palette } from './shell/Palette.tsx';
 import { DRAWER_LABELS, Rail } from './shell/Rail.tsx';
+import { ResizeHandle } from './shell/ResizeHandle.tsx';
 import { SectionDrawer } from './shell/SectionDrawer.tsx';
 import { SheetBar } from './shell/SheetBar.tsx';
 import { SheetNotices } from './shell/SheetNotices.tsx';
@@ -29,6 +30,7 @@ import { SECTIONS, visibleToolFor, visibleTools } from './shell/sections.ts';
 import { TodosDrawer } from './shell/TodosDrawer.tsx';
 import { ToolTabs, tabGroupFor } from './shell/ToolTabs.tsx';
 import { Tooltips } from './shell/Tooltips.tsx';
+import { FULL_WIDTH_AT, useLayerWidth } from './shell/useLayerWidth.ts';
 import { initialChatState, pendingCard } from './state/chat-reducer.ts';
 import { useJustKept } from './state/kept-drafts.ts';
 import { StoreProvider, useStore, useToolSnapshot } from './store.tsx';
@@ -169,7 +171,9 @@ function Shell() {
   const snap = useToolSnapshot();
   const { state, dispatch, modes, onHome, closeCustomiseHome } = useShell();
   // One source of truth for what shows and what floats: the shell provider's layout.
-  const { railShowsNames, drawerModal, panelShowing, panelModal } = useDesk();
+  const { railShowsNames, drawerModal, panelShowing, panelModal, width: deskWidth } = useDesk();
+  // A tool that floats its panel as a wide drawer (Ads Manager's proposal): its saved width and resize grip.
+  const panelLayer = useLayerWidth('panel');
   // Keep the last drawer's body in place while the dock slides shut.
   const lastDrawer = useRef<DrawerName>('chats');
   if (state.drawer) lastDrawer.current = state.drawer;
@@ -201,6 +205,13 @@ function Shell() {
   const tool = visibleToolFor(view, snap)?.tool;
   const sheetApp = app ?? tool;
   const AppPanel = sheetApp?.Panel;
+  const floats = !homePanel && AppPanel !== undefined && sheetApp?.panelFloats === true;
+  const PanelHead = floats ? sheetApp?.PanelHead : undefined;
+  const panelLabel = homePanel
+    ? 'Customise Home'
+    : sheetApp && AppPanel
+      ? (sheetApp.panelLabel ?? sheetApp.title)
+      : 'This chat';
 
   return (
     <>
@@ -252,14 +263,24 @@ function Shell() {
           <Dock
             side="right"
             open={panelShowing}
-            label={
-              homePanel
-                ? 'Customise Home'
-                : sheetApp && AppPanel
-                  ? (sheetApp.panelLabel ?? sheetApp.title)
-                  : 'This chat'
-            }
+            label={panelLabel}
             overlay={modes.panelOverlays}
+            wide={floats}
+            // Under 640px it fills the window (shell.css), with no grip.
+            width={floats && deskWidth > FULL_WIDTH_AT ? panelLayer.width : undefined}
+            resize={
+              floats && panelLayer.resizable ? (
+                <ResizeHandle layer={panelLayer} label={`Resize ${panelLabel.toLowerCase()}`} />
+              ) : null
+            }
+            head={
+              PanelHead ? (
+                <Suspense fallback={null}>
+                  <PanelHead />
+                </Suspense>
+              ) : undefined
+            }
+            returnFocus={floats ? sheetApp?.panelReturn : undefined}
             // Customise Home shuts on its own: This chat's panel stays as the person left it.
             onClose={homePanel ? closeCustomiseHome : () => dispatch({ type: 'set-panel', open: false })}
           >

@@ -38,7 +38,7 @@ export interface AdState {
   loading: boolean;
   /** The proposal in the panel. */
   selected: { client: string; id: string } | null;
-  /** Full proposals (with their text), by `client/id`, fetched when "Full proposal text" opens or a change replies. */
+  /** Full proposals (with their text), by `client/id`, fetched when the proposal drawer shows one or a change replies. */
   full: Record<string, ProposalFull>;
   panelMode: 'proposal' | 'rate';
   /**

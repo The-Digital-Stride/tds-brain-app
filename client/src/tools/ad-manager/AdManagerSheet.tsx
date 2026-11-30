@@ -15,16 +15,16 @@ export function AdManagerSheet() {
   useAdsAccount();
   const { state, dispatch } = useShell();
 
-  // The right panel opens when a proposal is chosen (Details, a row), not on arrival with nothing to show. A panel
-  // left open from another visit is put away once, when this sheet comes up with no proposal chosen; the sheet
-  // bar's toggle still opens it whenever the person wants.
+  // The proposal drawer opens when a proposal is chosen (Details), never on arrival. The right panel's open flag is
+  // shared by every tool (Rate calls, This chat), and the first waiting proposal is picked below without a press, so
+  // a panel left open from elsewhere is put away once, when this sheet comes up: it would float over the page as a
+  // modal nobody opened. The sheet bar's toggle still opens it whenever the person wants.
   const arrived = useRef(false);
   useEffect(() => {
     if (arrived.current) return;
     arrived.current = true;
-    if (state.panelOpen && !findProposal(s.approvals, s.selected))
-      dispatch({ type: 'set-panel', open: false });
-  }, [state.panelOpen, s.approvals, s.selected, dispatch]);
+    if (state.panelOpen) dispatch({ type: 'set-panel', open: false });
+  }, [state.panelOpen, dispatch]);
 
   // The panel shows a proposal as soon as there is one waiting for this account.
   useEffect(() => {

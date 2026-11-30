@@ -501,6 +501,9 @@ function ProposalsTable({
                     className="btn"
                     data-size="small"
                     aria-pressed={current}
+                    // The proposal drawer hands focus back here when it closes on this proposal (slot.ts). Set whether or
+                    // not the drawer is open, since it has shut by the time focus moves.
+                    data-am-details={selected?.client === client.slug && selected.id === p.id ? 'shown' : ''}
                     aria-label={`Details: ${p.fm.title}`}
                     onClick={() => {
                       const open = () => {

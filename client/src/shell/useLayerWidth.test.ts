@@ -7,6 +7,9 @@ import {
   KEY_STEP,
   KEY_STEP_BIG,
   maxBesideContent,
+  PANEL_DEFAULT,
+  PANEL_MIN,
+  panelLimits,
   stepWidth,
   VIEWER_PAD,
   viewerLimits,
@@ -77,5 +80,24 @@ describe('maxBesideContent', () => {
   });
   it("never goes under the drawer's narrowest", () => {
     expect(maxBesideContent(900)).toBe(380);
+  });
+});
+
+describe('panelLimits', () => {
+  it('the narrowest is 480px, or the room if less', () => {
+    expect(PANEL_MIN).toBe(480);
+    expect(panelLimits(1600).min).toBe(480);
+    expect(panelLimits(500).min).toBe(500 - 2 * VIEWER_PAD - 70);
+  });
+  it('the widest leaves the rail and the pad in view', () => {
+    expect(panelLimits(1600).max).toBe(1600 - 2 * VIEWER_PAD - 70);
+    expect(panelLimits(400).max).toBe(panelLimits(400).min);
+  });
+  it('the default of 760px sits inside the limits on a normal window', () => {
+    const { min, max } = panelLimits(1440);
+    expect(PANEL_DEFAULT).toBe(760);
+    expect(clampWidth(PANEL_DEFAULT, panelLimits(1440))).toBe(760);
+    expect(min).toBeLessThan(760);
+    expect(max).toBeGreaterThan(760);
   });
 });

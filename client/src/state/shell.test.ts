@@ -161,6 +161,7 @@ describe('saveShell', () => {
       singleKeys: false,
       viewerWidth: null,
       chatDrawerWidth: null,
+      panelWidth: null,
       helpReturn: null,
       section: null,
       helpPage: null,
@@ -673,5 +674,66 @@ describe('Customise Home (plan 2026-11-25-home-card-library, decision 15)', () =
         onHome: true,
       }).panelShowing,
     ).toBe(false);
+  });
+});
+
+describe('panelWidth', () => {
+  it('is saved only once chosen, and a bad saved value loads as the default', () => {
+    expect(JSON.parse(saveShell(DEFAULT_SHELL))).not.toHaveProperty('panelWidth');
+    expect(loadShell(saveShell({ ...DEFAULT_SHELL, panelWidth: 900 })).panelWidth).toBe(900);
+    expect(loadShell(JSON.stringify({ panelWidth: 'wide' })).panelWidth).toBeNull();
+    expect(loadShell(JSON.stringify({ panelWidth: -4 })).panelWidth).toBeNull();
+    expect(loadShell('not json').panelWidth).toBeNull();
+  });
+  it('set-panel-width stores a width or clears it, leaving the other widths alone', () => {
+    const wide = shellReducer({ ...base, viewerWidth: 1100 }, { type: 'set-panel-width', width: 880 });
+    expect(wide).toMatchObject({ panelWidth: 880, viewerWidth: 1100, chatDrawerWidth: null });
+    expect(shellReducer(wide, { type: 'set-panel-width', width: null }).panelWidth).toBeNull();
+    expect(shellReducer(wide, { type: 'set-panel-width', width: 880 })).toBe(wide);
+  });
+});
+
+describe('a floating panel (AppSlot.panelFloats)', () => {
+  const panelOpen = { ...base, panelOpen: true };
+  const drawerOpen = { ...base, drawer: 'chats' as const };
+  const both = { ...base, drawer: 'todos' as const, panelOpen: true };
+
+  it('giveWay: opening it keeps the drawer, where a pushing panel would close it', () => {
+    const open = { type: 'set-panel', open: true } as const;
+    expect(giveWay(drawerOpen, open, 1399)).toMatchObject({ drawer: null, panelOpen: true });
+    expect(giveWay(drawerOpen, open, 1399, drawerOpen.railWide, true)).toMatchObject({
+      drawer: 'chats',
+      panelOpen: true,
+    });
+  });
+
+  it('giveWay: opening a drawer closes it at any width, even where a pushing panel would stay', () => {
+    const open = { type: 'open-drawer', drawer: 'chats' } as const;
+    expect(giveWay(panelOpen, open, 1800)).toMatchObject({ drawer: 'chats', panelOpen: true });
+    expect(giveWay(panelOpen, open, 1800, panelOpen.railWide, true)).toMatchObject({
+      drawer: 'chats',
+      panelOpen: false,
+    });
+  });
+
+  it('fitToWidth: a resize leaves it open beside a pushing drawer, and closes it for a floating one', () => {
+    expect(fitToWidth(both, 1399).panelOpen).toBe(false);
+    expect(fitToWidth(both, 1399, both.railWide, true)).toBe(both);
+    expect(fitToWidth(both, 700, both.railWide, true).panelOpen).toBe(false);
+  });
+
+  it('layoutOf: it is modal at any width and never holds the rail to icons', () => {
+    const wideRail = { ...panelOpen, railWide: true };
+    const plain = layoutOf(wideRail, 1800, { liveOnSheet: true, railOverride: false });
+    expect(plain).toMatchObject({ panelModal: false, railHeld: true });
+    const floats = layoutOf(wideRail, 1800, { liveOnSheet: true, railOverride: false, panelFloats: true });
+    expect(floats).toMatchObject({ panelModal: true, railHeld: false, railShowsNames: true });
+    expect(floats.modes.panelOverlays).toBe(true);
+    const shut = layoutOf({ ...wideRail, panelOpen: false }, 1800, {
+      liveOnSheet: true,
+      railOverride: false,
+      panelFloats: true,
+    });
+    expect(shut.panelModal).toBe(false);
   });
 });

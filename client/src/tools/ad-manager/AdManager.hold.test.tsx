@@ -31,9 +31,10 @@ vi.mock('../../store.tsx', () => ({
 const { ShellProvider, useShell } = await import('../../shell/ShellProvider.tsx');
 const { AdManagerSheet } = await import('./AdManagerSheet.tsx');
 const { AdManagerBar } = await import('./AdManagerBar.tsx');
-const { ProposalPanel } = await import('./ProposalPanel.tsx');
+const { ProposalPanel, ProposalHead } = await import('./ProposalPanel.tsx');
 const { RateCalls } = await import('./RateCalls.tsx');
 const { adStore } = await import('./store.ts');
+const { adManagerTool } = await import('./slot.ts');
 
 let shell: ShellApi;
 function Probe() {
@@ -90,6 +91,7 @@ async function mountSheet() {
       <Probe />
       <AdManagerBar />
       <AdManagerSheet />
+      <ProposalHead />
       <ProposalPanel />
     </ShellProvider>,
   );
@@ -266,11 +268,7 @@ describe('Ads proposal panel: choosing another proposal from the table', () => {
   it('stepping with Next asks through the same single strip', async () => {
     await mountSheet();
     fireEvent.change(noteBox(), { target: { value: 'Mine' } });
-    fireEvent.click(
-      within(screen.getByRole('navigation', { name: 'Proposals' })).getByRole('button', {
-        name: 'Next proposal',
-      }),
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Next proposal' }));
     expect(screen.getAllByRole('group', { name: 'Discard your changes' })).toHaveLength(1);
     press('Discard changes');
     expect(await screen.findByRole('heading', { name: 'Add negatives' })).toBeTruthy();
@@ -279,13 +277,75 @@ describe('Ads proposal panel: choosing another proposal from the table', () => {
   it('Previous on the first proposal asks nothing and keeps the note held', async () => {
     await mountSheet();
     fireEvent.change(noteBox(), { target: { value: 'Mine' } });
-    const nav = () => within(screen.getByRole('navigation', { name: 'Proposals' }));
-    fireEvent.click(nav().getByRole('button', { name: 'Previous proposal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Previous proposal' }));
     expect(screen.queryByRole('group', { name: 'Discard your changes' })).toBeNull();
     // The note still counts as unsaved: the next real step asks.
-    fireEvent.click(nav().getByRole('button', { name: 'Next proposal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next proposal' }));
     expect(screen.getByRole('group', { name: 'Discard your changes' })).toBeTruthy();
     expect(noteBox().value).toBe('Mine');
+  });
+});
+
+describe('Ads proposal drawer: floating, stepping and width', () => {
+  const headSub = () => document.querySelector('.am-head-sub')?.textContent ?? '';
+  const key = (k: string) => fireEvent.keyDown(document.body, { key: k });
+  async function mountFloating() {
+    store.current.view = 'tool:workbench/ad-manager';
+    await mountSheet();
+  }
+
+  it('Keep editing on a step keeps the proposal and the note', async () => {
+    await mountFloating();
+    fireEvent.change(noteBox(), { target: { value: 'Mine' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Next proposal' }));
+    press('Keep editing');
+    expect(screen.getByRole('heading', { name: 'Raise the budget' })).toBeTruthy();
+    expect(noteBox().value).toBe('Mine');
+  });
+
+  it('N and P step through the proposals while the drawer floats', async () => {
+    await mountFloating();
+    expect(headSub()).toContain('Proposal 1 of 2');
+    act(() => key('n'));
+    expect(await screen.findByRole('heading', { name: 'Add negatives' })).toBeTruthy();
+    expect(headSub()).toContain('Proposal 2 of 2');
+    act(() => key('p'));
+    expect(await screen.findByRole('heading', { name: 'Raise the budget' })).toBeTruthy();
+    expect(headSub()).toContain('Proposal 1 of 2');
+  });
+
+  it('N asks first when a note is typed, and is not read while typing in the note', async () => {
+    await mountFloating();
+    noteBox().focus();
+    act(() => key('n'));
+    expect(headSub()).toContain('Proposal 1 of 2');
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.change(noteBox(), { target: { value: 'Mine' } });
+    act(() => key('n'));
+    expect(ask()).not.toBeNull();
+    expect(headSub()).toContain('Proposal 1 of 2');
+  });
+
+  it('Full width toggles aria-pressed and saves, then goes back to the usual width', async () => {
+    await mountFloating();
+    const btn = () => screen.getByRole('button', { name: 'Full width' });
+    expect(btn().getAttribute('aria-pressed')).toBe('false');
+    expect(shell.state.panelWidth).toBeNull();
+    fireEvent.click(btn());
+    expect(btn().getAttribute('aria-pressed')).toBe('true');
+    expect(shell.state.panelWidth).toBeGreaterThan(760);
+    fireEvent.click(btn());
+    expect(btn().getAttribute('aria-pressed')).toBe('false');
+    expect(shell.state.panelWidth).toBeNull();
+  });
+
+  it('closing hands focus back to the Details button of the proposal last shown', async () => {
+    await mountFloating();
+    fireEvent.click(screen.getByRole('button', { name: 'Next proposal' }));
+    await screen.findByRole('heading', { name: 'Add negatives' });
+    const back = adManagerTool.panelReturn?.();
+    expect(back).toBe(screen.getByRole('button', { name: 'Details: Add negatives' }));
+    expect(adManagerTool.panelFloats).toBe(true);
   });
 });
 

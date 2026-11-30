@@ -2,6 +2,10 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here; for a pull request merged on GitHub, the Release workflow (`.github/workflows/release.yml`) does the same through a small release PR. See `scripts/bump-version.ts`.
 
+## v0.102.1 — 2026-11-30
+
+- **fix**: set the timer bar apart from a navy window title bar
+
 ## v0.102.0 — 2026-11-30
 
 - **feat**: read proposals in a wide drawer you can resize and step through

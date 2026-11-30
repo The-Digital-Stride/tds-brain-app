@@ -8,7 +8,7 @@ benefit: Your time is recorded in minutes, not guessed at the end of the week.
 roles: [owner, scout]
 related: [settings, projects, sharing-with-your-team]
 since: 0.99.0
-reviewed: 2026-11-29
+reviewed: 2026-11-30
 ---
 
 Only owners and scouts can use this. Ask one if you need it.
@@ -16,6 +16,8 @@ Only owners and scouts can use this. Ask one if you need it.
 ## What it does
 
 My day shows one day of your time. TDS Cortex builds it from when you were chatting with Claude, and which client each chat was for. You correct it, then send it to TDS Toolbox.
+
+![My day for Friday 27 November, with four entries from chats, the Totals by work item, and the Confirm day button.](images/my-day.webp)
 
 ## Why it helps
 
@@ -32,6 +34,8 @@ My day shows one day of your time. TDS Cortex builds it from when you were chatt
 4. Press **Add an entry** for time Cortex missed. Press **Refresh** to read your chats again.
 5. If it says **Connect to Toolbox**, press it, then press Allow in Toolbox.
 6. Press **Confirm day** when the day looks right.
+
+![An entry open in the panel, with the Work item set to Brightside Dental and the Task field set to November SEO.](images/my-day-entry.webp)
 
 ## Good to know
 

@@ -295,6 +295,47 @@
     "alt": "The Performance tab in Settings, with the summary for the last 30 days."
   },
   {
+    "id": "my-day",
+    "scene": "my-day",
+    "crop": ".myday",
+    "callouts": [
+      {
+        "n": 1,
+        "target": ".myday .lib-list li button"
+      },
+      {
+        "n": 2,
+        "target": ".myday-totals"
+      },
+      {
+        "n": 3,
+        "target": ".myday-actions .btn[data-variant=\"primary\"]"
+      }
+    ],
+    "alt": "My day for Friday 27 November, with four entries from chats, the Totals by work item, and the Confirm day button."
+  },
+  {
+    "id": "my-day-entry",
+    "scene": "my-day-entry",
+    "crop": "form.myday-form",
+    "pad": 10,
+    "callouts": [
+      {
+        "n": 1,
+        "target": "form.myday-form label[for$=\"-item\"]"
+      },
+      {
+        "n": 2,
+        "target": "form.myday-form label[for$=\"-task\"]"
+      },
+      {
+        "n": 3,
+        "target": "form.myday-form button[type=\"submit\"]"
+      }
+    ],
+    "alt": "An entry open in the panel, with the Work item set to Brightside Dental and the Task field set to November SEO."
+  },
+  {
     "id": "help-drawer",
     "scene": "help-drawer",
     "crop": "#drawer",
@@ -314,17 +355,5 @@
     "crop": "section.card:has(.restricted-badge)",
     "pad": 6,
     "alt": "The project list, with a Restricted mark beside one project's title."
-  },
-  {
-    "id": "my-day",
-    "scene": "my-day",
-    "crop": ".myday",
-    "callouts": [
-      {
-        "n": 1,
-        "target": ".myday-actions .btn[data-variant=\"primary\"]"
-      }
-    ],
-    "alt": "My day, with a day of entries from chats and the Confirm day button."
   }
 ]

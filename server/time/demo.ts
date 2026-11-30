@@ -1,0 +1,243 @@
+/**
+ * A made-up My day for demo mode (the help screenshots): fixed work items and one pretend day, kept in memory.
+ * Under `TDS_CORTEX_DEMO` the real service is never built, so there is no Keychain, no Toolbox call and nothing
+ * written. The names are invented; no real client appears here.
+ */
+import type {
+  AddEntryRequest,
+  ConfirmAnswer,
+  DayEntryView,
+  DayView,
+  EntryPatchRequest,
+  EntryValues,
+  TimeService,
+  TimeServiceError,
+  TimeStatus,
+  WireWorkItem,
+  WorkItemsAnswer,
+} from '../../shared/time-contract.ts';
+
+export const DEMO_TODAY = '2026-11-27';
+const ORIGIN = 'https://toolbox.example.test';
+const FETCHED_AT = '2026-11-27T08:55:00.000Z';
+
+const item = (
+  id: string,
+  name: string,
+  kind: WireWorkItem['kind'],
+  parentId: string | null = null,
+  month: string | null = null,
+): WireWorkItem => ({ id, name, kind, cortexKey: null, clientId: null, parentId, month });
+
+export const DEMO_WORK_ITEMS: WireWorkItem[] = [
+  item('demo-brightside', 'Brightside Dental', 'retainer'),
+  item('demo-brightside-nov', 'November SEO', 'retainer', 'demo-brightside', '2026-11'),
+  item('demo-brightside-adhoc', 'Ad hoc', 'retainer', 'demo-brightside'),
+  item('demo-northwind', 'Northwind Heating: SEO', 'project'),
+  item('demo-tds-admin', 'TDS Admin', 'internal'),
+];
+
+interface Sample {
+  id: string;
+  at: string;
+  minutes: number;
+  workItemId: string;
+  description: string;
+  billable: boolean;
+  place: string | null;
+}
+
+const SAMPLES: Sample[] = [
+  {
+    id: '6f1d2a10-0001-4a00-8000-000000000001',
+    at: '09:00',
+    minutes: 40,
+    workItemId: 'demo-northwind',
+    description: 'Reviewed page titles on the new landing pages',
+    billable: true,
+    place: 'Northwind Heating',
+  },
+  {
+    id: '6f1d2a10-0001-4a00-8000-000000000002',
+    at: '09:50',
+    minutes: 75,
+    workItemId: 'demo-brightside-nov',
+    description: 'Drafted the monthly SEO report',
+    billable: true,
+    place: 'Brightside Dental',
+  },
+  {
+    id: '6f1d2a10-0001-4a00-8000-000000000003',
+    at: '11:20',
+    minutes: 30,
+    workItemId: 'demo-brightside-adhoc',
+    description: 'Fixed the opening hours on the contact page',
+    billable: true,
+    place: 'Brightside Dental',
+  },
+  {
+    id: '6f1d2a10-0001-4a00-8000-000000000004',
+    at: '14:00',
+    minutes: 45,
+    workItemId: 'demo-tds-admin',
+    description: 'Weekly catch-up and planning',
+    billable: false,
+    place: null,
+  },
+];
+
+const error = (code: TimeServiceError['code'], message: string): TimeServiceError => ({ code, message });
+/** November is on GMT, so a London clock time is the same instant at offset +00:00. */
+const iso = (date: string, hhmm: string) => `${date}T${hhmm}:00+00:00`;
+
+function entryView(id: string, values: EntryValues, place: string | null, confirmed: boolean): DayEntryView {
+  const end = values.startAt
+    ? new Date(Date.parse(values.startAt) + values.minutes * 60_000).toISOString()
+    : null;
+  return {
+    id,
+    source: place ? 'cortex-chat' : 'manual',
+    certainty: place ? 'strong' : 'manual',
+    values,
+    endAt: end,
+    edited: [],
+    evidence: place ? `Cortex chat: ${place}` : null,
+    titleHint: null,
+    hintAcceptable: false,
+    suggestAllowed: false,
+    chatId: null,
+    claudeMinutes: null,
+    missing: false,
+    fromToolbox: confirmed,
+    placeLabel: place,
+    workItemClosed: false,
+    problems: [],
+  };
+}
+
+export function createDemoTime(): TimeService {
+  const entries = new Map<string, { values: EntryValues; place: string | null }>();
+  let confirmed = false;
+  const seed = () => {
+    entries.clear();
+    for (const s of SAMPLES) {
+      entries.set(s.id, {
+        values: {
+          startAt: iso(DEMO_TODAY, s.at),
+          minutes: s.minutes,
+          workItemId: s.workItemId,
+          description: s.description,
+          billable: s.billable,
+        },
+        place: s.place,
+      });
+    }
+    confirmed = false;
+  };
+  seed();
+
+  const status = (): TimeStatus => ({
+    connection: {
+      state: 'connected',
+      origin: ORIGIN,
+      expiresAt: '2027-02-27T00:00:00.000Z',
+      reconnectSoon: false,
+    },
+    address: { url: ORIGIN, source: 'settings' },
+    earliest: '2026-09-26',
+    today: DEMO_TODAY,
+  });
+
+  const view = (workDate: string): DayView => {
+    const rows = workDate === DEMO_TODAY ? [...entries.entries()] : [];
+    const list = rows
+      .map(([id, e]) => entryView(id, e.values, e.place, confirmed))
+      .sort((a, b) => (a.values.startAt ?? '').localeCompare(b.values.startAt ?? ''));
+    const totals = new Map<string, { workItemId: string | null; minutes: number; billableMinutes: number }>();
+    for (const e of list) {
+      const key = e.values.workItemId ?? '';
+      const t = totals.get(key) ?? { workItemId: e.values.workItemId, minutes: 0, billableMinutes: 0 };
+      t.minutes += e.values.minutes;
+      if (e.values.billable) t.billableMinutes += e.values.minutes;
+      totals.set(key, t);
+    }
+    const gaps: DayView['gaps'] = [];
+    for (let i = 1; i < list.length; i++) {
+      const prev = list[i - 1];
+      const next = list[i];
+      if (!prev?.endAt || !next?.values.startAt) continue;
+      const minutes = Math.round((Date.parse(next.values.startAt) - Date.parse(prev.endAt)) / 60_000);
+      if (minutes > 15) gaps.push({ startAt: prev.endAt, minutes });
+    }
+    return {
+      workDate,
+      status: confirmed ? 'confirmed' : 'not-confirmed',
+      revision: confirmed ? 1 : 0,
+      entries: list,
+      totalMinutes: list.reduce((n, e) => n + e.values.minutes, 0),
+      totals: [...totals.values()],
+      gaps,
+      dayProblems: [],
+      confirmBlocked: null,
+      captureNotes: [],
+      privateAllowed: !confirmed,
+    };
+  };
+
+  const known = (id: string) => {
+    const e = entries.get(id);
+    if (!e) throw error('not-found', 'That entry was not found.');
+    return e;
+  };
+
+  return {
+    status: async () => status(),
+    connect: async () => ({ url: ORIGIN }),
+    disconnect: async () => status(),
+    setAddress: async () => status(),
+    callback: async () => ({ ok: false, reason: 'state' }),
+    workItems: async (): Promise<WorkItemsAnswer> => ({
+      items: DEMO_WORK_ITEMS,
+      stale: false,
+      fetchedAt: FETCHED_AT,
+    }),
+    day: async (workDate) => view(workDate),
+    refresh: async (workDate) => view(workDate),
+    addEntry: async (workDate, req: AddEntryRequest) => {
+      if (workDate === DEMO_TODAY) {
+        entries.set(`6f1d2a10-0002-4a00-8000-${String(entries.size).padStart(12, '0')}`, {
+          values: req.values,
+          place: null,
+        });
+        confirmed = false;
+      }
+      return view(workDate);
+    },
+    changeEntry: async (workDate, id, req: EntryPatchRequest) => {
+      const e = known(id);
+      const { description, workItemId, startAt, minutes, billable } = req;
+      e.values = {
+        description: description ?? e.values.description,
+        workItemId: workItemId === undefined ? e.values.workItemId : workItemId,
+        startAt: startAt === undefined ? e.values.startAt : startAt,
+        minutes: minutes ?? e.values.minutes,
+        billable: billable ?? e.values.billable,
+      };
+      confirmed = false;
+      return view(workDate);
+    },
+    deleteEntry: async (workDate, id) => {
+      known(id);
+      entries.delete(id);
+      confirmed = false;
+      return view(workDate);
+    },
+    confirm: async (workDate): Promise<ConfirmAnswer> => {
+      confirmed = true;
+      return { outcome: 'confirmed', day: view(workDate), repeated: false };
+    },
+    suggest: async () => {
+      throw error('bad-request', 'Suggestions are not available in the demo.');
+    },
+  };
+}

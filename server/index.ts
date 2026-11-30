@@ -66,6 +66,7 @@ import { createKitShadowStore } from './store/kit-shadow.ts';
 import { createPageCopies, type PageCopyStore } from './store/page-copies.ts';
 import { createTokenSavingsStore } from './store/token-savings.ts';
 import { cardRestricted } from './time/chat-titles.ts';
+import { createDemoTime } from './time/demo.ts';
 import { createTimeService } from './time/index.ts';
 import { createRunner } from './update/run.ts';
 import { createUpdater } from './update/updater.ts';
@@ -229,10 +230,10 @@ function buildBrainSide(path: string | null) {
     // A branded copy's CDN scripts and Google Fonts, fetched once into the data folder (R8).
     assets: createAssetCache({ dataDir: config.dataDir }),
   });
-  // My day (plan 2026-11-28-time-my-day): owners and scouts only (the routes check). Never in demo mode,
-  // which makes no network calls.
+  // My day (plan 2026-11-28-time-my-day): owners and scouts only (the routes check). Demo mode serves a
+  // made-up day kept in memory (server/time/demo.ts): no network calls, nothing written.
   const time = demoMode
-    ? undefined
+    ? createDemoTime()
     : createTimeService({
         dataDir: config.dataDir,
         brainRoot: path,

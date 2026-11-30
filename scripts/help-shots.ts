@@ -69,6 +69,8 @@ const VIEWPORTS: Record<string, { width: number; height: number }> = {
   'tokens-saved': { width: 1000, height: 1300 },
   'skill-levels': { width: 1000, height: 1300 },
   performance: { width: 1000, height: 1300 },
+  'my-day': { width: 1000, height: 800 },
+  'my-day-entry': { width: 1000, height: 820 },
   'help-drawer': { width: 1000, height: 760 },
   'guide-sheet': { width: 1000, height: 780 },
   'settings-todos-switch': { width: 1000, height: 1100 },
@@ -323,6 +325,13 @@ async function openApp(page: Page, name: 'Documents' | 'Images'): Promise<void> 
   await page.locator(`button.rail-item[aria-label="${name}"]`).click();
   await page.locator('.lib-main').waitFor();
   await page.locator('.lib-list').first().waitFor();
+}
+
+async function openMyDay(page: Page): Promise<void> {
+  await page.locator('button.rail-item[aria-label="My day"]').click();
+  await page.locator('.myday .lib-list li button').first().waitFor();
+  await page.locator('.myday-totals').waitFor();
+  await sleep(300);
 }
 
 /** Waits until every picture in view has loaded (a lazy one out of view never loads, and isn't in the shot). */
@@ -677,6 +686,19 @@ const SCENES: Record<string, Scene> = {
     await openSettingsTab(page, 'Performance');
     await page.locator('section[aria-labelledby="perf-summary-h"] dl').first().waitFor();
     await page.locator('section[aria-labelledby="perf-summary-h"]').scrollIntoViewIfNeeded();
+  },
+
+  // Demo mode serves a made-up day (server/time/demo.ts): Toolbox connected, four entries, Totals by work item.
+  async 'my-day'(page) {
+    await openMyDay(page);
+  },
+
+  // The same day with the retainer entry open: the Work item field, then the Task field under it.
+  async 'my-day-entry'(page) {
+    await openMyDay(page);
+    await page.locator('.myday .lib-list li button', { hasText: 'Drafted the monthly SEO report' }).click();
+    await page.locator('form.myday-form select[id$="-task"]').waitFor();
+    await sleep(400);
   },
 
   // Opened from the Tasks drawer's own Help button, so it shows the page for the screen you are on.

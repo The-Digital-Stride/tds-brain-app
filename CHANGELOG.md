@@ -2,6 +2,10 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here; for a pull request merged on GitHub, the Release workflow (`.github/workflows/release.yml`) does the same through a small release PR. See `scripts/bump-version.ts`.
 
+## v0.100.0 — 2026-11-30
+
+- **feat**: Log time and a start/stop timer on tasks, projects and My day
+
 ## v0.99.1 — 2026-11-30
 
 - **fix**: bump the version for pull requests merged on GitHub

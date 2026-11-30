@@ -343,14 +343,14 @@
     "callouts": [
       {
         "n": 1,
-        "target": ".timer-bar .timer-label"
+        "target": ".timer-chip svg"
       },
       {
         "n": 2,
-        "target": ".timer-bar .btn"
+        "target": ".timer-chip .btn[data-timer-stop]"
       }
     ],
-    "alt": "The timer bar across the top of My day, showing Timer running, Update the service pages, the time so far and a Stop button."
+    "alt": "The green timer above My day, showing a clock, the time so far, Update the service pages, and Pause and Stop buttons."
   },
   {
     "id": "connection-strip",

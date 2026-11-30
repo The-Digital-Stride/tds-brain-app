@@ -42,13 +42,14 @@ vi.mock('../../shell/ShellProvider.tsx', () => ({
 
 const { MyDaySheet } = await import('./MyDaySheet.tsx');
 const { MyDayPanel } = await import('./MyDayPanel.tsx');
-const { TimerBar } = await import('../../time/TimerBar.tsx');
+const { TimerBar, TimerStatus } = await import('../../time/TimerBar.tsx');
 const { time } = await import('../../time/store.ts');
 const { myDay } = await import('./store.ts');
 
 const ID = entry().id;
 const screenUi = () => (
   <>
+    <TimerStatus />
     <TimerBar />
     <MyDaySheet />
     <MyDayPanel />

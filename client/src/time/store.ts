@@ -37,7 +37,7 @@ export interface TimeState {
   busy: boolean;
   /** After a stop or answer: what was saved, and the overlap warning. */
   notice: Notice | null;
-  /** What a screen reader hears: start and stop only, never the ticking. */
+  /** What a screen reader hears: start, pause, resume and stop only, never the ticking. */
   announce: string;
 }
 
@@ -75,9 +75,14 @@ export function rememberableItem(workItemId: string, items: readonly WorkItemOpt
   return item?.parentId && item.month !== null ? item.parentId : workItemId;
 }
 
-/** What a screen reader hears when the timer's state changes (start and stop only). */
+/** What a screen reader hears when the timer's state changes (start, pause, resume and stop only). */
 function announceChange(before: TimerState, after: TimerState): string | null {
   if (before.state !== 'running' && after.state === 'running') return `Timer started: ${after.label}.`;
+  if (before.state === 'running' && after.state === 'running' && before.id === after.id) {
+    if (before.pausedAt === null && after.pausedAt !== null) return 'Timer paused.';
+    if (before.pausedAt !== null && after.pausedAt === null) return 'Timer resumed.';
+    return null;
+  }
   if (before.state === 'running' && after.state === 'idle') return 'Timer stopped.';
   if (before.state === 'running' && after.state === 'asking') return 'Timer stopped. It needs an answer.';
   if (before.state === 'idle' && after.state === 'asking') return 'A timer is waiting for an answer.';
@@ -193,6 +198,29 @@ export const time = {
       time.apply(answer);
     } catch (err) {
       set({ notice: { tone: 'error', text: failureText(err) } });
+    } finally {
+      set({ busy: false });
+    }
+  },
+
+  /** Pause and Resume (plan 2026-11-30-timer-chip-pause): the timer keeps running; pauses aren't worked time. */
+  async pause(): Promise<void> {
+    await time.changePause(api.timeTimerPause);
+  },
+
+  async resume(): Promise<void> {
+    await time.changePause(api.timeTimerResume);
+  },
+
+  /** One pause or resume at a time, like stop; a refusal shows as a notice and the bar reads the timer again. */
+  async changePause(call: () => Promise<TimerState>): Promise<void> {
+    if (state.busy) return;
+    set({ busy: true, notice: null });
+    try {
+      setTimer(await call());
+    } catch (err) {
+      set({ notice: { tone: 'error', text: failureText(err) } });
+      void time.loadTimer();
     } finally {
       set({ busy: false });
     }

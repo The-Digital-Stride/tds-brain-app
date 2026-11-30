@@ -10,13 +10,24 @@
     --gap: 10px;
     --rail-w: 60px;
     display: flex;
-    /* The timer bar, when there is one, takes its own row above (--timer-bar-h is set by TimerBar). */
-    height: calc(100dvh - var(--timer-bar-h, 0px));
+    height: 100dvh;
     padding: var(--desk-pad);
     overflow: hidden;
   }
   .desk[data-rail="wide"] {
     --rail-w: 212px;
+  }
+  /* Right of the rail: the timer zone (when there is one), then the drawers and the page. */
+  .desk-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .desk-row {
+    flex: 1;
+    min-height: 0;
+    display: flex;
   }
   /* Holds the left dock in the flex row without adding a box of its own. */
   .dock-slot {
@@ -530,7 +541,7 @@
   }
   .dock[data-overlay="true"] .dock-panel {
     position: fixed;
-    /* Below the timer bar, when there is one. */
+    /* Below the timer zone, when there is one. */
     top: calc(var(--desk-pad) + var(--timer-bar-h, 0px));
     bottom: var(--desk-pad);
     z-index: var(--z-dock);

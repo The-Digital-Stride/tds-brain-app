@@ -7,6 +7,9 @@
  * date, each entry is written inside its day's queue (skipped when that id is already there), and the timer
  * file is removed last. A crash or a double click therefore can't lose or double the time.
  * Nothing here logs labels, descriptions or ids.
+ *
+ * Pause (plan docs/plans/2026-11-30-timer-chip-pause.md) keeps the timer running: the file notes when the
+ * current pause began and the finished pauses, and every count of time uses worked time, with pauses left out.
  */
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -21,11 +24,13 @@ import {
   TIME_DIR,
   TIMER_FILE,
   TIMER_LONG_MINUTES,
+  TIMER_MAX_PAUSES,
   TIMER_SLEEP_GAP_MINUTES,
   TIMER_VERSION,
   type TimerAnswer,
   type TimerAnswerRequest,
   type TimerFile,
+  type TimerPause,
   type TimerReason,
   type TimerSaved,
   type TimerStartRequest,
@@ -51,6 +56,8 @@ const MSG_PROJECT = 'That project was not understood.';
 const MSG_NOT_STOPPED = 'The timer is still running. Stop it first.';
 const MSG_SHORTEN = 'Pick a number of minutes from 1 up to the time the timer ran.';
 const MSG_DESCRIPTION = 'The description is too long or was not understood.';
+const MSG_NO_TIMER = 'There is no timer running.';
+const MSG_PAUSES = `This timer has been paused ${TIMER_MAX_PAUSES} times, the most it can be. Stop it and start a new one.`;
 
 const badRequest = (message: string): TimeServiceError => ({ code: 'bad-request', message });
 
@@ -78,6 +85,43 @@ export function splitAtMidnight(
     cur = end;
   }
   return out;
+}
+
+/**
+ * The worked parts of a timer from its start up to `endMs`: the span with every pause taken out, the open one
+ * included. A pause that begins at or after `endMs` (a shortened stop) takes nothing out.
+ */
+export function workedSpans(
+  t: Pick<TimerFile, 'startedAt' | 'pausedAt' | 'pauses'>,
+  endMs: number,
+): Array<{ start: number; end: number }> {
+  const gaps = t.pauses.map((p) => [Date.parse(p.from), Date.parse(p.to)] as const);
+  if (t.pausedAt !== null) gaps.push([Date.parse(t.pausedAt), endMs]);
+  gaps.sort((a, b) => a[0] - b[0]);
+  const out: Array<{ start: number; end: number }> = [];
+  let cur = Date.parse(t.startedAt);
+  for (const [from, to] of gaps) {
+    if (from >= endMs) break;
+    if (from > cur) out.push({ start: cur, end: from });
+    cur = Math.max(cur, to);
+  }
+  if (cur < endMs) out.push({ start: cur, end: endMs });
+  return out;
+}
+
+/** Worked time (ms) from the start up to `endMs`. */
+function workedMs(t: Pick<TimerFile, 'startedAt' | 'pausedAt' | 'pauses'>, endMs: number): number {
+  return workedSpans(t, endMs).reduce((n, s) => n + s.end - s.start, 0);
+}
+
+/** The instant the first `minutes` worked minutes end (for Shorten), or `endMs` if they run past it. */
+function endOfWorked(t: TimerFile, endMs: number, minutes: number): number {
+  let left = minutes * MINUTE;
+  for (const s of workedSpans(t, endMs)) {
+    if (s.end - s.start >= left) return s.start + left;
+    left -= s.end - s.start;
+  }
+  return endMs;
 }
 
 /**
@@ -129,6 +173,27 @@ function parseTimer(raw: unknown): TimerFile | null {
     };
   }
   if (!raw.running && (raw.stoppedAt === null || ask === null)) return null;
+  // Files written before Pause have neither field: never paused.
+  const instant = (v: unknown): v is string => str(v) && !Number.isNaN(Date.parse(v));
+  if (raw.pausedAt !== undefined && raw.pausedAt !== null && !instant(raw.pausedAt)) return null;
+  const pauses: TimerPause[] = [];
+  if (raw.pauses !== undefined) {
+    if (!Array.isArray(raw.pauses)) return null;
+    for (const p of raw.pauses) {
+      if (!isObj(p) || !instant(p.from) || !instant(p.to)) return null;
+      pauses.push({ from: p.from, to: p.to });
+    }
+  }
+  // Pauses must be in order, inside the timer and apart, so the paused time shown (pausedMs) and the worked
+  // time saved (workedSpans) always agree. Anything else was not written by this app: set it aside.
+  let edge = Date.parse(raw.startedAt);
+  for (const p of pauses) {
+    const from = Date.parse(p.from);
+    const to = Date.parse(p.to);
+    if (from < edge || to < from) return null;
+    edge = to;
+  }
+  if (typeof raw.pausedAt === 'string' && Date.parse(raw.pausedAt) < edge) return null;
   return {
     version: TIMER_VERSION,
     id: raw.id,
@@ -143,6 +208,8 @@ function parseTimer(raw: unknown): TimerFile | null {
     slept: raw.slept === true,
     stoppedAt: raw.stoppedAt,
     ask,
+    pausedAt: raw.pausedAt ?? null,
+    pauses,
   };
 }
 
@@ -168,6 +235,10 @@ export interface TimerService {
   start(req: TimerStartRequest): Promise<TimerState>;
   stop(): Promise<TimerAnswer>;
   answer(req: TimerAnswerRequest): Promise<TimerAnswer>;
+  /** Pausing a paused timer answers it unchanged; no timer, or one asking, is a bad request. */
+  pause(): Promise<TimerState>;
+  /** Resuming a ticking timer answers it unchanged; no timer, or one asking, is a bad request. */
+  resume(): Promise<TimerState>;
   /** Stops the heartbeat timer (the app closing, tests). */
   stopHeartbeat(): void;
 }
@@ -182,14 +253,17 @@ function viewOf(file: TimerFile | null): TimerState {
     workItemId: file.workItemId,
     taskId: file.taskId,
   };
-  if (file.running) return { state: 'running', ...common };
+  if (file.running) {
+    const pausedMs = file.pauses.reduce((n, p) => n + Math.max(0, Date.parse(p.to) - Date.parse(p.from)), 0);
+    return { state: 'running', ...common, pausedAt: file.pausedAt, pausedMs };
+  }
   if (file.ask && file.ask.reasons.length > 0 && file.stoppedAt) {
     return {
       state: 'asking',
       ...common,
       stoppedAt: file.stoppedAt,
       reasons: file.ask.reasons,
-      minutes: Math.round((Date.parse(file.stoppedAt) - Date.parse(file.startedAt)) / MINUTE),
+      minutes: Math.round(workedMs(file, Date.parse(file.stoppedAt)) / MINUTE),
     };
   }
   return { state: 'idle' };
@@ -249,9 +323,12 @@ export function createTimer(deps: TimerDeps): TimerService {
 
   const clear = () => fs.rm(file, { force: true });
 
-  /** Record that the server is alive; a long gap since the last beat means the Mac slept. */
+  /**
+   * Record that the server is alive; a long gap since the last beat means the Mac slept. A paused timer has no
+   * beat (a Mac asleep through a lunch break isn't a question); Resume starts it again from now.
+   */
   function beaten(t: TimerFile): TimerFile {
-    if (!t.running) return t;
+    if (!t.running || t.pausedAt !== null) return t;
     const at = now();
     const gap = at.getTime() - Date.parse(t.heartbeatAt);
     return { ...t, heartbeatAt: at.toISOString(), slept: t.slept || gap > TIMER_SLEEP_GAP_MINUTES * MINUTE };
@@ -271,7 +348,7 @@ export function createTimer(deps: TimerDeps): TimerService {
     beat = setInterval(() => {
       void enqueue(async () => {
         const t = await load();
-        if (!t?.running) {
+        if (!t?.running || t.pausedAt !== null) {
           stopBeat();
           return;
         }
@@ -292,16 +369,28 @@ export function createTimer(deps: TimerDeps): TimerService {
     });
   }
 
-  /** Write the entries for a span, one per London day, each inside its day's queue. Safe to repeat. */
+  /**
+   * Write the worked time up to `endMs`, one entry per London day, each inside its day's queue. Safe to repeat.
+   * A day's entry starts at its first worked instant and holds that day's worked minutes.
+   */
   async function commit(
     t: TimerFile,
     endMs: number,
   ): Promise<{ saved: TimerSaved[]; overlapsChat: boolean }> {
-    const startMs = Date.parse(t.startedAt);
-    let spans = splitAtMidnight(startMs, endMs);
-    if (spans.length > 1) spans = spans.filter((s) => Math.round((s.end - s.start) / MINUTE) >= 1);
-    if (spans.length === 0)
-      spans = [{ workDate: londonDate(startMs), start: startMs, end: startMs + MINUTE }];
+    const byDay = new Map<string, { start: number; ms: number }>();
+    for (const worked of workedSpans(t, endMs)) {
+      for (const s of splitAtMidnight(worked.start, worked.end)) {
+        const day = byDay.get(s.workDate);
+        if (day) day.ms += s.end - s.start;
+        else byDay.set(s.workDate, { start: s.start, ms: s.end - s.start });
+      }
+    }
+    let spans = [...byDay].map(([workDate, d]) => ({ workDate, start: d.start, ms: d.ms }));
+    if (spans.length > 1) spans = spans.filter((s) => Math.round(s.ms / MINUTE) >= 1);
+    if (spans.length === 0) {
+      const first = workedSpans(t, endMs)[0]?.start ?? Date.parse(t.startedAt);
+      spans = [{ workDate: londonDate(first), start: first, ms: MINUTE }];
+    }
     const list = await deps.workItems().catch(() => [] as WireWorkItem[]);
     const billable = defaultBillable(t.workItemId, list);
     const saved: TimerSaved[] = [];
@@ -313,11 +402,7 @@ export function createTimer(deps: TimerDeps): TimerService {
       // A day can be 25 hours long (clocks go back), but one entry never goes over MINUTES_PER_DAY.
       const minutes = Math.max(
         1,
-        Math.min(
-          Math.round((span.end - span.start) / MINUTE),
-          Math.floor((dayEnd - span.start) / MINUTE),
-          MINUTES_PER_DAY,
-        ),
+        Math.min(Math.round(span.ms / MINUTE), Math.floor((dayEnd - span.start) / MINUTE), MINUTES_PER_DAY),
       );
       const values: EntryValues = {
         startAt: new Date(span.start).toISOString(),
@@ -405,6 +490,10 @@ export function createTimer(deps: TimerDeps): TimerService {
           return viewOf(null);
         }
         if (!t.running) return viewOf(t);
+        if (t.pausedAt !== null) {
+          ensureBeat(false);
+          return viewOf(t);
+        }
         const next = beaten(t);
         await save(next);
         ensureBeat(true);
@@ -464,6 +553,8 @@ export function createTimer(deps: TimerDeps): TimerService {
           slept: false,
           stoppedAt: null,
           ask: null,
+          pausedAt: null,
+          pauses: [],
         };
         await save(fresh);
         ensureBeat(true);
@@ -477,10 +568,12 @@ export function createTimer(deps: TimerDeps): TimerService {
         if (answer) return answer;
         if (!loaded) return idle(null);
         if (!loaded.running) return { timer: viewOf(loaded), saved: [], overlapsChat: false };
-        const t = beaten(loaded);
+        // A stop while paused ends the work when the pause began; the pause was not work, and no beat is
+        // taken (the gap since the last one is the pause, not a sleep).
+        const t = loaded.pausedAt !== null ? { ...loaded, pausedAt: null } : beaten(loaded);
         ensureBeat(false);
-        const stopMs = now().getTime();
-        const minutes = Math.round((stopMs - Date.parse(t.startedAt)) / MINUTE);
+        const stopMs = loaded.pausedAt !== null ? Date.parse(loaded.pausedAt) : now().getTime();
+        const minutes = Math.round(workedMs(t, stopMs) / MINUTE);
         const reasons: TimerReason[] = [];
         if (minutes > TIMER_LONG_MINUTES) reasons.push('long');
         if (t.slept) reasons.push('slept');
@@ -512,13 +605,51 @@ export function createTimer(deps: TimerDeps): TimerService {
         }
         if (req.action === 'save') return finish(t, stopMs);
         if (req.action === 'shorten') {
-          const ran = Math.round((stopMs - Date.parse(t.startedAt)) / MINUTE);
+          const ran = Math.round(workedMs(t, stopMs) / MINUTE);
           const m = req.minutes;
           if (typeof m !== 'number' || !Number.isInteger(m) || m < 1 || m > ran)
             throw badRequest(MSG_SHORTEN);
-          return finish(t, Date.parse(t.startedAt) + m * MINUTE);
+          // Keep the first m worked minutes: the work ends where they run out, pauses skipped.
+          return finish(t, endOfWorked(t, stopMs, m));
         }
         throw badRequest('That answer was not understood.');
+      });
+    },
+
+    pause() {
+      return enqueue(async () => {
+        const { file: loaded } = await settle(await load());
+        if (!loaded) throw badRequest(MSG_NO_TIMER);
+        if (!loaded.running) throw badRequest(MSG_ASKING);
+        if (loaded.pausedAt !== null) return viewOf(loaded);
+        if (loaded.pauses.length >= TIMER_MAX_PAUSES) throw badRequest(MSG_PAUSES);
+        // Beat first, so a sleep while it ticked is still seen; from here no beats until Resume.
+        const t = beaten(loaded);
+        const next: TimerFile = { ...t, pausedAt: now().toISOString() };
+        await save(next);
+        ensureBeat(false);
+        return viewOf(next);
+      });
+    },
+
+    resume() {
+      return enqueue(async () => {
+        const { file: loaded } = await settle(await load());
+        if (!loaded) throw badRequest(MSG_NO_TIMER);
+        if (!loaded.running) throw badRequest(MSG_ASKING);
+        if (loaded.pausedAt === null) return viewOf(loaded);
+        const at = now();
+        const to = new Date(Math.max(at.getTime(), Date.parse(loaded.pausedAt))).toISOString();
+        // The heartbeat starts again from now, so the pause is never read as a sleep.
+        const next: TimerFile = {
+          ...loaded,
+          pausedAt: null,
+          pauses: [...loaded.pauses, { from: loaded.pausedAt, to }],
+          heartbeatAt: at.toISOString(),
+        };
+        await save(next);
+        ensureBeat(true);
+        return viewOf(next);
       });
     },
   };

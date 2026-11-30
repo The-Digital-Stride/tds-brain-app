@@ -539,7 +539,11 @@ describe('the stylesheets', () => {
   });
   it('makes the bar a strong band, with a dot that pulses and stops for reduced motion', () => {
     const t = css('time.css');
-    expect(t).toMatch(/\.timer-zone \{[^}]*background: var\(--navy\)/);
+    expect(t).toMatch(/\.timer-bar:not\(\.timer-ask\) \{[^}]*background: var\(--navy\)/);
+    // Inset on the desk as rounded bands, so a navy window title bar never merges with it (Ian, 2026-11-30).
+    expect(t).toMatch(/\.timer-zone \{[^}]*padding: var\(--sp-12\) var\(--sp-12\) 0/);
+    expect(t).toMatch(/\.timer-zone > \* \{[^}]*border-radius: var\(--r-14\)/);
+    expect(t).not.toMatch(/\.timer-zone \{[^}]*background:/);
     expect(t).toMatch(/\.timer-dot \{[^}]*animation: timer-pulse/);
     expect(t).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.timer-dot \{\s*animation: none/);
   });

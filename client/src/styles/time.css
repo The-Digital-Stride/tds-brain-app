@@ -4,12 +4,29 @@
 
   /* The timer bar: its own row above the desk, so it pushes the page down and never covers it. TimerBar tells
    the desk its height (--timer-bar-h). */
+  /* Inset by the desk pad as rounded bands on the desk, so the light desk always shows between the window's own
+   title bar (navy in the Dock web app, from theme-color) and a navy timer. Padding, never margin: TimerBar
+   measures offsetHeight, which counts padding only. The desk's own top pad gives the gap below. */
   .timer-zone {
     flex: none;
-    /* Meant to be seen from across the screen: a solid navy band, paper text (about 17:1). */
-    background: var(--navy);
-    border-bottom: 1px solid var(--navy);
-    color: var(--paper);
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-6);
+    /* The desk pad (--desk-pad lives on .desk, so it is repeated here): 12px, 8px on a narrow window. */
+    padding: var(--sp-12) var(--sp-12) 0;
+  }
+  @media (max-width: 599px) {
+    .timer-zone {
+      padding: var(--sp-8) var(--sp-8) 0;
+    }
+  }
+  .timer-zone > * {
+    border-radius: var(--r-14);
+    box-shadow: var(--lift-1);
+  }
+  /* A notice strip's 1px coloured edge would show under the rounded corner: state by fill only. */
+  .timer-zone > .notice {
+    border-width: 0;
   }
   /* The Toolbox connection strip, stacked above the timer bar in the same zone: a solid amber band (a lost
    connection is a solid red one), so it can't be missed. Contrast: amber text on amber wash about 12:1, paper
@@ -23,14 +40,12 @@
     padding: var(--sp-6) var(--sheet-gutter);
     background: var(--amber-bg);
     color: var(--amber-text);
-    border-bottom: 2px solid var(--amber-edge);
     font-size: var(--fs-control);
     font-weight: 600;
   }
   .conn-strip[data-kind="lost"] {
     background: var(--danger);
     color: var(--paper);
-    border-bottom-color: var(--danger-hover);
   }
   .conn-text {
     flex: 1 1 16rem;
@@ -51,6 +66,11 @@
     min-height: 44px;
     padding: var(--sp-6) var(--sheet-gutter);
     font-size: var(--fs-control);
+  }
+  /* Meant to be seen from across the screen: a solid navy band, paper text (about 16:1). */
+  .timer-bar:not(.timer-ask) {
+    background: var(--navy);
+    color: var(--paper);
   }
   .timer-dot {
     flex: none;
@@ -104,7 +124,6 @@
     padding-block: var(--sp-10);
     background: var(--amber-bg);
     color: var(--amber-text);
-    border-bottom: 2px solid var(--amber-edge);
   }
   .timer-ask-text {
     flex: 1 1 24rem;

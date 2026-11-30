@@ -72,6 +72,7 @@ const VIEWPORTS: Record<string, { width: number; height: number }> = {
   'my-day': { width: 1000, height: 800 },
   'my-day-entry': { width: 1000, height: 820 },
   'timer-bar': { width: 1000, height: 420 },
+  'connection-strip': { width: 1000, height: 360 },
   'log-time': { width: 1000, height: 700 },
   'help-drawer': { width: 1000, height: 760 },
   'guide-sheet': { width: 1000, height: 780 },
@@ -718,6 +719,24 @@ const SCENES: Record<string, Scene> = {
     });
     await page.clock.setFixedTime(new Date(Date.parse(startedAt) + (23 * 60 + 41) * 1000));
     await sleep(1500);
+  },
+
+  // The connection strip: the demo's Toolbox is always connected, so the status answer is swapped for a lost one.
+  async 'connection-strip'(page) {
+    await page.route('**/api/time/status', (route) =>
+      route.fulfill({
+        json: {
+          connection: { state: 'lost', origin: 'https://toolbox.example.com', reason: 'expired' },
+          address: { url: 'https://toolbox.example.com', source: 'settings' },
+          earliest: '2026-09-26',
+          today: '2026-11-27',
+        },
+      }),
+    );
+    await page.locator('button.rail-item[aria-label="My day"]').click();
+    await page.locator('.conn-strip .btn').waitFor();
+    await page.mouse.move(700, 300);
+    await sleep(600);
   },
 
   // Log time on a project page: the work item and its task, "Use this work item next time for this project", then Save.

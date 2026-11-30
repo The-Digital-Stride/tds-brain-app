@@ -986,3 +986,81 @@ describe('TimeService: following merges (plan 2026-11-29-time-monday-cortex)', (
     expect(added.entries.map((e) => e.values.workItemId)).toEqual([KEEP, KEEP]);
   });
 });
+
+describe('TimeService: checking the connection in the background', () => {
+  const FIVE_MIN = 5 * 60_000;
+  const readCalls = (calls: Call[]) => calls.filter((c) => c.path.startsWith('/api/time/days/'));
+  const settle = () => new Promise((r) => setTimeout(r, 20));
+
+  it('checks Toolbox with a day read, at most once every five minutes', async () => {
+    let at = NOW.getTime();
+    const toolbox = fakeToolbox({});
+    const time = service({ fetch: toolbox.fetchFn, now: () => new Date(at) });
+    await time.status();
+    await settle();
+    expect(readCalls(toolbox.calls)).toHaveLength(1);
+    await time.status();
+    at += FIVE_MIN - 1000;
+    await time.status();
+    await settle();
+    expect(readCalls(toolbox.calls)).toHaveLength(1);
+    at += 1000;
+    await time.status();
+    await settle();
+    expect(readCalls(toolbox.calls)).toHaveLength(2);
+  });
+
+  it('never makes the answer wait for Toolbox', async () => {
+    let release: () => void = () => {};
+    const slow = (async () => {
+      await new Promise<void>((r) => {
+        release = r;
+      });
+      return new Response('{}', { status: 200 });
+    }) as typeof fetch;
+    const time = service({ fetch: slow });
+    const answer = await time.status();
+    expect(answer.connection.state).toBe('connected');
+    release();
+  });
+
+  it('marks the connection lost when Toolbox answers 401', async () => {
+    const denied = (async () => new Response('{}', { status: 401 })) as typeof fetch;
+    const time = service({ fetch: denied });
+    expect((await time.status()).connection.state).toBe('connected');
+    await settle();
+    expect((await time.status()).connection.state).toBe('lost');
+  });
+
+  it('changes nothing on a server error or a network failure', async () => {
+    for (const fetchFn of [
+      (async () => new Response('{}', { status: 500 })) as typeof fetch,
+      (async () => {
+        throw new TypeError('fetch failed');
+      }) as typeof fetch,
+    ]) {
+      const time = service({ fetch: fetchFn });
+      await time.status();
+      await settle();
+      expect((await time.status()).connection.state).toBe('connected');
+    }
+  });
+
+  it('does not check Toolbox when not connected', async () => {
+    const toolbox = fakeToolbox({});
+    const time = service({ connected: false, fetch: toolbox.fetchFn });
+    await time.status();
+    await settle();
+    expect(toolbox.calls).toHaveLength(0);
+  });
+
+  it('takes the interval from the deps', async () => {
+    const toolbox = fakeToolbox({});
+    const time = service({ fetch: toolbox.fetchFn, connectionCheckMs: 0 });
+    await time.status();
+    await settle();
+    await time.status();
+    await settle();
+    expect(readCalls(toolbox.calls).length).toBeGreaterThanOrEqual(2);
+  });
+});

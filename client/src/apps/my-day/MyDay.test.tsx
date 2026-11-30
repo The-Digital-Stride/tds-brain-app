@@ -16,13 +16,17 @@ const api = vi.hoisted(() => ({
   timeDeleteEntry: vi.fn(),
   timeConfirm: vi.fn(),
   timeSuggest: vi.fn(),
+  timeTimer: vi.fn(),
+  timeProjectLinks: vi.fn(),
 }));
 const openSettings = vi.hoisted(() => vi.fn());
 const openPast = vi.hoisted(() => vi.fn());
 const dispatch = vi.hoisted(() => vi.fn());
 const shellModes = vi.hoisted(() => ({ panelOverlays: false }));
 vi.mock('../../api.ts', () => ({ api }));
-vi.mock('../../store.tsx', () => ({ useStore: () => ({ openSettings, openPast }) }));
+vi.mock('../../store.tsx', () => ({
+  useStore: () => ({ openSettings, openPast, boot: { identity: { role: 'owner' } } }),
+}));
 // A small stand-in for the shell's panel hold: typed work makes guardPanel ask instead of run.
 const hold = vi.hoisted(() => ({ dirty: false, asking: false, held: null as null | (() => void) }));
 const guardPanel = vi.hoisted(() => vi.fn());
@@ -38,11 +42,14 @@ vi.mock('../../shell/ShellProvider.tsx', () => ({
 
 const { MyDaySheet } = await import('./MyDaySheet.tsx');
 const { MyDayPanel } = await import('./MyDayPanel.tsx');
+const { TimerBar } = await import('../../time/TimerBar.tsx');
+const { time } = await import('../../time/store.ts');
 const { myDay } = await import('./store.ts');
 
 const ID = entry().id;
 const screenUi = () => (
   <>
+    <TimerBar />
     <MyDaySheet />
     <MyDayPanel />
   </>
@@ -50,6 +57,7 @@ const screenUi = () => (
 
 beforeEach(() => {
   myDay.reset();
+  time.reset();
   for (const fn of Object.values(api)) fn.mockReset();
   openSettings.mockReset();
   openPast.mockReset();
@@ -68,6 +76,8 @@ beforeEach(() => {
     else run();
   });
   api.timeStatus.mockResolvedValue(status());
+  api.timeTimer.mockResolvedValue({ state: 'idle' });
+  api.timeProjectLinks.mockResolvedValue({ projects: {} });
   api.timeDay.mockResolvedValue(day());
   api.timeWorkItems.mockResolvedValue({ items: WORK_ITEMS, fetchedAt: '2026-11-28T08:00:00Z' });
 });
@@ -86,8 +96,84 @@ describe('work items', () => {
     api.timeWorkItems
       .mockResolvedValueOnce({ items: [], fetchedAt: null })
       .mockResolvedValue({ items: WORK_ITEMS, fetchedAt: '2026-11-28T08:00:00Z' });
+    // Newly connected: not connected a moment ago, connected now.
+    api.timeStatus.mockResolvedValueOnce(
+      status({ connection: { state: 'not-connected', origin: 'https://toolbox.example', pending: true } }),
+    );
+    await myDay.loadStatus();
     await shown();
     await vi.waitFor(() => expect(api.timeWorkItems).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe('the global status poll', () => {
+  const notConnected = () =>
+    status({ connection: { state: 'not-connected', origin: 'https://toolbox.example', pending: false } });
+
+  it('does not choose the day: My day goes to today when it opens, and keeps the day while open', async () => {
+    api.timeStatus.mockResolvedValue(status({ today: '2026-11-30' }));
+    await myDay.loadStatus();
+    expect(myDay.get().date).toBeNull();
+    api.timeDay.mockResolvedValue(day());
+    render(screenUi());
+    await vi.waitFor(() => expect(myDay.get().date).toBe('2026-11-30'));
+    await myDay.loadDay('2026-11-27');
+    api.timeStatus.mockResolvedValue(status({ today: '2026-12-01' }));
+    await myDay.loadStatus();
+    expect(myDay.get().date).toBe('2026-11-27');
+  });
+
+  it('start-up (no status yet to connected) reads nothing but the status', async () => {
+    await myDay.loadStatus();
+    expect(api.timeStatus).toHaveBeenCalledTimes(1);
+    expect(api.timeWorkItems).not.toHaveBeenCalled();
+    expect(api.timeDay).not.toHaveBeenCalled();
+  });
+
+  it('not connected to connected reloads the work items only, while My day is closed', async () => {
+    api.timeStatus.mockResolvedValue(notConnected());
+    await myDay.loadStatus();
+    api.timeStatus.mockResolvedValue(status());
+    await myDay.loadStatus();
+    expect(api.timeWorkItems).toHaveBeenCalledTimes(1);
+    expect(api.timeWorkItems).toHaveBeenCalledWith(true);
+    expect(api.timeDay).not.toHaveBeenCalled();
+  });
+
+  it('two status reads at once make one request and one reload', async () => {
+    api.timeStatus.mockResolvedValue(notConnected());
+    await myDay.loadStatus();
+    api.timeStatus.mockClear();
+    api.timeStatus.mockResolvedValue(status());
+    await Promise.all([myDay.loadStatus(), myDay.loadStatus()]);
+    expect(api.timeStatus).toHaveBeenCalledTimes(1);
+    expect(api.timeWorkItems).toHaveBeenCalledTimes(1);
+  });
+
+  it('a fresh read (after Connect) waits for a read in flight and reads again', async () => {
+    let finishOld: (s: ReturnType<typeof notConnected>) => void = () => {};
+    api.timeStatus.mockReturnValueOnce(new Promise((resolve) => (finishOld = resolve)));
+    const old = myDay.loadStatus();
+    const waiting = status({
+      connection: { state: 'not-connected', origin: 'https://toolbox.example', pending: true },
+    });
+    api.timeStatus.mockResolvedValueOnce(waiting);
+    const fresh = myDay.loadStatus({ fresh: true });
+    finishOld(notConnected());
+    await Promise.all([old, fresh]);
+    expect(api.timeStatus).toHaveBeenCalledTimes(2);
+    expect(myDay.get().status).toEqual(waiting);
+  });
+
+  it('a day once shown is not reloaded in the background after My day closes', async () => {
+    api.timeStatus.mockResolvedValue(notConnected());
+    await myDay.loadStatus({ open: true });
+    myDay.setOpen(false);
+    expect(myDay.get().date).not.toBeNull();
+    api.timeStatus.mockResolvedValue(status());
+    await myDay.loadStatus();
+    expect(api.timeWorkItems).toHaveBeenCalledTimes(1);
+    expect(api.timeDay).not.toHaveBeenCalled();
   });
 });
 
@@ -311,24 +397,27 @@ describe('connecting', () => {
     expect(openSettings).toHaveBeenCalledWith('general', 'toolbox-address');
   });
 
-  it('not connected: one notice, with its button, and no second reason line or raw address', async () => {
+  it('not connected: the strip says it once, with its button; the page repeats nothing', async () => {
     api.timeDay.mockResolvedValue(day({ confirmBlocked: 'Connect to Toolbox to confirm this day.' }));
     api.timeStatus.mockResolvedValue(
       status({ connection: { state: 'not-connected', origin: 'http://localhost:3999', pending: false } }),
     );
     await shown();
-    const notices = document.querySelectorAll('.notice[data-level="info"]');
-    expect(notices).toHaveLength(1);
-    expect(notices[0]?.textContent).toContain('Connect to Toolbox to pick work items and confirm your day.');
-    expect(
-      within(notices[0] as HTMLElement).getByRole('button', { name: 'Connect to Toolbox' }),
-    ).toBeTruthy();
+    const strips = screen.getAllByRole('region', { name: 'Toolbox connection' });
+    expect(strips).toHaveLength(1);
+    expect(strips[0]?.textContent).toContain("Cortex isn't connected to Toolbox");
+    expect(within(strips[0] as HTMLElement).getByRole('button', { name: 'Connect to Toolbox' })).toBeTruthy();
+    // Nothing from the connect panel: no second notice, no second button, no second live region for it.
+    expect(document.querySelectorAll('.notice[data-level="info"]')).toHaveLength(0);
+    expect(document.querySelector('.myday-connected')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Connect to Toolbox' })).toHaveLength(1);
     expect(screen.queryByText('Connect to Toolbox to confirm this day.')).toBeNull();
     expect(document.body.textContent).not.toContain('localhost:3999');
     expect(document.querySelector('.myday > .card')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Confirm day' }).getAttribute('aria-describedby')).toBe(
-      'myday-connect',
-    );
+    // Confirm day still says why it can't send: it points at the strip.
+    const confirm = screen.getByRole('button', { name: 'Confirm day' });
+    const target = document.getElementById(confirm.getAttribute('aria-describedby') ?? 'none');
+    expect(target).toBe(strips[0]);
   });
 
   it('not connected: shows the day and a Connect to Toolbox button', async () => {
@@ -341,28 +430,14 @@ describe('connecting', () => {
       status({ connection: { state: 'not-connected', origin: 'https://toolbox.example', pending: true } }),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Connect to Toolbox' }));
-    await screen.findByText('Waiting for you to press Allow in Toolbox.');
+    await screen.findByRole('link', { name: 'Open Toolbox yourself' });
+    expect(screen.getByRole('region', { name: 'Toolbox connection' }).textContent).toContain(
+      'Waiting for you to press Allow in Toolbox.',
+    );
+    expect(screen.getAllByRole('link', { name: 'Open Toolbox yourself' })).toHaveLength(1);
     expect(screen.getByRole('link', { name: 'Open Toolbox yourself' }).getAttribute('href')).toBe(
       'https://toolbox.example/time-connect?x=1',
     );
-  });
-
-  it('while pending, asks every 2 seconds and reloads work items and the day once allowed', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    api.timeStatus.mockResolvedValue(
-      status({ connection: { state: 'not-connected', origin: 'https://toolbox.example', pending: true } }),
-    );
-    await shown();
-    expect(screen.getByText('Waiting for you to press Allow in Toolbox.')).toBeTruthy();
-    api.timeStatus.mockResolvedValue(status());
-    api.timeDay.mockClear();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2100);
-    });
-    await screen.findByText('Connected to Toolbox.');
-    expect(api.timeWorkItems).toHaveBeenCalled();
-    expect(api.timeDay).toHaveBeenCalled();
-    expect(screen.queryByText('Waiting for you to press Allow in Toolbox.')).toBeNull();
   });
 
   it('lost: says why and offers Reconnect', async () => {
@@ -370,11 +445,13 @@ describe('connecting', () => {
       status({ connection: { state: 'lost', origin: 'https://toolbox.example', reason: 'expired' } }),
     );
     await shown();
-    expect(screen.getByText(/Your connection to Toolbox has run out/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Toolbox connection' }).textContent).toContain(
+      'lost its Toolbox connection',
+    );
+    expect(screen.getAllByRole('button', { name: 'Reconnect' })).toHaveLength(1);
   });
 
-  it('connected with a connection running out: a quiet note', async () => {
+  it('connected with a connection running out: the strip says it, the page keeps its connected line', async () => {
     api.timeStatus.mockResolvedValue(
       status({
         connection: {
@@ -386,7 +463,11 @@ describe('connecting', () => {
       }),
     );
     await shown();
-    expect(screen.getByText(/runs out soon/)).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Toolbox connection' }).textContent).toContain('runs out soon');
+    expect(screen.getAllByText(/runs out soon/)).toHaveLength(2); // the strip and its hidden live region
+    expect(screen.getAllByRole('button', { name: 'Reconnect' })).toHaveLength(1);
+    expect(screen.getByText('Connected to Toolbox.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeTruthy();
   });
 
   it('disconnects after a confirm', async () => {

@@ -353,6 +353,23 @@
     "alt": "The timer bar across the top of My day, showing Timer running, Update the service pages, the time so far and a Stop button."
   },
   {
+    "id": "connection-strip",
+    "scene": "connection-strip",
+    "crop": "body",
+    "pad": 0,
+    "callouts": [
+      {
+        "n": 1,
+        "target": ".conn-strip .conn-text"
+      },
+      {
+        "n": 2,
+        "target": ".conn-strip .btn"
+      }
+    ],
+    "alt": "The strip across the top of the screen saying Cortex has lost its Toolbox connection, so your time isn't being sent, with a Reconnect button."
+  },
+  {
     "id": "log-time",
     "scene": "log-time",
     "crop": ".sheet-scroll",

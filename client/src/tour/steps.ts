@@ -4,13 +4,13 @@ import { BRAND } from '../../../shared/brand.ts';
  * Bump to show the tour again to everyone who has finished or skipped an older one. Changing which steps
  * `TOUR_STEPS` has means a bump and a new `TOUR_HISTORY` line (steps.test.ts fails until both are done).
  */
-export const TOUR_VERSION = 6;
+export const TOUR_VERSION = 7;
 
 /**
  * The step ids each tour version walked through, newest last. steps.test.ts checks the current version's line
  * matches `TOUR_STEPS`, so a new step can't ship without everyone being shown the new tour once.
  * 1: the TDS Cortex launch. 2: Projects, Working on, Images and Documents, the Workbench and Home's cards.
- * 3: the cards step now points at Customise Home. 4: the cards step names the Recent cards. 5: the task-updates step. 6: the My day step (owners and scouts only; it is skipped for anyone without the rail item).
+ * 3: the cards step now points at Customise Home. 4: the cards step names the Recent cards. 5: the task-updates step. 6: the My day step (owners and scouts only; it is skipped for anyone without the rail item). 7: the timer step (same people; the bar itself only shows while a timer runs, so the step points at the My day rail item).
  */
 export const TOUR_HISTORY: Record<number, string> = {
   1: 'message,client,chats,todos,search,help',
@@ -19,6 +19,7 @@ export const TOUR_HISTORY: Record<number, string> = {
   4: 'message,working-on,client,projects,chats,todos,workbench,library,cards,search,help',
   5: 'message,working-on,client,projects,chats,todos,task-updates,workbench,library,cards,search,help',
   6: 'message,working-on,client,projects,chats,todos,task-updates,workbench,library,my-day,cards,search,help',
+  7: 'message,working-on,client,projects,chats,todos,task-updates,workbench,library,my-day,timer,cards,search,help',
 };
 
 /**
@@ -131,6 +132,13 @@ export const TOUR_STEPS: TourStep[] = [
     title: 'My day',
     text: 'See the day you spent in Cortex chats, correct it, and send it to Toolbox. Nothing is sent until you press Confirm day.',
     covers: ['app:my-day'],
+  },
+  {
+    id: 'timer',
+    // The bar only shows while a timer runs, so the step points at My day, where Start timer also lives.
+    anchor: 'button.rail-item[data-app="my-day"]',
+    title: 'Log time and the timer',
+    text: 'Press Log time or Start timer on a task or a project. While a timer runs, a bar across the top of every screen shows the time so far and a Stop button.',
   },
   {
     id: 'cards',

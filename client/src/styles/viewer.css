@@ -28,7 +28,7 @@
   /* Wide enough to read a page, leaving the rail and an edge of the chat in view behind the veil. */
   .viewer-drawer {
     position: absolute;
-    top: var(--viewer-pad);
+    top: calc(var(--viewer-pad) + var(--timer-bar-h, 0px));
     bottom: var(--viewer-pad);
     right: var(--viewer-pad);
     width: min(1040px, calc(100vw - 2 * var(--viewer-pad) - 70px));

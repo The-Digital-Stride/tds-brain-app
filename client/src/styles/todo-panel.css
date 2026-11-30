@@ -34,7 +34,7 @@
   }
   .todo-panel {
     position: absolute;
-    top: var(--desk-pad);
+    top: calc(var(--desk-pad) + var(--timer-bar-h, 0px));
     bottom: var(--desk-pad);
     left: var(--todo-left);
     width: min(760px, calc(100vw - var(--todo-left) - var(--desk-pad)));

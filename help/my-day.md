@@ -6,7 +6,7 @@ order: 5
 summary: Check the day Cortex built from your chats, fix it, and send it to Toolbox.
 benefit: Your time is recorded in minutes, not guessed at the end of the week.
 roles: [owner, scout]
-related: [settings, projects, sharing-with-your-team]
+related: [log-time, settings, projects, sharing-with-your-team]
 since: 0.99.0
 reviewed: 2026-11-30
 ---
@@ -31,19 +31,20 @@ My day shows one day of your time. TDS Cortex builds it from when you were chatt
 2. Use the arrows or **Today** to move between days. You can go back about two months.
 3. Press an entry to change its description, work item, start time, minutes or billable setting. Press **Save**.
    Pick the project, then a task if you want one.
-4. Press **Add an entry** for time Cortex missed. Press **Refresh** to read your chats again.
+4. Press **Add an entry** for time Cortex missed. Press **Refresh** to re-read your chats.
 5. If it says **Connect to Toolbox**, press it, then press Allow in Toolbox.
-6. Press **Confirm day** when the day looks right.
+6. Press **Start timer** to time your work. See [Log time and the timer](help:log-time).
+7. Press **Confirm day** when the day looks right.
 
 ![An entry open in the panel, with the Work item set to Brightside Dental and the Task field set to November SEO.](images/my-day-entry.webp)
 
 ## Good to know
 
-- Cortex counts the time near your messages. It keeps when they happened, not what was said.
-- **Suggest from chat** has Claude read that chat and suggest a one-line description. It only runs when you press it. Nothing is kept or sent unless you save it.
+- Cortex counts the time near your messages, not what was said.
+- **Suggest from chat** has Claude read that chat and suggest a one-line description. It only runs when you press it. Nothing is kept unless you save it.
 - The chat's title is shown as a hint. It only reaches Toolbox if you press **Use as description**.
 - Personal chats never count towards a client.
-- If an admin merges two projects in Toolbox, your days follow on their own.
+- If an admin merges two projects in Toolbox, your days follow.
 - **Refresh** keeps your descriptions and work items. Times follow your chats until you change them.
 - A confirmed day can be changed later. It then shows **Changed since confirmed** until you confirm it again.
 - A failed send keeps your day here. Press **Confirm day** again.

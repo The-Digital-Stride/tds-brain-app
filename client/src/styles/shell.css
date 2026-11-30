@@ -10,7 +10,8 @@
     --gap: 10px;
     --rail-w: 60px;
     display: flex;
-    height: 100dvh;
+    /* The timer bar, when there is one, takes its own row above (--timer-bar-h is set by TimerBar). */
+    height: calc(100dvh - var(--timer-bar-h, 0px));
     padding: var(--desk-pad);
     overflow: hidden;
   }
@@ -529,7 +530,8 @@
   }
   .dock[data-overlay="true"] .dock-panel {
     position: fixed;
-    top: var(--desk-pad);
+    /* Below the timer bar, when there is one. */
+    top: calc(var(--desk-pad) + var(--timer-bar-h, 0px));
     bottom: var(--desk-pad);
     z-index: var(--z-dock);
     height: auto;

@@ -27,3 +27,40 @@ describe('the demo My day', () => {
     expect((await createDemoTime().day(DEMO_TODAY)).entries[0]?.values.minutes).toBe(40);
   });
 });
+
+describe('the demo timer and Log time', () => {
+  it('starts, runs one timer at a time, and stop adds an entry to today in memory only', async () => {
+    const time = createDemoTime();
+    expect(await time.timer()).toEqual({ state: 'idle' });
+    const running = await time.startTimer({
+      project: 'acme/seo',
+      workItemId: 'demo-northwind',
+      label: 'Report',
+    });
+    expect(running).toMatchObject({ state: 'running', label: 'Report' });
+    await expect(time.startTimer({ project: null, workItemId: null, label: 'Again' })).rejects.toMatchObject({
+      code: 'bad-request',
+    });
+    const stopped = await time.stopTimer();
+    expect(stopped.timer).toEqual({ state: 'idle' });
+    expect(stopped.saved).toHaveLength(1);
+    expect((await time.day(DEMO_TODAY)).entries).toHaveLength(5);
+    expect(await time.stopTimer()).toMatchObject({ saved: [] });
+    expect((await createDemoTime().day(DEMO_TODAY)).entries).toHaveLength(4);
+  });
+
+  it('logs time and remembers the project link, in memory', async () => {
+    const time = createDemoTime();
+    const answer = await time.logTime({
+      date: DEMO_TODAY,
+      start: '16:00',
+      minutes: 20,
+      description: 'Call',
+      workItemId: 'demo-northwind',
+      project: 'acme/seo',
+    });
+    expect(answer.day.entries).toHaveLength(5);
+    expect((await time.projectLinks()).projects).toEqual({ 'acme/seo': 'demo-northwind' });
+    expect((await time.setProjectLink({ project: 'acme/seo', workItemId: null })).projects).toEqual({});
+  });
+});

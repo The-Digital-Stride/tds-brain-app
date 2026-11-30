@@ -32,6 +32,7 @@ import { Tooltips } from './shell/Tooltips.tsx';
 import { initialChatState, pendingCard } from './state/chat-reducer.ts';
 import { useJustKept } from './state/kept-drafts.ts';
 import { StoreProvider, useStore, useToolSnapshot } from './store.tsx';
+import { TimerBar } from './time/TimerBar.tsx';
 import { useAdsPreload } from './tools/ad-manager/use-ads-preload.ts';
 import { Tour, useTourOpen } from './tour/index.ts';
 
@@ -206,6 +207,8 @@ function Shell() {
       <a className="skip-link" href="#main" inert={viewing || touring}>
         Skip to the main content
       </a>
+      {/* Above the desk, in its own row: while a timer runs it pushes the desk down and never covers it. */}
+      <TimerBar inert={state.paletteOpen || viewing || touring} />
       <div
         className="desk"
         data-rail={railShowsNames ? 'wide' : 'icons'}

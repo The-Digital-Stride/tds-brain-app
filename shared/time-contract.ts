@@ -336,6 +336,18 @@ export const TIME_ROUTES = {
   /** `POST` → SuggestAnswer (decision 33). Changes nothing: the suggestion is not stored, logged or sent. */
   suggest: (date: string, id: string) => `/api/time/day/${date}/entries/${id}/suggest`,
   confirm: (date: string) => `/api/time/day/${date}/confirm`,
+  /** `GET` → TimerState (also beats the sleep heartbeat). Phase B, plan docs/plans/2026-11-30-time-log-and-timer.md. */
+  timer: '/api/time/timer',
+  /** `POST TimerStartRequest` → TimerState. Refused (400) while a timer is running or waiting for an answer. */
+  timerStart: '/api/time/timer/start',
+  /** `POST {}` → TimerAnswer. Safe to repeat: stopping with no timer answers idle. */
+  timerStop: '/api/time/timer/stop',
+  /** `POST TimerAnswerRequest` → TimerAnswer. Only while the timer is `asking`; otherwise answers idle. */
+  timerAnswer: '/api/time/timer/answer',
+  /** `POST LogTimeRequest` → LogTimeAnswer. */
+  log: '/api/time/log',
+  /** `GET` → ProjectLinksAnswer; `POST ProjectLinkRequest` → ProjectLinksAnswer. */
+  projectLinks: '/api/time/project-links',
 } as const;
 
 /** The public loopback path Toolbox redirects to (decision 4). Not under /api. */
@@ -483,6 +495,15 @@ export type CallbackOutcome =
 
 export interface TimeService {
   status(): Promise<TimeStatus>;
+  /** Phase B. The timer; throws TimeServiceError `bad-request` for a refused start or answer. */
+  timer(): Promise<TimerState>;
+  startTimer(req: TimerStartRequest): Promise<TimerState>;
+  stopTimer(): Promise<TimerAnswer>;
+  answerTimer(req: TimerAnswerRequest): Promise<TimerAnswer>;
+  /** Log time by hand: adds a manual entry to the day and remembers the project's work item. */
+  logTime(req: LogTimeRequest): Promise<LogTimeAnswer>;
+  projectLinks(): Promise<ProjectLinksAnswer>;
+  setProjectLink(req: ProjectLinkRequest): Promise<ProjectLinksAnswer>;
   connect(): Promise<ConnectAnswer>;
   disconnect(): Promise<TimeStatus>;
   /** Throws TimeServiceError `bad-request` for an address decision 2 refuses. */
@@ -511,6 +532,153 @@ export interface TimeService {
 export interface TimeServiceError {
   code: 'bad-request' | 'not-found' | 'busy' | 'failed';
   message: string;
+}
+
+// ─── 5b. Log time and the timer (phase B; plan docs/plans/2026-11-30-time-log-and-timer.md) ────────────
+
+export const TIMER_FILE = 'time/timer.json';
+export const TIMER_VERSION = 1;
+/** A timer left running longer than this asks before saving (decision 9). */
+export const TIMER_LONG_MINUTES = 600;
+/**
+ * Sleep signal: the server beats a heartbeat into the timer file every minute while a timer runs (and on each
+ * `GET timer`). A gap bigger than this between two beats means the Mac slept (a sleeping Mac freezes the
+ * server too) or Cortex was closed, so the stop asks before saving.
+ */
+export const TIMER_SLEEP_GAP_MINUTES = 10;
+
+/**
+ * `<dataDir>/time/timer.json`, 0600: the only contract with Cortex Time (decision 11). Absent = no timer.
+ * `running: true` = ticking. `running: false` = stopped but waiting for an answer (`ask` is set); Cortex Time
+ * treats it as not running. Written atomically; a reader may see either the old or the new file, never half.
+ */
+export interface TimerFile {
+  version: typeof TIMER_VERSION;
+  /** Lower-case UUID; entry ids are derived from it and the date. */
+  id: string;
+  running: boolean;
+  /** ISO 8601 instant (UTC). */
+  startedAt: string;
+  /** What the timer is for, one line (for the bar and the menu bar). */
+  label: string;
+  /** Cortex project key, or null. */
+  project: ProjectKey | null;
+  /** Toolbox work item (project or task) the time goes to, or null (assigned later in My day). */
+  workItemId: string | null;
+  /** Cortex task id when started from a task card, else null. Makes the entry's source `cortex-task`. */
+  taskId: string | null;
+  /** The entry's description (defaults to the label). */
+  description: string;
+  /** The server's last heartbeat (ISO instant). */
+  heartbeatAt: string;
+  /** A gap over TIMER_SLEEP_GAP_MINUTES was seen while running. */
+  slept: boolean;
+  /** Set when stopped and waiting for an answer. */
+  stoppedAt: string | null;
+  ask: TimerAsk | null;
+}
+
+/** Why a stop asks: over the long limit, a sleep was seen, or saving it was refused. */
+export type TimerReason = 'long' | 'slept' | 'refused';
+
+export interface TimerAsk {
+  reasons: TimerReason[];
+}
+
+/** What the screen shows. `idle` = no timer. */
+export type TimerState =
+  | { state: 'idle' }
+  | {
+      state: 'running';
+      id: string;
+      startedAt: string;
+      label: string;
+      project: ProjectKey | null;
+      workItemId: string | null;
+      taskId: string | null;
+    }
+  | {
+      /** Stopped; the person must save, shorten or discard. */
+      state: 'asking';
+      id: string;
+      startedAt: string;
+      stoppedAt: string;
+      label: string;
+      project: ProjectKey | null;
+      workItemId: string | null;
+      taskId: string | null;
+      reasons: TimerReason[];
+      /** Minutes from start to stop. */
+      minutes: number;
+    };
+
+export interface TimerStartRequest {
+  /** Cortex project key the timer is for, or null. */
+  project: ProjectKey | null;
+  /** The Toolbox item (project or task) to log to. Null: the project's remembered item is used, if any. */
+  workItemId: string | null;
+  /** Cortex task id when started from a task card. */
+  taskId?: string | null;
+  /** Shown on the bar; 1 to 200 characters. Also the description unless `description` is given. */
+  label: string;
+  description?: string;
+  /** Remember `workItemId` for `project` (default true). */
+  remember?: boolean;
+}
+
+export interface TimerSaved {
+  workDate: string;
+  entryId: string;
+  minutes: number;
+}
+
+/** The answer to stop and answer. */
+export interface TimerAnswer {
+  /** `idle` once saved or discarded; `asking` when the stop needs an answer. */
+  timer: TimerState;
+  /** Entries written by this call (one per London day); empty when asking, discarded or repeated. */
+  saved: TimerSaved[];
+  /** A saved entry overlaps a captured chat entry on its day: check My day for double counting. */
+  overlapsChat: boolean;
+}
+
+export type TimerAnswerRequest =
+  | { action: 'save' }
+  | { action: 'shorten'; minutes: number }
+  | { action: 'discard' };
+
+/** `POST log`: add a manual entry to a day. */
+export interface LogTimeRequest {
+  /** YYYY-MM-DD, Europe/London; within the last 62 days, up to today. */
+  date: string;
+  /** Clock time `HH:MM` (London) the time started, or null for time with no clock time. */
+  start: string | null;
+  /** Whole minutes, 1 to 1440. */
+  minutes: number;
+  description: string;
+  /** The Toolbox item (project or task), or null to assign later. */
+  workItemId: string | null;
+  /** Cortex project key to remember `workItemId` for (default: nothing remembered). */
+  project?: ProjectKey | null;
+  /** Cortex task id when logged from a task card: the entry's source is `cortex-task`. */
+  taskId?: string | null;
+  /** Remember `workItemId` for `project` (default true when both are given). */
+  remember?: boolean;
+}
+
+export interface LogTimeAnswer {
+  day: DayView;
+  entryId: string;
+}
+
+/** `GET`/`POST project-links`: the Cortex project → Toolbox item memory (`links.projects`). */
+export interface ProjectLinksAnswer {
+  projects: Record<ProjectKey, string>;
+}
+export interface ProjectLinkRequest {
+  project: ProjectKey;
+  /** Null forgets it. */
+  workItemId: string | null;
 }
 
 // ─── 6. Internal seams (Builder A ↔ Builder B; overseer 4e) ────────────────────────────────────────────

@@ -18,6 +18,7 @@ import { keptDraftKey, useKeptDraft } from '../../state/kept-drafts.ts';
 import { useProjects } from '../../state/projects.ts';
 import { saveChatRequest, savingChat, takeSaveChatRequest } from '../../state/save-chat-request.ts';
 import { useStore } from '../../store.tsx';
+import { LogTimeForm, TimeButtons, TimeLogged } from '../../time/LogTime.tsx';
 import { canUploadToProject, UploadButton, useFilePicker, useLibraryUpload } from '../shared/upload.tsx';
 import { EmailDrafts } from './EmailDrafts.tsx';
 import {
@@ -596,6 +597,12 @@ export function ProjectPage({
   const meetings = useProjectMeetings(card.key, !card.archived);
   // And the client background: only for a live client project (the server answers 'none' for the rest).
   const business = useProjectBusiness(card.key, showsBusiness(card));
+  // Log time and Start timer (owners and scouts, Toolbox connected): the form opens under the header.
+  const [logging, setLogging] = useState(false);
+  const logRef = useRef<HTMLButtonElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a form for one project is closed when another opens.
+  useEffect(() => setLogging(false), [card.key]);
+  const timeSpot = { at: `project:${card.key}`, project: card.key, title: card.title };
   // Add files sits at the right end of the tabs row, so the picker's state lives here.
   const [linking, setLinking] = useState(false);
   // And Add a claude.ai page, offered only where the server says so (live project with a card, not legacy).
@@ -707,6 +714,15 @@ export function ProjectPage({
           {isRestricted(card) ? <RestrictedBadge /> : null}
         </h2>
         {!card.archived ? (
+          <TimeButtons
+            spot={timeSpot}
+            logging={logging}
+            onLog={() => setLogging((x) => !x)}
+            logRef={logRef}
+            className="proj-head-end"
+          />
+        ) : null}
+        {!card.archived ? (
           <button
             type="button"
             className="btn proj-head-end"
@@ -746,6 +762,17 @@ export function ProjectPage({
           </button>
         ) : null}
       </div>
+      {!card.archived ? <TimeLogged at={timeSpot.at} /> : null}
+      {logging && !card.archived ? (
+        <LogTimeForm
+          spot={timeSpot}
+          hold="sheet"
+          onClose={() => {
+            setLogging(false);
+            requestAnimationFrame(() => logRef.current?.focus({ preventScroll: true }));
+          }}
+        />
+      ) : null}
       {!canChange ? (
         <p className="notice" data-level="info" data-shape="box" role="status">
           {READ_ONLY_NOTICE}

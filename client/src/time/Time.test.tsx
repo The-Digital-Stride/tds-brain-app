@@ -1,0 +1,503 @@
+// @vitest-environment jsdom
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useRef, useState } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TimerState } from '../../../shared/time-contract.ts';
+import { status, TASK_ITEMS, WORK_ITEMS } from '../apps/my-day/testing.ts';
+
+const api = vi.hoisted(() => ({
+  timeStatus: vi.fn(),
+  timeTimer: vi.fn(),
+  timeTimerStart: vi.fn(),
+  timeTimerStop: vi.fn(),
+  timeTimerAnswer: vi.fn(),
+  timeLog: vi.fn(),
+  timeProjectLinks: vi.fn(),
+  timeWorkItems: vi.fn(),
+  timeDay: vi.fn(),
+}));
+const who = vi.hoisted(() => ({ role: 'owner' as string }));
+vi.mock('../api.ts', () => ({ api }));
+vi.mock('../store.tsx', () => ({ useStore: () => ({ boot: { identity: { role: who.role } } }) }));
+
+const { TimerBar, TIMER_POLL_MS } = await import('./TimerBar.tsx');
+const { LogTimeForm, TimeButtons, TimeLogged } = await import('./LogTime.tsx');
+const { time } = await import('./store.ts');
+const { TIME_ROLES } = await import('./access.ts');
+const { APPS } = await import('../shell/apps.ts');
+
+const running = (over: Partial<Extract<TimerState, { state: 'running' }>> = {}): TimerState => ({
+  state: 'running',
+  id: 'aaaaaaaa-0000-4000-8000-000000000001',
+  startedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+  label: 'Homepage copy',
+  project: 'acme/website',
+  workItemId: 'wi-2',
+  taskId: null,
+  ...over,
+});
+const asking = (over: Partial<Extract<TimerState, { state: 'asking' }>> = {}): TimerState => ({
+  state: 'asking',
+  id: 'aaaaaaaa-0000-4000-8000-000000000001',
+  startedAt: '2026-11-29T08:00:00.000Z',
+  stoppedAt: '2026-11-29T20:00:00.000Z',
+  label: 'Homepage copy',
+  project: 'acme/website',
+  workItemId: 'wi-2',
+  taskId: null,
+  reasons: ['long'],
+  minutes: 720,
+  ...over,
+});
+const idleAnswer = (over = {}) => ({ timer: { state: 'idle' }, saved: [], overlapsChat: false, ...over });
+
+beforeEach(() => {
+  time.reset();
+  for (const fn of Object.values(api)) fn.mockReset();
+  who.role = 'owner';
+  api.timeStatus.mockResolvedValue(status());
+  api.timeTimer.mockResolvedValue({ state: 'idle' });
+  api.timeProjectLinks.mockResolvedValue({ projects: {} });
+  api.timeWorkItems.mockResolvedValue({
+    items: [...WORK_ITEMS, ...TASK_ITEMS],
+    stale: false,
+    fetchedAt: null,
+  });
+  api.timeDay.mockResolvedValue({});
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe('who sees it', () => {
+  it('is the same people My day is for', () => {
+    expect([...TIME_ROLES]).toEqual(APPS.find((a) => a.id === 'my-day')?.roles);
+  });
+});
+
+describe('the timer bar', () => {
+  it('shows nothing while idle, appears when a timer runs and goes when it stops', async () => {
+    const { container } = render(<TimerBar />);
+    await waitFor(() => expect(api.timeTimer).toHaveBeenCalled());
+    expect(screen.queryByRole('region', { name: 'Timer' })).toBeNull();
+    expect(container.querySelector('.timer-zone')).toBeNull();
+
+    api.timeTimer.mockResolvedValue(running());
+    await act(async () => {
+      await time.loadTimer();
+    });
+    const bar = screen.getByRole('region', { name: 'Timer' });
+    expect(within(bar).getByText('Homepage copy')).toBeTruthy();
+    expect(within(bar).getByTestId('timer-clock').textContent).toMatch(/^0:0[45]:\d\d$/);
+
+    api.timeTimer.mockResolvedValue({ state: 'idle' });
+    await act(async () => {
+      await time.loadTimer();
+    });
+    expect(screen.queryByRole('region', { name: 'Timer' })).toBeNull();
+  });
+
+  it('announces the start and the stop, never the ticking', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<TimerBar />);
+    const status$ = screen.getByTestId('timer-status');
+    api.timeTimer.mockResolvedValue(running());
+    await act(async () => {
+      await time.loadTimer();
+    });
+    expect(status$.textContent).toBe('Timer started: Homepage copy.');
+    // The clock is not inside any live region.
+    expect(screen.getByTestId('timer-clock').closest('[role="status"], [aria-live]')).toBeNull();
+    const said = status$.textContent;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(status$.textContent).toBe(said);
+    api.timeTimer.mockResolvedValue({ state: 'idle' });
+    await act(async () => {
+      await time.loadTimer();
+    });
+    expect(status$.textContent).toBe('Timer stopped.');
+  });
+
+  it('Stop calls stop, and says what was saved', async () => {
+    api.timeTimer.mockResolvedValue(running());
+    render(<TimerBar />);
+    await screen.findByRole('region', { name: 'Timer' });
+    api.timeTimerStop.mockResolvedValue(
+      idleAnswer({ saved: [{ workDate: '2026-11-28', entryId: 'e1', minutes: 5 }] }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(api.timeTimerStop).toHaveBeenCalledTimes(1));
+    await screen.findByText('Saved 5 minutes to My day.');
+    expect(screen.queryByRole('region', { name: 'Timer' })).toBeNull();
+  });
+
+  it('reads the timer about every 30 seconds and again on focus', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<TimerBar />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    const first = api.timeTimer.mock.calls.length;
+    expect(first).toBe(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(TIMER_POLL_MS);
+    });
+    expect(api.timeTimer.mock.calls.length).toBe(first + 1);
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(api.timeTimer.mock.calls.length).toBe(first + 2);
+  });
+
+  it('asks with Save, Shorten and Discard, and warns about an overlap with a chat', async () => {
+    api.timeTimer.mockResolvedValue(asking());
+    render(<TimerBar />);
+    const bar = await screen.findByRole('region', { name: 'Timer needs an answer' });
+    expect(bar.textContent).toContain('720 minutes');
+    expect(bar.textContent).toContain('more than 10 hours');
+    api.timeTimerAnswer.mockResolvedValue(
+      idleAnswer({ saved: [{ workDate: '2026-11-29', entryId: 'e1', minutes: 720 }], overlapsChat: true }),
+    );
+    fireEvent.click(within(bar).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.timeTimerAnswer).toHaveBeenCalledWith({ action: 'save' }));
+    await waitFor(() => expect(document.querySelector('.notice')).not.toBeNull());
+    const note = document.querySelector('.notice') as HTMLElement;
+    expect(note.textContent).toContain('overlaps time Cortex counted from a chat');
+  });
+
+  it('shortens to a number between 1 and the elapsed minutes', async () => {
+    api.timeTimer.mockResolvedValue(asking({ minutes: 90, reasons: ['slept'] }));
+    render(<TimerBar />);
+    const bar = await screen.findByRole('region', { name: 'Timer needs an answer' });
+    expect(bar.textContent).toContain('your Mac may have been asleep');
+    fireEvent.click(within(bar).getByRole('button', { name: 'Shorten' }));
+    const box = screen.getByLabelText('Minutes to keep');
+    fireEvent.change(box, { target: { value: '91' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save shortened time' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Enter a whole number from 1 to 90.');
+    expect(api.timeTimerAnswer).not.toHaveBeenCalled();
+    api.timeTimerAnswer.mockResolvedValue(
+      idleAnswer({ saved: [{ workDate: '2026-11-29', entryId: 'e1', minutes: 45 }] }),
+    );
+    fireEvent.change(box, { target: { value: '45' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save shortened time' }));
+    await waitFor(() => expect(api.timeTimerAnswer).toHaveBeenCalledWith({ action: 'shorten', minutes: 45 }));
+  });
+
+  it('discards only after a second question', async () => {
+    api.timeTimer.mockResolvedValue(asking());
+    render(<TimerBar />);
+    const bar = await screen.findByRole('region', { name: 'Timer needs an answer' });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Discard' }));
+    expect(api.timeTimerAnswer).not.toHaveBeenCalled();
+    api.timeTimerAnswer.mockResolvedValue(idleAnswer());
+    fireEvent.click(screen.getByRole('button', { name: 'Discard time' }));
+    await waitFor(() => expect(api.timeTimerAnswer).toHaveBeenCalledWith({ action: 'discard' }));
+  });
+
+  it('does nothing at all for anyone who is not an owner or scout', async () => {
+    who.role = 'member';
+    const { container } = render(<TimerBar />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.timeStatus).not.toHaveBeenCalled();
+    expect(api.timeTimer).not.toHaveBeenCalled();
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('still reads the timer, and shows a running one, while Toolbox is not connected', async () => {
+    api.timeStatus.mockResolvedValue(
+      status({ connection: { state: 'not-connected', pending: false } as never }),
+    );
+    api.timeTimer.mockResolvedValue(running());
+    render(<TimerBar />);
+    await waitFor(() => expect(api.timeStatus).toHaveBeenCalled());
+    expect(await screen.findByRole('region', { name: 'Timer' })).toBeTruthy();
+    expect(api.timeTimer).toHaveBeenCalled();
+    expect(time.get().connected).toBe(false);
+  });
+
+  it('shows nothing while idle and not connected', async () => {
+    api.timeStatus.mockResolvedValue(
+      status({ connection: { state: 'not-connected', pending: false } as never }),
+    );
+    render(<TimerBar />);
+    await waitFor(() => expect(api.timeTimer).toHaveBeenCalled());
+    expect(screen.queryByRole('region')).toBeNull();
+  });
+
+  it('does not take the keyboard from someone typing when the question appears', async () => {
+    api.timeTimer.mockResolvedValue({ state: 'idle' });
+    render(
+      <>
+        <input aria-label="Notes" />
+        <TimerBar />
+      </>,
+    );
+    const notes = screen.getByLabelText('Notes') as HTMLInputElement;
+    notes.focus();
+    await waitFor(() => expect(api.timeTimer).toHaveBeenCalled());
+    api.timeTimer.mockResolvedValue(asking());
+    await act(async () => {
+      await time.loadTimer();
+    });
+    await screen.findByRole('region', { name: 'Timer needs an answer' });
+    expect(document.activeElement).toBe(notes);
+    expect(screen.getByTestId('timer-status').textContent).toBe('A timer is waiting for an answer.');
+  });
+
+  it('moves the keyboard to the question when nothing was focused, and back after Back and Keep it', async () => {
+    api.timeTimer.mockResolvedValue(asking());
+    render(<TimerBar />);
+    const bar = await screen.findByRole('region', { name: 'Timer needs an answer' });
+    await waitFor(() => expect(document.activeElement?.className).toContain('timer-ask-text'));
+    fireEvent.click(within(bar).getByRole('button', { name: 'Shorten' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Shorten' })));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Discard' })));
+  });
+
+  it('hands the keyboard to Start timer when the bar goes while it had focus', async () => {
+    api.timeTimer.mockResolvedValue(running());
+    render(
+      <>
+        <TimerBar />
+        <Harness />
+      </>,
+    );
+    await connected();
+    const stop = await screen.findByRole('button', { name: 'Stop' });
+    stop.focus();
+    api.timeTimerStop.mockResolvedValue(idleAnswer());
+    fireEvent.click(stop);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start timer' })),
+    );
+  });
+});
+
+const SPOT = { at: 'task:t1', project: 'acme/website', taskId: 't1', title: 'Write the homepage copy' };
+
+function Harness({ spot = SPOT }: { spot?: typeof SPOT }) {
+  const [logging, setLogging] = useState(false);
+  const ref = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <TimeButtons spot={spot} logging={logging} onLog={() => setLogging(true)} logRef={ref} />
+      <TimeLogged at={spot.at} />
+      {logging ? <LogTimeForm spot={spot} hold="panel" onClose={() => setLogging(false)} /> : null}
+    </>
+  );
+}
+
+async function connected() {
+  await act(async () => {
+    await time.loadStatus();
+  });
+}
+
+describe('Log time', () => {
+  it('is hidden for the team role, and calls nothing', async () => {
+    who.role = 'member';
+    const { container } = render(<Harness />);
+    await connected();
+    expect(screen.queryByRole('button', { name: 'Log time' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start timer' })).toBeNull();
+    expect(container.innerHTML).toBe('');
+  });
+
+  it('is hidden while Toolbox is not connected', async () => {
+    api.timeStatus.mockResolvedValue(
+      status({ connection: { state: 'not-connected', pending: false } as never }),
+    );
+    render(<Harness />);
+    await connected();
+    expect(screen.queryByRole('button', { name: 'Log time' })).toBeNull();
+    expect(screen.getByTestId('time-connect-hint').textContent).toBe(
+      'Connect to Toolbox in My day to log time',
+    );
+  });
+
+  it('opens prefilled from the project memory, with Remember ticked, and saves', async () => {
+    api.timeProjectLinks.mockResolvedValue({ projects: { 'acme/website': 'wi-2' } });
+    api.timeLog.mockResolvedValue({ day: {}, entryId: 'e1' });
+    render(<Harness />);
+    await connected();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log time' }));
+    expect((screen.getByLabelText('Description') as HTMLInputElement).value).toBe('Write the homepage copy');
+    await waitFor(() => expect((screen.getByLabelText('Work item') as HTMLSelectElement).value).toBe('wi-2'));
+    const remember = screen.getByLabelText(
+      'Use this work item next time for this project',
+    ) as HTMLInputElement;
+    expect(remember.checked).toBe(true);
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '45' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.timeLog).toHaveBeenCalledTimes(1));
+    expect(api.timeLog).toHaveBeenCalledWith({
+      date: '2026-11-28',
+      start: null,
+      minutes: 45,
+      description: 'Write the homepage copy',
+      workItemId: 'wi-2',
+      project: 'acme/website',
+      taskId: 't1',
+      remember: true,
+    });
+    expect((await screen.findByRole('status')).textContent).toBe('Added 45 minutes to My day.');
+    expect(screen.queryByRole('form', { name: 'Log time' })).toBeNull();
+  });
+
+  it('the first time asks for the project to be picked, and can be told not to remember it', async () => {
+    api.timeLog.mockResolvedValue({ day: {}, entryId: 'e1' });
+    render(<Harness />);
+    await connected();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log time' }));
+    const pick = screen.getByLabelText('Work item') as HTMLSelectElement;
+    expect(pick.value).toBe('');
+    // Nothing to remember until a work item is picked.
+    expect(screen.queryByLabelText('Use this work item next time for this project')).toBeNull();
+    await waitFor(() =>
+      expect(within(pick).getByRole('option', { name: 'Acme website build' })).toBeTruthy(),
+    );
+    fireEvent.change(pick, { target: { value: 'wi-2' } });
+    // Its tasks are offered next.
+    fireEvent.change(await screen.findByLabelText('Task (optional)'), { target: { value: 'tk-build' } });
+    fireEvent.click(screen.getByLabelText('Use this work item next time for this project'));
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '20' } });
+    fireEvent.change(screen.getByLabelText('Start time (optional)'), { target: { value: '09:30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.timeLog).toHaveBeenCalledTimes(1));
+    expect(api.timeLog.mock.calls[0]?.[0]).toMatchObject({
+      workItemId: 'tk-build',
+      start: '09:30',
+      minutes: 20,
+      remember: false,
+    });
+  });
+
+  it('refuses minutes that are not a whole number from 1 to 1440', async () => {
+    render(<Harness />);
+    await connected();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log time' }));
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Enter whole minutes, from 1 to 1440.');
+    expect(api.timeLog).not.toHaveBeenCalled();
+  });
+
+  it('Start timer on a card starts at once with the card as its label', async () => {
+    api.timeTimerStart.mockResolvedValue(running());
+    render(<Harness />);
+    await connected();
+    fireEvent.click(await screen.findByRole('button', { name: 'Start timer' }));
+    await waitFor(() =>
+      expect(api.timeTimerStart).toHaveBeenCalledWith({
+        project: 'acme/website',
+        workItemId: null,
+        taskId: 't1',
+        label: 'Write the homepage copy',
+      }),
+    );
+  });
+
+  it('cannot start a second timer', async () => {
+    api.timeTimer.mockResolvedValue(running());
+    render(<Harness />);
+    await connected();
+    await act(async () => {
+      await time.loadTimer();
+    });
+    const start = screen.getByRole('button', { name: 'Start timer' });
+    expect(start.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(start);
+    expect(api.timeTimerStart).not.toHaveBeenCalled();
+  });
+});
+
+describe('the project memory in the browser', () => {
+  it('remembers the project, not the monthly task, after a Log time on a monthly task', async () => {
+    api.timeLog.mockResolvedValue({ day: {}, entryId: 'e1' });
+    render(<Harness />);
+    await connected();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log time' }));
+    const pick = screen.getByLabelText('Work item') as HTMLSelectElement;
+    await waitFor(() => expect(within(pick).getByRole('option', { name: 'Acme retainer' })).toBeTruthy());
+    fireEvent.change(pick, { target: { value: 'wi-1' } });
+    fireEvent.change(await screen.findByLabelText('Task (optional)'), { target: { value: 'tk-nov' } });
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.timeLog).toHaveBeenCalledTimes(1));
+    expect(api.timeLog.mock.calls[0]?.[0]).toMatchObject({ workItemId: 'tk-nov', remember: true });
+    await waitFor(() => expect(time.get().links['acme/website']).toBe('wi-1'));
+  });
+
+  it('never pre-picks a monthly task from memory: the form opens on its project', async () => {
+    api.timeProjectLinks.mockResolvedValue({ projects: { 'acme/website': 'tk-nov' } });
+    api.timeLog.mockResolvedValue({ day: {}, entryId: 'e1' });
+    render(<Harness />);
+    await connected();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log time' }));
+    await waitFor(() => expect((screen.getByLabelText('Work item') as HTMLSelectElement).value).toBe('wi-1'));
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.timeLog).toHaveBeenCalledTimes(1));
+    expect(api.timeLog.mock.calls[0]?.[0]).toMatchObject({ workItemId: 'wi-1' });
+  });
+});
+
+describe('Log time buttons and form details', () => {
+  it('gives Start timer the same clock icon as Log time', async () => {
+    render(<Harness />);
+    await connected();
+    const log = await screen.findByRole('button', { name: 'Log time' });
+    const start = screen.getByRole('button', { name: 'Start timer' });
+    expect(log.querySelector('svg')).not.toBeNull();
+    expect(start.querySelector('svg')).not.toBeNull();
+  });
+
+  it('shows Saving… while Save is on its way', async () => {
+    let finish: (v: unknown) => void = () => {};
+    api.timeLog.mockReturnValue(new Promise((r) => (finish = r)));
+    render(<Harness />);
+    await connected();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log time' }));
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '15' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('button', { name: 'Saving…' })).toBeTruthy();
+    await act(async () => {
+      finish({ day: {}, entryId: 'e1' });
+    });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Saving…' })).toBeNull());
+  });
+});
+
+describe('the stylesheets', () => {
+  const css = (name: string) => readFileSync(join(process.cwd(), 'client/src/styles', name), 'utf8');
+  it('starts the floating docks, the viewer and the task panel below the timer bar', () => {
+    expect(css('shell.css')).toMatch(
+      /\.dock\[data-overlay="true"\] \.dock-panel \{[^}]*top: calc\(var\(--desk-pad\) \+ var\(--timer-bar-h, 0px\)\)/,
+    );
+    expect(css('viewer.css')).toMatch(
+      /\.viewer-drawer \{[^}]*top: calc\(var\(--viewer-pad\) \+ var\(--timer-bar-h, 0px\)\)/,
+    );
+    expect(css('todo-panel.css')).toMatch(
+      /\.todo-panel \{[^}]*top: calc\(var\(--desk-pad\) \+ var\(--timer-bar-h, 0px\)\)/,
+    );
+  });
+  it('makes the bar a strong band, with a dot that pulses and stops for reduced motion', () => {
+    const t = css('time.css');
+    expect(t).toMatch(/\.timer-zone \{[^}]*background: var\(--navy\)/);
+    expect(t).toMatch(/\.timer-dot \{[^}]*animation: timer-pulse/);
+    expect(t).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.timer-dot \{\s*animation: none/);
+  });
+});

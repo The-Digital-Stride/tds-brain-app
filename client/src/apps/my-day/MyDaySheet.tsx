@@ -1,7 +1,9 @@
-import { Fragment, useEffect, useMemo, useRef } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { DayView, WorkItemOption } from '../../../../shared/time-contract.ts';
 import { Icon } from '../../shell/Icon.tsx';
 import { useShell } from '../../shell/ShellProvider.tsx';
+import { LogTimeForm, TimeButtons } from '../../time/LogTime.tsx';
+import { time } from '../../time/store.ts';
 import { CONNECT_NOTICE_ID, ConnectPanel } from './ConnectPanel.tsx';
 import { Duration } from './Duration.tsx';
 import { EntryRow, workItemName } from './EntryRow.tsx';
@@ -134,6 +136,14 @@ export function MyDaySheet() {
       live = false;
     };
   }, []);
+
+  // Start timer: the timer bar and the buttons learn at once when Toolbox has just been connected.
+  const connection = s.status?.connection.state;
+  useEffect(() => {
+    if (connection) void time.loadStatus();
+  }, [connection]);
+  const [starting, setStarting] = useState(false);
+  const startRef = useRef<HTMLButtonElement>(null);
 
   // Waiting for Allow in Toolbox: ask every 2 seconds, for up to 10 minutes.
   const pending = s.status?.connection.state === 'not-connected' && s.status.connection.pending;
@@ -307,6 +317,14 @@ export function MyDaySheet() {
           </div>
         ) : null}
         <div className="myday-actions">
+          <TimeButtons
+            spot={{ at: 'my-day', project: null, title: '' }}
+            hideLog
+            logging={starting}
+            onLog={() => undefined}
+            logRef={startRef}
+            onStartForm={() => setStarting(true)}
+          />
           {day && !confirmed ? (
             <button
               type="button"
@@ -333,6 +351,18 @@ export function MyDaySheet() {
       </div>
 
       <ConnectPanel status={status} connectUrl={s.connectUrl} />
+
+      {starting ? (
+        <LogTimeForm
+          spot={{ at: 'my-day', project: null, title: '' }}
+          mode="start"
+          hold="sheet"
+          onClose={() => {
+            setStarting(false);
+            requestAnimationFrame(() => startRef.current?.focus({ preventScroll: true }));
+          }}
+        />
+      ) : null}
 
       {reason ? (
         <p className="myday-reason" id={reasonId}>

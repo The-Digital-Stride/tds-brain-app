@@ -116,8 +116,16 @@ import {
   type ConnectAnswer,
   type DayView,
   type EntryPatchRequest,
+  type LogTimeAnswer,
+  type LogTimeRequest,
+  type ProjectLinkRequest,
+  type ProjectLinksAnswer,
   type SuggestAnswer,
   TIME_ROUTES,
+  type TimerAnswer,
+  type TimerAnswerRequest,
+  type TimerStartRequest,
+  type TimerState,
   type TimeStatus,
   type WorkItemsAnswer,
 } from '../../shared/time-contract.ts';
@@ -460,6 +468,15 @@ export const api = {
   timeConfirm: (date: string) => request<ConfirmAnswer>('POST', TIME_ROUTES.confirm(date)),
   // "Suggest from chat" (decision 33): changes nothing on the server.
   timeSuggest: (date: string, id: string) => request<SuggestAnswer>('POST', TIME_ROUTES.suggest(date, id)),
+  // Log time and the timer (plan 2026-11-30-time-log-and-timer). `timer` is also the server's heartbeat.
+  timeTimer: () => request<TimerState>('GET', TIME_ROUTES.timer),
+  timeTimerStart: (req: TimerStartRequest) => request<TimerState>('POST', TIME_ROUTES.timerStart, req),
+  timeTimerStop: () => request<TimerAnswer>('POST', TIME_ROUTES.timerStop, {}),
+  timeTimerAnswer: (req: TimerAnswerRequest) => request<TimerAnswer>('POST', TIME_ROUTES.timerAnswer, req),
+  timeLog: (req: LogTimeRequest) => request<LogTimeAnswer>('POST', TIME_ROUTES.log, req),
+  timeProjectLinks: () => request<ProjectLinksAnswer>('GET', TIME_ROUTES.projectLinks),
+  timeSetProjectLink: (req: ProjectLinkRequest) =>
+    request<ProjectLinksAnswer>('POST', TIME_ROUTES.projectLinks, req),
   getSetupCandidates: () => request<SetupCandidatesResponse>('GET', SETUP_ROUTES.candidates),
   saveBrainFolder: (path: string) =>
     request<SetBrainResponse>('PUT', SETUP_ROUTES.brain, { path } satisfies SetBrainRequest),

@@ -70,4 +70,5 @@ export const HELP_TOPIC_IDS: readonly string[] = [
   'ads-command-centre',
   'ads-account-summary',
   'my-day',
+  'log-time',
 ];

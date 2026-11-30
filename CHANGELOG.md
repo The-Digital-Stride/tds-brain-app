@@ -2,6 +2,10 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here; for a pull request merged on GitHub, the Release workflow (`.github/workflows/release.yml`) does the same through a small release PR. See `scripts/bump-version.ts`.
 
+## v0.99.1 — 2026-11-30
+
+- **fix**: bump the version for pull requests merged on GitHub
+
 ## v0.99.0 — 2026-11-30
 
 - **feat**: My day: check the day Cortex built from your chats, fix it and send it to Toolbox, with Connect to Toolbox on the same screen and a Toolbox address in Settings (owners and scouts)

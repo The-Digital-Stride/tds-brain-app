@@ -336,6 +336,44 @@
     "alt": "An entry open in the panel, with the Work item set to Brightside Dental and the Task field set to November SEO."
   },
   {
+    "id": "timer-bar",
+    "scene": "timer-bar",
+    "crop": "body",
+    "pad": 0,
+    "callouts": [
+      {
+        "n": 1,
+        "target": ".timer-bar .timer-label"
+      },
+      {
+        "n": 2,
+        "target": ".timer-bar .btn"
+      }
+    ],
+    "alt": "The timer bar across the top of My day, showing Timer running, Update the service pages, the time so far and a Stop button."
+  },
+  {
+    "id": "log-time",
+    "scene": "log-time",
+    "crop": ".sheet-scroll",
+    "pad": 0,
+    "callouts": [
+      {
+        "n": 1,
+        "target": "form.timelog-form label[for$=\"-item\"]"
+      },
+      {
+        "n": 2,
+        "target": "form.timelog-form .timelog-check"
+      },
+      {
+        "n": 3,
+        "target": "form.timelog-form button[type=\"submit\"]"
+      }
+    ],
+    "alt": "The Log time form on the Boiler quote pack project page, with the Work item and task chosen and 45 minutes entered."
+  },
+  {
     "id": "help-drawer",
     "scene": "help-drawer",
     "crop": "#drawer",

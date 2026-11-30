@@ -4,12 +4,17 @@
 // request gate (cookie, same-origin) and the 64 KB body cap, like every other /api route.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Identity } from '../../shared/contract.ts';
+import { PROJECT_KEY_PATTERN } from '../../shared/projects-contract.ts';
 import {
   type AddEntryRequest,
   type EntryPatchRequest,
+  type LogTimeRequest,
   MAX_DESCRIPTION_LENGTH,
   MINUTES_PER_DAY,
+  type ProjectLinkRequest,
   TIME_ROUTES,
+  type TimerAnswerRequest,
+  type TimerStartRequest,
   type TimeService,
 } from '../../shared/time-contract.ts';
 import { HttpError, readJson, sendJson } from './routes.ts';
@@ -136,6 +141,96 @@ function parsePatch(body: unknown): EntryPatchRequest {
   return out;
 }
 
+const MAX_LABEL_LENGTH = 200;
+const CLOCK = /^\d{2}:\d{2}$/;
+
+function projectOf(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'string' || value.length > 200 || !PROJECT_KEY_PATTERN.test(value)) {
+    throw bad('That project was not understood.');
+  }
+  return value;
+}
+
+function taskIdOf(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value !== 'string' || value === '' || value.length > MAX_ID_LENGTH) {
+    throw bad('That task was not understood.');
+  }
+  return value;
+}
+
+function rememberOf(value: unknown): boolean | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'boolean') throw bad('That request was not understood.');
+  return value;
+}
+
+function allowOnly(body: Record<string, unknown>, keys: readonly string[]): void {
+  if (Object.keys(body).some((k) => !keys.includes(k))) throw bad('That request was not understood.');
+}
+
+function parseTimerStart(body: unknown): TimerStartRequest {
+  if (!isObject(body)) throw bad('That timer was not understood.');
+  allowOnly(body, ['project', 'workItemId', 'taskId', 'label', 'description', 'remember']);
+  if (typeof body.label !== 'string' || body.label.trim() === '' || body.label.length > MAX_LABEL_LENGTH) {
+    throw bad(`Say what the timer is for, in ${MAX_LABEL_LENGTH} characters or fewer.`);
+  }
+  const out: TimerStartRequest = {
+    project: projectOf(body.project),
+    workItemId: workItemOf(body.workItemId ?? null),
+    taskId: taskIdOf(body.taskId),
+    label: body.label,
+  };
+  if (body.description !== undefined) out.description = descriptionOf(body.description);
+  const remember = rememberOf(body.remember);
+  if (remember !== undefined) out.remember = remember;
+  return out;
+}
+
+function parseTimerAnswer(body: unknown): TimerAnswerRequest {
+  if (!isObject(body)) throw bad('That answer was not understood.');
+  if (body.action === 'save' || body.action === 'discard') {
+    allowOnly(body, ['action']);
+    return { action: body.action };
+  }
+  if (body.action === 'shorten') {
+    allowOnly(body, ['action', 'minutes']);
+    return { action: 'shorten', minutes: minutesOf(body.minutes) };
+  }
+  throw bad('That answer was not understood.');
+}
+
+function parseLog(body: unknown): LogTimeRequest {
+  if (!isObject(body)) throw bad('That entry was not understood.');
+  allowOnly(body, ['date', 'start', 'minutes', 'description', 'workItemId', 'project', 'taskId', 'remember']);
+  if (typeof body.date !== 'string') throw bad('That date was not understood. Use the form 2026-11-28.');
+  const start = body.start ?? null;
+  if (start !== null && (typeof start !== 'string' || !CLOCK.test(start))) {
+    throw bad('The start time was not understood. Use the form 09:30.');
+  }
+  const out: LogTimeRequest = {
+    date: dayOf(body.date),
+    start,
+    minutes: minutesOf(body.minutes),
+    description: descriptionOf(body.description ?? ''),
+    workItemId: workItemOf(body.workItemId ?? null),
+    project: projectOf(body.project),
+    taskId: taskIdOf(body.taskId),
+  };
+  const remember = rememberOf(body.remember);
+  if (remember !== undefined) out.remember = remember;
+  return out;
+}
+
+function parseProjectLink(body: unknown): ProjectLinkRequest {
+  if (!isObject(body)) throw bad('That link was not understood.');
+  allowOnly(body, ['project', 'workItemId']);
+  const project = projectOf(body.project);
+  if (project === null) throw bad('That project was not understood.');
+  return { project, workItemId: workItemOf(body.workItemId ?? null) };
+}
+
 function parseAddress(body: unknown): string | null {
   if (!isObject(body) || !('url' in body)) throw bad('That address was not understood.');
   if (body.url === null) return null;
@@ -209,6 +304,41 @@ export async function timeRoute(
     if (path === TIME_ROUTES.workItems) {
       if (method !== 'GET') throw notAllowed();
       answer(await time.workItems(url.searchParams.get('refresh') === '1'));
+      return true;
+    }
+    if (path === TIME_ROUTES.timer) {
+      if (method !== 'GET') throw notAllowed();
+      answer(await time.timer());
+      return true;
+    }
+    if (path === TIME_ROUTES.timerStart) {
+      if (method !== 'POST') throw notAllowed();
+      answer(await time.startTimer(parseTimerStart(await readJson(req))));
+      return true;
+    }
+    if (path === TIME_ROUTES.timerStop) {
+      if (method !== 'POST') throw notAllowed();
+      await readJson(req);
+      answer(await time.stopTimer());
+      return true;
+    }
+    if (path === TIME_ROUTES.timerAnswer) {
+      if (method !== 'POST') throw notAllowed();
+      answer(await time.answerTimer(parseTimerAnswer(await readJson(req))));
+      return true;
+    }
+    if (path === TIME_ROUTES.log) {
+      if (method !== 'POST') throw notAllowed();
+      answer(await time.logTime(parseLog(await readJson(req))));
+      return true;
+    }
+    if (path === TIME_ROUTES.projectLinks) {
+      if (method === 'GET') {
+        answer(await time.projectLinks());
+        return true;
+      }
+      if (method !== 'POST') throw notAllowed();
+      answer(await time.setProjectLink(parseProjectLink(await readJson(req))));
       return true;
     }
     const m = DAY_PATH.exec(path);

@@ -71,6 +71,8 @@ const VIEWPORTS: Record<string, { width: number; height: number }> = {
   performance: { width: 1000, height: 1300 },
   'my-day': { width: 1000, height: 800 },
   'my-day-entry': { width: 1000, height: 820 },
+  'timer-bar': { width: 1000, height: 420 },
+  'log-time': { width: 1000, height: 700 },
   'help-drawer': { width: 1000, height: 760 },
   'guide-sheet': { width: 1000, height: 780 },
   'settings-todos-switch': { width: 1000, height: 1100 },
@@ -699,6 +701,39 @@ const SCENES: Record<string, Scene> = {
     await page.locator('.myday .lib-list li button', { hasText: 'Drafted the monthly SEO report' }).click();
     await page.locator('form.myday-form select[id$="-task"]').waitFor();
     await sleep(400);
+  },
+
+  // Start timer in My day asks what it is for, then the bar sits above the whole screen. The server holds the real
+  // start time and the browser clock is frozen, so the clock is set to exactly 23 minutes 41 seconds after it.
+  async 'timer-bar'(page) {
+    await openMyDay(page);
+    await page.getByRole('button', { name: 'Start timer', exact: true }).click();
+    await page.getByLabel('What is it for?').fill('Update the service pages');
+    await page.getByLabel('Work item', { exact: true }).selectOption({ label: 'Northwind Heating: SEO' });
+    await page.locator('form.timelog-form').getByRole('button', { name: 'Start timer', exact: true }).click();
+    await page.locator('.timer-bar .timer-clock').waitFor();
+    const startedAt = await page.evaluate(async () => {
+      const res = await fetch('/api/time/timer');
+      return ((await res.json()) as { startedAt: string }).startedAt;
+    });
+    await page.clock.setFixedTime(new Date(Date.parse(startedAt) + (23 * 60 + 41) * 1000));
+    await sleep(1500);
+  },
+
+  // Log time on a project page: the work item and its task, "Use this work item next time for this project", then Save.
+  async 'log-time'(page) {
+    await page.locator('button.rail-item[aria-label="Projects"]').click();
+    await page
+      .getByRole('button', { name: /^Boiler quote pack/ })
+      .first()
+      .click();
+    await page.getByRole('button', { name: 'Log time', exact: true }).click();
+    const form = page.locator('form.timelog-form');
+    await form.waitFor();
+    await form.getByLabel('Work item', { exact: true }).selectOption({ label: 'Brightside Dental' });
+    await form.getByLabel('Task (optional)').selectOption({ label: 'November SEO' });
+    await form.getByLabel('Minutes').fill('45');
+    await sleep(300);
   },
 
   // Opened from the Tasks drawer's own Help button, so it shows the page for the screen you are on.

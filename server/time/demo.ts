@@ -10,6 +10,10 @@ import type {
   DayView,
   EntryPatchRequest,
   EntryValues,
+  LogTimeRequest,
+  ProjectLinksAnswer,
+  TimerAnswer,
+  TimerState,
   TimeService,
   TimeServiceError,
   TimeStatus,
@@ -184,6 +188,17 @@ export function createDemoTime(): TimeService {
     };
   };
 
+  // The timer and Log time, in memory (help pictures). The clock is the real one; the day is DEMO_TODAY.
+  let timer: Extract<TimerState, { state: 'running' }> | null = null;
+  let demoDescription = '';
+  const links: Record<string, string> = {};
+  const idle = (saved: TimerAnswer['saved'] = []): TimerAnswer => ({
+    timer: { state: 'idle' },
+    saved,
+    overlapsChat: false,
+  });
+  const nextId = () => `6f1d2a10-0003-4a00-8000-${String(entries.size + 1000).padStart(12, '0')}`;
+
   const known = (id: string) => {
     const e = entries.get(id);
     if (!e) throw error('not-found', 'That entry was not found.');
@@ -201,6 +216,67 @@ export function createDemoTime(): TimeService {
       stale: false,
       fetchedAt: FETCHED_AT,
     }),
+    timer: async (): Promise<TimerState> => timer ?? { state: 'idle' },
+    startTimer: async (req): Promise<TimerState> => {
+      if (timer) throw error('bad-request', 'A timer is already running. Stop it first.');
+      const label = req.label.trim();
+      if (label === '') throw error('bad-request', 'Say what the timer is for.');
+      if (req.project && req.workItemId) links[req.project] = req.workItemId;
+      demoDescription = req.description?.trim() || label;
+      timer = {
+        state: 'running',
+        id: '6f1d2a10-0004-4a00-8000-000000000001',
+        startedAt: new Date().toISOString(),
+        label,
+        project: req.project,
+        workItemId: req.workItemId ?? (req.project ? (links[req.project] ?? null) : null),
+        taskId: req.taskId ?? null,
+      };
+      return timer;
+    },
+    stopTimer: async (): Promise<TimerAnswer> => {
+      if (!timer) return idle();
+      const minutes = Math.max(1, Math.round((Date.now() - Date.parse(timer.startedAt)) / 60_000));
+      const id = nextId();
+      entries.set(id, {
+        values: {
+          startAt: timer.startedAt,
+          minutes,
+          workItemId: timer.workItemId,
+          description: demoDescription,
+          billable: timer.workItemId !== null,
+        },
+        place: null,
+      });
+      confirmed = false;
+      timer = null;
+      return idle([{ workDate: DEMO_TODAY, entryId: id, minutes }]);
+    },
+    answerTimer: async (): Promise<TimerAnswer> => idle(),
+    logTime: async (req: LogTimeRequest) => {
+      const id = nextId();
+      if (req.date === DEMO_TODAY) {
+        entries.set(id, {
+          values: {
+            startAt: req.start ? iso(DEMO_TODAY, req.start) : null,
+            minutes: req.minutes,
+            workItemId: req.workItemId,
+            description: req.description,
+            billable: req.workItemId !== null,
+          },
+          place: null,
+        });
+        confirmed = false;
+      }
+      if (req.project && req.workItemId && req.remember !== false) links[req.project] = req.workItemId;
+      return { day: view(req.date), entryId: id };
+    },
+    projectLinks: async (): Promise<ProjectLinksAnswer> => ({ projects: { ...links } }),
+    setProjectLink: async (req): Promise<ProjectLinksAnswer> => {
+      if (req.workItemId === null) delete links[req.project];
+      else links[req.project] = req.workItemId;
+      return { projects: { ...links } };
+    },
     day: async (workDate) => view(workDate),
     refresh: async (workDate) => view(workDate),
     addEntry: async (workDate, req: AddEntryRequest) => {

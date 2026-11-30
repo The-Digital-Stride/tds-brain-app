@@ -13,6 +13,7 @@ import { promises as fsp } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { ChatScope } from '../../shared/chat-places-contract.ts';
 import type { AppSettings } from '../../shared/install-contract.ts';
+import { parseProjectKey } from '../../shared/projects.ts';
 import type { ProjectKey } from '../../shared/projects-contract.ts';
 import {
   type AddEntryRequest,
@@ -26,7 +27,11 @@ import {
   type DraftEntry,
   type EntryDeleteQuery,
   type EntryPatchRequest,
+  type LogTimeAnswer,
+  type LogTimeRequest,
   MAX_CHANGE_AGE_DAYS,
+  type ProjectLinkRequest,
+  type ProjectLinksAnswer,
   type StoredDay,
   TIME_WORK_ITEMS_FILE,
   type TimeService,
@@ -39,7 +44,7 @@ import {
   type WorkItemsAnswer,
 } from '../../shared/time-contract.ts';
 import { ChatDraftError, DRAFT_TOO_LONG } from '../engine/chat-summary.ts';
-import { addEntry, deleteEntry, type EditResult, editEntry } from './changes.ts';
+import { addEntry, defaultBillable, deleteEntry, type EditResult, editEntry } from './changes.ts';
 import { chatBlocks } from './chat-blocks.ts';
 import type { ChatTitleSource } from './chat-titles.ts';
 import { createConnectFlow } from './connect.ts';
@@ -59,6 +64,7 @@ import {
   mergeOnlyConflict,
 } from './submit.ts';
 import { buildSuggestPrompt, parseSuggestion } from './suggest.ts';
+import { checkLogTime, createTimer, rememberableItem } from './timer.ts';
 import { createKeychainTokenStore } from './token-store.ts';
 import { createToolboxClient } from './toolbox-client.ts';
 import { createTranscriptReader, type TranscriptTimes } from './transcript-times.ts';
@@ -126,6 +132,8 @@ export interface TimeServiceDeps {
   now?: () => Date;
   newId?: () => string;
   log?: (line: string) => void;
+  /** Timer heartbeat period in ms (tests pass 0 to turn it off). */
+  timerHeartbeatMs?: number;
 }
 
 function serviceError(code: TimeServiceError['code'], message: string): TimeServiceError {
@@ -313,6 +321,37 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
 
   /** The day as it stands with every merged item on its keeper (decision 14). Not the person's edit. */
   const repointed = (draft: DayDraft): DayDraft => repointDraft(draft, merges).draft;
+
+  // ─── The timer (phase B) ─────────────────────────────────────────────────────────────────────────────
+
+  const WORK_ITEM_ID = /^[0-9a-f]{24}$/;
+  const timer = createTimer({
+    dataDir: deps.dataDir,
+    days,
+    links,
+    workItems: () => workItemsList(false),
+    prepare: repointed,
+    // Read the day's capture first, so an overlap with a chat entry is visible. Never blocks the stop.
+    warm: async (workDate) => {
+      await service.day(workDate);
+    },
+    now,
+    newId,
+    log,
+    ...(deps.timerHeartbeatMs === undefined ? {} : { heartbeatEveryMs: deps.timerHeartbeatMs }),
+  });
+
+  function projectOf(value: unknown): { client: string | null; project: ProjectKey } {
+    const parsed = typeof value === 'string' ? parseProjectKey(value) : null;
+    if (typeof value !== 'string' || parsed === null)
+      throw serviceError('bad-request', 'That project was not understood.');
+    return { client: parsed.client === 'personal' ? null : parsed.client, project: value };
+  }
+
+  async function savedProjectLinks(): Promise<ProjectLinksAnswer> {
+    await loadItemsFromDisk();
+    return { projects: repointLinks(await links.read(), merges).links.projects };
+  }
 
   // ─── Days ────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -535,8 +574,69 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
     return NOT_SENT_BY_KIND[result.kind] ?? MSG_NOT_SENT;
   }
 
-  return {
+  const service: TimeService = {
     status,
+
+    timer: () => timer.state(),
+    startTimer: (req) => timer.start(req),
+    stopTimer: () => timer.stop(),
+    answerTimer: (req) => timer.answer(req),
+
+    async logTime(req: LogTimeRequest): Promise<LogTimeAnswer> {
+      if (typeof req !== 'object' || req === null)
+        throw serviceError('bad-request', 'That entry was not understood.');
+      checkDay(req.date);
+      const list = await workItemsList(false);
+      const workItemId = typeof req.workItemId === 'string' ? repointId(req.workItemId, merges) : null;
+      if (req.workItemId !== null && req.workItemId !== undefined && workItemId === null) {
+        throw serviceError('bad-request', 'That Toolbox project or task was not understood.');
+      }
+      const place = req.project === null || req.project === undefined ? null : projectOf(req.project);
+      const checked = checkLogTime({ ...req, workItemId }, list);
+      if (typeof checked === 'string') throw serviceError('bad-request', checked);
+      const values = {
+        startAt: checked.startAt,
+        minutes: req.minutes,
+        workItemId,
+        description: req.description,
+        billable: defaultBillable(workItemId, list),
+      };
+      const taskId = typeof req.taskId === 'string' && req.taskId !== '' ? req.taskId : null;
+      const { draft, entry } = await edit(req.date, (d) => {
+        const result = addEntry(d, values, now(), newId);
+        if (!result.ok || taskId === null) return result;
+        const id = result.entry.id;
+        const entries = result.draft.entries.map((e) =>
+          e.id === id ? { ...e, source: 'cortex-task' as const } : e,
+        );
+        return { ...result, draft: { ...result.draft, entries } };
+      });
+      // The project's item is remembered, not the monthly task (decision 23); the link store checks the id.
+      if (place && workItemId !== null && WORK_ITEM_ID.test(workItemId) && req.remember !== false) {
+        await links.remember(place, rememberableItem(workItemId, list));
+      }
+      return { day: await view(draft, items ?? []), entryId: entry.entry.id };
+    },
+
+    projectLinks: savedProjectLinks,
+
+    async setProjectLink(req: ProjectLinkRequest): Promise<ProjectLinksAnswer> {
+      const place = projectOf(req?.project);
+      if (
+        req.workItemId !== null &&
+        !(typeof req.workItemId === 'string' && WORK_ITEM_ID.test(req.workItemId))
+      ) {
+        throw serviceError('bad-request', 'That Toolbox project or task was not understood.');
+      }
+      await loadItemsFromDisk();
+      await links.remember(
+        place,
+        req.workItemId === null
+          ? null
+          : rememberableItem(merges.get(req.workItemId) ?? req.workItemId, items ?? []),
+      );
+      return savedProjectLinks();
+    },
 
     async connect() {
       const address = connection.address();
@@ -768,4 +868,5 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
       return { suggestion };
     },
   };
+  return service;
 }

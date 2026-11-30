@@ -30,6 +30,7 @@ import { todoChatClient } from '../state/client-choice.ts';
 import { keptDraftKey, keptDrafts, useKeptDraft } from '../state/kept-drafts.ts';
 import { todoPlaceParts, useProjects } from '../state/projects.ts';
 import { type ChangeTodosResult, useStore } from '../store.tsx';
+import { TodoTime } from '../time/TodoTime.tsx';
 import { isFaithful, setTask } from '../todo-doc/index.ts';
 import { Confirm } from './Confirm.tsx';
 import type { TodoPanelMode } from './contract.ts';
@@ -160,6 +161,8 @@ export default function TodoPanel(props: TodoPanelProps) {
   const editButton = useRef<HTMLButtonElement>(null);
 
   const [addDirty, setAddDirty] = useState(false);
+  // The Log time form on the task card has typed words that are not saved.
+  const [logDirty, setLogDirty] = useState(false);
   // Older servers send no `canProject`: the Project and Stage fields stay hidden.
   const { todos: todoData, boot, toggleFavouriteTodo } = useStore();
   const canProject = todoData?.canProject === true;
@@ -191,7 +194,7 @@ export default function TodoPanel(props: TodoPanelProps) {
     backOpen: here.backOpen,
     setBackOpen: (backOpen) => typedStore.set(key, { backOpen }),
   };
-  const readDirty = mode === 'read' && here.update.trim() !== '';
+  const readDirty = mode === 'read' && (here.update.trim() !== '' || logDirty);
   const dirty = mode === 'add' ? addDirty : mode === 'edit' ? actions.length > 0 : readDirty;
   const overLimit = mode === 'edit' && detailsEditable && draft.details.length > TODO_DETAILS_MAX;
 
@@ -381,6 +384,7 @@ export default function TodoPanel(props: TodoPanelProps) {
             editButton={editButton}
             drafts={drafts}
             deleteAfterAsk={deleteAfterAsk}
+            onLogDirty={setLogDirty}
           />
         )}
       </section>
@@ -521,8 +525,11 @@ function ReadView({
   editButton,
   drafts,
   deleteAfterAsk,
+  onLogDirty,
   ...p
 }: TodoPanelProps & {
+  /** The Log time form's unsaved state, for the panel's hold. */
+  onLogDirty: (dirty: boolean) => void;
   /** Set to this task when Delete asks about discarding typed text first. */
   deleteAfterAsk: React.MutableRefObject<TodoItem | null>;
   todo: TodoItem;
@@ -630,6 +637,7 @@ function ReadView({
         </div>
         <Facts todo={todo} me={p.me} team={p.team} canUsePersonal={p.canUsePersonal} />
       </div>
+      <TodoTime key={todo.key} todo={todo} onDirty={onLogDirty} />
       {target && backOpen ? (
         <HandBackForm
           first={targetFirst}

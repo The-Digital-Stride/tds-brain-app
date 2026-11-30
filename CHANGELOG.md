@@ -2,6 +2,12 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here. See `scripts/bump-version.ts`.
 
+## v0.99.0 — 2026-11-30
+
+- **feat**: My day: check the day Cortex built from your chats, fix it and send it to Toolbox, with Connect to Toolbox on the same screen and a Toolbox address in Settings (owners and scouts)
+- **feat**: My day: pick a project, then a task; days follow when an admin merges two projects in Toolbox
+- **fix**: My day review rounds: no double chat time, private removal while a send waits, chat title hints, quieter rows, Suggest from chat checks where the chat is now
+
 ## v0.98.1 — 2026-11-29
 
 - **test**: the brain folder watcher (`server/brain/watch.ts`) has its own tests: which changes reach the library, projects and Ad Manager, the 400 ms wait, and stopping

@@ -49,7 +49,7 @@ function fake(): TimeService {
     disconnect: rec('disconnect', STATUS),
     setAddress: rec('setAddress', STATUS),
     callback: rec('callback', { ok: true }),
-    workItems: rec('workItems', { items: [], fetchedAt: null }),
+    workItems: rec('workItems', { items: [], stale: false, fetchedAt: null }),
     day: rec('day', DAY),
     refresh: rec('refresh', DAY),
     addEntry: rec('addEntry', DAY),

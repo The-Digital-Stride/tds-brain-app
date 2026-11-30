@@ -1,9 +1,18 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { ChatScope } from '../../shared/chat-places-contract.ts';
-import type { DaySubmission, StoredDay, TokenStore, WireWorkItem } from '../../shared/time-contract.ts';
+import {
+  type DayDraft,
+  type DaySubmission,
+  type StoredDay,
+  TIME_DAYS_DIR,
+  TIME_LINKS_FILE,
+  TIME_WORK_ITEMS_FILE,
+  type TokenStore,
+  type WireWorkItem,
+} from '../../shared/time-contract.ts';
 import { ChatDraftError, DRAFT_CHAT_BUSY, DRAFT_TOO_LONG } from '../engine/chat-summary.ts';
 import { writeConnectionFile } from './connection.ts';
 import {
@@ -27,18 +36,24 @@ const ITEM: WireWorkItem = {
   kind: 'retainer',
   cortexKey: null,
   clientId: null,
+  parentId: null,
+  month: null,
 };
 
 interface Call {
   method: string;
   path: string;
+  search: string;
   body: unknown;
 }
 
+type SubmitAnswer = { status: number; json: unknown } | 'network';
+
 /** A pretend Toolbox: answers by route, records every call. */
 function fakeToolbox(opts: {
-  submit?: (body: DaySubmission, n: number) => { status: number; json: unknown } | 'network';
+  submit?: (body: DaySubmission, n: number) => SubmitAnswer | Promise<SubmitAnswer>;
   stored?: () => StoredDay | null;
+  workItems?: () => { status: number; json: unknown };
 }) {
   const calls: Call[] = [];
   let submits = 0;
@@ -46,10 +61,13 @@ function fakeToolbox(opts: {
     const url = new URL(String(input));
     const method = init?.method ?? 'GET';
     const body = typeof init?.body === 'string' ? JSON.parse(init.body) : null;
-    calls.push({ method, path: url.pathname, body });
+    calls.push({ method, path: url.pathname, search: url.search, body });
     const json = (status: number, value: unknown) =>
       new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
-    if (url.pathname === '/api/time/work-items') return json(200, { items: [ITEM] });
+    if (url.pathname === '/api/time/work-items') {
+      const answer = opts.workItems?.() ?? { status: 200, json: { items: [ITEM], merged: [] } };
+      return json(answer.status, answer.json);
+    }
     if (url.pathname.startsWith('/api/time/days/') && method === 'GET') {
       const stored = opts.stored?.() ?? null;
       // Toolbox answers `{ ok: true, day }` (apps/portal/lib/time/store.ts ReadDayResult).
@@ -58,7 +76,7 @@ function fakeToolbox(opts: {
     }
     if (url.pathname === '/api/time/days' && method === 'POST') {
       submits += 1;
-      const answer = opts.submit?.(body as DaySubmission, submits) ?? {
+      const answer = (await opts.submit?.(body as DaySubmission, submits)) ?? {
         status: 200,
         json: { ok: true, revision: 1, repeated: false },
       };
@@ -654,5 +672,317 @@ describe('TimeService: Suggest from chat (decision 33)', () => {
     expect(await time.suggest('2026-12-01', 'x').catch((e: unknown) => e)).toMatchObject({
       code: 'bad-request',
     });
+  });
+});
+
+describe('TimeService: following merges (plan 2026-11-29-time-monday-cortex)', () => {
+  const OLD = 'eeeeeeeeeeeeeeeeeeeeeeee';
+  const KEEP = 'ffffffffffffffffffffffff';
+  const OLD_ITEM: WireWorkItem = { ...ITEM, id: OLD, name: 'HVAC: SEO', kind: 'project' };
+  const KEEP_ITEM: WireWorkItem = { ...ITEM, id: KEEP, name: 'HVAC: Soc Med & Email', kind: 'project' };
+  const conflict = { status: 409, json: { ok: false, code: 'conflict', problems: [] } };
+  const posts = (calls: Call[]) =>
+    calls.filter((c) => c.method === 'POST').map((c) => c.body as DaySubmission);
+  const listCalls = (calls: Call[]) => calls.filter((c) => c.path === '/api/time/work-items');
+  const dayFile = () =>
+    JSON.parse(readFileSync(join(dataDir, TIME_DAYS_DIR, `${DAY}.json`), 'utf8')) as DayDraft;
+  const linksFile = () => JSON.parse(readFileSync(join(dataDir, TIME_LINKS_FILE), 'utf8'));
+
+  /**
+   * A small Toolbox that keeps one stored day, refuses a stale base revision with a 409, maps a merged id
+   * in a submission to its keeper, and lets an admin merge OLD into KEEP (bumping the day's revision).
+   */
+  function mergingToolbox(over: { submit?: (body: DaySubmission, n: number) => SubmitAnswer | null } = {}) {
+    const state = { merged: false, listFails: false };
+    let held: StoredDay = { personId: 'p', workDate: DAY, revision: 0, entries: [] };
+    const keeper = (id: string | null) => (state.merged && id === OLD ? KEEP : id);
+    const toolbox = fakeToolbox({
+      workItems: () =>
+        state.listFails
+          ? { status: 500, json: { error: 'server_error' } }
+          : state.merged
+            ? { status: 200, json: { items: [KEEP_ITEM], merged: [{ from: OLD, into: KEEP }] } }
+            : { status: 200, json: { items: [OLD_ITEM, KEEP_ITEM], merged: [] } },
+      stored: () => held,
+      submit: (body, n) => {
+        const forced = over.submit?.(body, n);
+        if (forced) return forced;
+        if (body.baseRevision !== held.revision) return conflict;
+        held = {
+          ...held,
+          revision: held.revision + 1,
+          entries: body.entries.map((e) => ({
+            ...e,
+            workItemId: keeper(e.workItemId),
+            personId: 'p',
+            workDate: DAY,
+            deleted: false,
+          })),
+        };
+        return { status: 200, json: { ok: true, revision: held.revision, repeated: false } };
+      },
+    });
+    return {
+      ...toolbox,
+      state,
+      set: (day: StoredDay) => {
+        held = day;
+      },
+      merge: () => {
+        state.merged = true;
+        held = {
+          ...held,
+          revision: held.revision + 1,
+          entries: held.entries.map((e) => ({ ...e, workItemId: keeper(e.workItemId) })),
+        };
+      },
+    };
+  }
+
+  /** The chat's client is linked to OLD, so capture puts the entry (values and captured) on it. */
+  function linkToOld() {
+    mkdirSync(join(dataDir, 'time'), { recursive: true });
+    writeFileSync(
+      join(dataDir, TIME_LINKS_FILE),
+      JSON.stringify({ version: 1, projects: {}, clients: { rubber4roofs: OLD } }),
+    );
+  }
+
+  /** A day confirmed once on OLD (revision 1). */
+  async function confirmedOnOld(toolbox: ReturnType<typeof mergingToolbox>) {
+    linkToOld();
+    const time = service({ fetch: toolbox.fetchFn });
+    const first = await time.day(DAY);
+    const id = first.entries[0]?.id as string;
+    expect(first.entries[0]?.values.workItemId).toBe(OLD);
+    expect(await time.confirm(DAY)).toMatchObject({ outcome: 'confirmed' });
+    return { time, id };
+  }
+
+  it('asks for tasks and merges; a failed fetch keeps the list and says it is stale', async () => {
+    let fail = false;
+    const toolbox = fakeToolbox({
+      workItems: () =>
+        fail
+          ? { status: 500, json: { error: 'server_error' } }
+          : { status: 200, json: { items: [ITEM], merged: [] } },
+    });
+    const time = service({ fetch: toolbox.fetchFn });
+    expect(await time.workItems(true)).toMatchObject({ items: [ITEM], stale: false });
+    expect(listCalls(toolbox.calls).map((c) => c.search)).toEqual(['?tasks=1']);
+    fail = true;
+    expect(await time.workItems(true)).toMatchObject({ items: [ITEM], stale: true });
+    expect(JSON.parse(readFileSync(join(dataDir, TIME_WORK_ITEMS_FILE), 'utf8')).items).toEqual([ITEM]);
+    fail = false;
+    expect((await time.workItems(true)).stale).toBe(false);
+  });
+
+  it('a saved list from before tasks and merges still loads', async () => {
+    const { parentId: _p, month: _m, ...old } = ITEM;
+    mkdirSync(join(dataDir, 'time'), { recursive: true });
+    writeFileSync(
+      join(dataDir, TIME_WORK_ITEMS_FILE),
+      JSON.stringify({ origin: ORIGIN, items: [old], fetchedAt: '2026-11-27T09:00:00.000Z' }),
+    );
+    const offline = service({ connected: false });
+    expect(await offline.workItems(false)).toEqual({
+      items: [ITEM],
+      stale: false,
+      fetchedAt: '2026-11-27T09:00:00.000Z',
+    });
+    const failing = service({
+      fetch: fakeToolbox({ workItems: () => ({ status: 500, json: {} }) }).fetchFn,
+    });
+    expect(await failing.workItems(false)).toMatchObject({ items: [ITEM], stale: true });
+  });
+
+  it('after a fetch, saved days and links follow the merge, leaving the pending body, status and marks', async () => {
+    const toolbox = mergingToolbox({ submit: (_b, n) => (n === 2 ? 'network' : null) });
+    const { time, id } = await confirmedOnOld(toolbox);
+    await time.changeEntry(DAY, id, { description: 'Posts' });
+    // A send that didn't get through: its body still names OLD.
+    expect(await time.confirm(DAY)).toMatchObject({ outcome: 'not-sent' });
+    const before = dayFile();
+    expect(before.pending?.body.entries[0]?.workItemId).toBe(OLD);
+
+    toolbox.merge();
+    await time.workItems(true);
+    const after = dayFile();
+    const [entry] = after.entries;
+    expect(entry?.values.workItemId).toBe(KEEP);
+    expect(entry?.confirmed?.workItemId).toBe(KEEP);
+    expect(entry?.captured?.workItemId).toBe(KEEP);
+    expect(after.pending).toEqual(before.pending);
+    expect(after.status).toBe(before.status);
+    expect(after.changes).toEqual(before.changes);
+    expect(after.updatedAt).toBe(before.updatedAt);
+    expect(entry?.edited).toEqual(before.entries[0]?.edited);
+    expect(linksFile().clients).toEqual({ rubber4roofs: KEEP });
+  });
+
+  it('Friday 27 Nov: a merged day opens on the keeper with no Edited mark, and re-confirming sends nothing more', async () => {
+    const toolbox = mergingToolbox();
+    await confirmedOnOld(toolbox);
+    toolbox.merge();
+    // Cortex opened again (the list is fetched once per run).
+    const time = service({ fetch: toolbox.fetchFn });
+    const day = await time.day(DAY);
+    expect(day.entries[0]).toMatchObject({ edited: [], workItemClosed: false });
+    expect(day.entries[0]?.values.workItemId).toBe(KEEP);
+    expect(day.status).toBe('confirmed');
+    expect(day.confirmBlocked).toBeNull();
+
+    const answer = await time.confirm(DAY);
+    expect(answer).toMatchObject({ outcome: 'confirmed' });
+    expect(answer.day).toMatchObject({ status: 'confirmed', revision: 2 });
+    // The re-confirm got a 409 and found the day already as sent: nothing is sent again.
+    expect(posts(toolbox.calls)).toHaveLength(2);
+    expect(dayFile().pending).toBeNull();
+  });
+
+  it('a 409 from a merge made while Cortex was open fetches the list, then re-sends once with a new submissionId', async () => {
+    const toolbox = mergingToolbox();
+    const { time, id } = await confirmedOnOld(toolbox);
+    await time.changeEntry(DAY, id, { description: 'Posts for December' });
+    toolbox.merge();
+    const listsBefore = listCalls(toolbox.calls).length;
+
+    const answer = await time.confirm(DAY);
+    expect(answer).toMatchObject({ outcome: 'confirmed' });
+    expect(answer.day).toMatchObject({ status: 'confirmed', revision: 3 });
+    expect(listCalls(toolbox.calls).length).toBe(listsBefore + 1);
+    const sent = posts(toolbox.calls);
+    expect(sent).toHaveLength(3);
+    const [, refused, again] = sent;
+    expect(refused?.baseRevision).toBe(1);
+    expect(again?.baseRevision).toBe(2);
+    expect(again?.submissionId).not.toBe(refused?.submissionId);
+    expect(again?.changes).toEqual([]);
+    expect(again?.entries[0]).toMatchObject({ workItemId: KEEP, description: 'Posts for December' });
+    expect(answer.day.entries[0]).toMatchObject({ workItemClosed: false });
+  });
+
+  it('two windows confirming at once after a merge re-send only once', async () => {
+    const toolbox = mergingToolbox();
+    const { time: first, id } = await confirmedOnOld(toolbox);
+    await first.changeEntry(DAY, id, { description: 'Posts for December' });
+    toolbox.merge();
+
+    // Hold both windows' first sends until both have gone, so their 409s overlap.
+    const gate = { on: true, arrived: 0, release: [] as (() => void)[] };
+    const gated = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (gate.on && init?.method === 'POST' && new URL(String(input)).pathname === '/api/time/days') {
+        gate.arrived += 1;
+        if (gate.arrived < 2) await new Promise<void>((r) => gate.release.push(r));
+        else {
+          gate.on = false;
+          for (const r of gate.release) r();
+        }
+      }
+      return toolbox.fetchFn(input, init);
+    }) as typeof fetch;
+    const time = service({ fetch: gated });
+
+    const answers = await Promise.all([time.confirm(DAY), time.confirm(DAY)]);
+    // The first confirm, both windows' refused sends, and one re-send: never a second re-send.
+    expect(posts(toolbox.calls)).toHaveLength(4);
+    expect(answers.map((a) => a.outcome)).toContain('confirmed');
+    expect(answers.every((a) => a.outcome === 'confirmed' || a.outcome === 'not-sent')).toBe(true);
+    const day = await time.day(DAY);
+    expect(day).toMatchObject({ status: 'confirmed', revision: 3 });
+    expect(dayFile().pending).toBeNull();
+  });
+
+  it('if the list cannot be fetched after the 409, it is an ordinary conflict', async () => {
+    const toolbox = mergingToolbox();
+    const { time, id } = await confirmedOnOld(toolbox);
+    await time.changeEntry(DAY, id, { description: 'Posts for December' });
+    toolbox.merge();
+    toolbox.state.listFails = true;
+    const answer = await time.confirm(DAY);
+    expect(answer.outcome).toBe('conflict');
+    expect(answer.day.status).toBe('conflict');
+    expect(posts(toolbox.calls)).toHaveLength(2);
+  });
+
+  it('a second 409 is an ordinary conflict: it re-sends at most once', async () => {
+    const toolbox = mergingToolbox({ submit: (_b, n) => (n >= 2 ? conflict : null) });
+    const { time, id } = await confirmedOnOld(toolbox);
+    await time.changeEntry(DAY, id, { description: 'Posts for December' });
+    toolbox.merge();
+    const answer = await time.confirm(DAY);
+    expect(answer.outcome).toBe('conflict');
+    expect(posts(toolbox.calls)).toHaveLength(3);
+  });
+
+  it('a day never confirmed (revision 0) is an ordinary conflict', async () => {
+    const toolbox = mergingToolbox();
+    linkToOld();
+    const time = service({ fetch: toolbox.fetchFn });
+    await time.day(DAY);
+    // Elsewhere: the day was confirmed with nothing on it, then a merge went through.
+    toolbox.set({ personId: 'p', workDate: DAY, revision: 1, entries: [] });
+    toolbox.merge();
+    const answer = await time.confirm(DAY);
+    expect(answer.outcome).toBe('conflict');
+    expect(posts(toolbox.calls)).toHaveLength(1);
+  });
+
+  it('a re-point while a send is in flight leaves the day confirmed on the keeper', async () => {
+    const toolbox = mergingToolbox();
+    // Run once, during the next send: after it lands in Toolbox and before its answer reaches Cortex.
+    let duringSend: (() => Promise<void>) | null = null;
+    const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
+      const answer = await toolbox.fetchFn(input, init);
+      const run = init?.method === 'POST' ? duringSend : null;
+      if (run) {
+        duringSend = null;
+        await run();
+      }
+      return answer;
+    }) as typeof fetch;
+    linkToOld();
+    const time = service({ fetch: fetchFn });
+    const id = (await time.day(DAY)).entries[0]?.id as string;
+    expect(await time.confirm(DAY)).toMatchObject({ outcome: 'confirmed' });
+    await time.changeEntry(DAY, id, { description: 'Posts' });
+    duringSend = async () => {
+      toolbox.merge();
+      await time.workItems(true);
+      expect(dayFile().entries[0]?.values.workItemId).toBe(KEEP);
+      expect(dayFile().pending?.body.entries[0]?.workItemId).toBe(OLD);
+    };
+    const answer = await time.confirm(DAY);
+    expect(duringSend).toBeNull();
+    expect(answer).toMatchObject({ outcome: 'confirmed' });
+    const file = dayFile();
+    expect(file.status).toBe('confirmed');
+    expect(file.pending).toBeNull();
+    expect(file.entries[0]?.values.workItemId).toBe(KEEP);
+    expect(file.entries[0]?.confirmed?.workItemId).toBe(KEEP);
+    expect(file.entries[0]?.edited).toEqual(['description']);
+  });
+
+  it('a work item picked from a screen left open on the closed item lands on the keeper', async () => {
+    const toolbox = mergingToolbox();
+    linkToOld();
+    // Merged before this day held anything in Toolbox.
+    toolbox.state.merged = true;
+    const time = service({ fetch: toolbox.fetchFn });
+    const day = await time.day(DAY);
+    const id = day.entries[0]?.id as string;
+    const changed = await time.changeEntry(DAY, id, { workItemId: OLD });
+    expect(changed.entries[0]?.values.workItemId).toBe(KEEP);
+    expect(linksFile().clients).toEqual({ rubber4roofs: KEEP });
+    const added = await time.addEntry(DAY, {
+      values: {
+        startAt: '2026-11-28T15:00:00.000Z',
+        minutes: 20,
+        workItemId: OLD,
+        description: 'Call',
+        billable: true,
+      },
+    });
+    expect(added.entries.map((e) => e.values.workItemId)).toEqual([KEEP, KEEP]);
   });
 });

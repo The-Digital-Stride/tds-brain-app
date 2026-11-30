@@ -209,4 +209,17 @@ describe('day store', () => {
     const store = createDayStore(tmp());
     await expect(store.update('2026-11-20', () => sample('2026-11-19'))).rejects.toThrow();
   });
+
+  it('lists the saved days, oldest first, ignoring anything that is not a day file', async () => {
+    const dir = tmp();
+    const store = createDayStore(dir);
+    expect(await store.dates()).toEqual([]);
+    await store.write(sample('2026-11-20'));
+    await store.write(sample('2026-11-03'));
+    const days = join(dir, TIME_DAYS_DIR);
+    writeFileSync(join(days, '2026-11-21.json.bad-1'), '{}');
+    writeFileSync(join(days, '2026-02-30.json'), '{}');
+    writeFileSync(join(days, 'notes.json'), '{}');
+    expect(await store.dates()).toEqual(['2026-11-03', '2026-11-20']);
+  });
 });

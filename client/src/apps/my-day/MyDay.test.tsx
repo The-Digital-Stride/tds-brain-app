@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConfirmAnswer } from '../../../../shared/time-contract.ts';
-import { day, entry, status, WORK_ITEMS } from './testing.ts';
+import { day, entry, status, TASK_ITEMS, WORK_ITEMS } from './testing.ts';
 
 const api = vi.hoisted(() => ({
   timeStatus: vi.fn(),
@@ -902,5 +902,151 @@ describe('Suggest from chat (decision 33)', () => {
     expect(alert.textContent).toBe("Claude couldn't suggest a description this time. Try again.");
     expect((form.getByLabelText('Description') as HTMLTextAreaElement).value).toBe('');
     expect(form.getByRole('button', { name: 'Suggest from chat' }).getAttribute('aria-busy')).toBeNull();
+  });
+});
+
+describe('projects and tasks', () => {
+  const withTasks = (stale = false) =>
+    api.timeWorkItems.mockResolvedValue({
+      items: [...WORK_ITEMS, ...TASK_ITEMS],
+      stale,
+      fetchedAt: '2026-11-28T08:00:00Z',
+    });
+  const open = async () => {
+    await shown();
+    fireEvent.click(screen.getByText('Planning the launch'));
+    return within(await screen.findByRole('form', { name: 'Edit entry' }));
+  };
+  const taskNames = (f: ReturnType<typeof within>) =>
+    Array.from((f.getByLabelText('Task') as HTMLSelectElement).options).map((o) => o.text);
+
+  it('lists only top-level items, and shows Task only for a project that has tasks', async () => {
+    withTasks();
+    const f = await open();
+    const items = Array.from((f.getByLabelText('Work item') as HTMLSelectElement).options).map((o) => o.text);
+    expect(items).toEqual(['None', 'Acme retainer', 'Acme website build', 'TDS admin']);
+    expect(f.getByLabelText('Task')).toBeTruthy();
+    fireEvent.change(f.getByLabelText('Work item'), { target: { value: 'wi-3' } });
+    expect(f.queryByLabelText('Task')).toBeNull();
+  });
+
+  it("offers a retainer only the day's month and month-less tasks, plus the current task", async () => {
+    withTasks();
+    const f = await open();
+    // The day is 2026-11-28 (November): October's task is left out.
+    expect(taskNames(f)).toEqual(['No task (whole project)', 'November SEO', 'Reporting']);
+    // A project shows all its tasks.
+    fireEvent.change(f.getByLabelText('Work item'), { target: { value: 'wi-2' } });
+    expect(taskNames(f)).toEqual(['No task (whole project)', 'Homepage design']);
+  });
+
+  it("always shows the entry's current task, whatever its month", async () => {
+    withTasks();
+    api.timeDay.mockResolvedValue(
+      day({
+        entries: [entry({ values: { ...entry().values, workItemId: 'tk-oct' } })],
+        totals: [{ workItemId: 'tk-oct', minutes: 45, billableMinutes: 45 }],
+      }),
+    );
+    const f = await open();
+    expect((f.getByLabelText('Work item') as HTMLSelectElement).value).toBe('wi-1');
+    expect((f.getByLabelText('Task') as HTMLSelectElement).value).toBe('tk-oct');
+    expect(taskNames(f)).toContain('October SEO');
+  });
+
+  const MANY = Array.from({ length: 6 }, (_, i) => ({
+    ...(WORK_ITEMS[2] as (typeof WORK_ITEMS)[number]),
+    id: `wi-x${i}`,
+    name: `Extra project ${i}`,
+  }));
+  const withMany = () =>
+    api.timeWorkItems.mockResolvedValue({
+      items: [...WORK_ITEMS, ...MANY, ...TASK_ITEMS],
+      stale: false,
+      fetchedAt: '2026-11-28T08:00:00Z',
+    });
+
+  it('finds a task as "Project › Task" and picking the first match fills both fields', async () => {
+    withMany();
+    const f = await open();
+    fireEvent.change(f.getByLabelText('Find a project or task'), { target: { value: 'website home' } });
+    const list = f.getByRole('list', { name: 'Matches' });
+    const buttons = within(list).getAllByRole('button');
+    expect(buttons.map((b) => b.textContent)).toEqual(['Acme website build › Homepage design']);
+    fireEvent.click(buttons[0] as HTMLElement);
+    expect((f.getByLabelText('Work item') as HTMLSelectElement).value).toBe('wi-2');
+    expect((f.getByLabelText('Task') as HTMLSelectElement).value).toBe('tk-build');
+    expect((f.getByLabelText('Find a project or task') as HTMLInputElement).value).toBe('');
+  });
+
+  it('hides search with 8 or fewer projects', async () => {
+    withTasks();
+    const f = await open();
+    expect(f.queryByLabelText('Find a project or task')).toBeNull();
+  });
+
+  it('shows search after the Task field when the list is longer', async () => {
+    withMany();
+    const g = await open();
+    const find = g.getByLabelText('Find a project or task');
+    const task = g.getByLabelText('Task');
+    expect(task.compareDocumentPosition(find) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('sends the task id when a task is picked, and the project id for "No task"', async () => {
+    withTasks();
+    api.timeChangeEntry.mockResolvedValue(day());
+    const f = await open();
+    fireEvent.change(f.getByLabelText('Task'), { target: { value: 'tk-nov' } });
+    fireEvent.click(f.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.timeChangeEntry).toHaveBeenCalled());
+    expect(api.timeChangeEntry).toHaveBeenCalledWith('2026-11-28', ID, {
+      workItemId: 'tk-nov',
+      remember: true,
+    });
+  });
+
+  it('rolls task time into its project in the totals, with the task listed under it', async () => {
+    withTasks();
+    api.timeDay.mockResolvedValue(
+      day({
+        totals: [
+          { workItemId: 'wi-1', minutes: 30, billableMinutes: 30 },
+          { workItemId: 'tk-nov', minutes: 45, billableMinutes: 45 },
+          { workItemId: 'wi-3', minutes: 15, billableMinutes: 0 },
+        ],
+      }),
+    );
+    await shown();
+    const rows = Array.from(document.querySelectorAll('.myday-totals .myday-total-row')).map((r) => ({
+      name: r.querySelector('dt')?.firstChild?.textContent?.trim(),
+      time: r.querySelector('dd [aria-hidden="true"]')?.textContent,
+      task: r.hasAttribute('data-task'),
+    }));
+    expect(document.querySelector('[data-task] dt .visually-hidden')?.textContent).toContain(
+      'task of Acme retainer',
+    );
+    expect(rows).toEqual([
+      { name: 'Acme retainer', time: '1:15', task: false },
+      { name: 'November SEO', time: '0:45', task: true },
+      { name: 'TDS admin', time: '0:15', task: false },
+    ]);
+  });
+
+  it('says so when the list is the saved one', async () => {
+    withTasks(true);
+    const f = await open();
+    expect(
+      f.getByText(
+        /Couldn't refresh projects from Toolbox\. Showing the list saved at \d\d:\d\d\. Press Refresh to try again\./,
+      ),
+    ).toBeTruthy();
+    expect(screen.getAllByText(/Couldn't refresh projects from Toolbox/).length).toBe(2);
+  });
+
+  it('says nothing about the list when it is fresh', async () => {
+    withTasks(false);
+    const f = await open();
+    expect(f.queryByText(/Couldn't refresh/)).toBeNull();
   });
 });

@@ -300,8 +300,24 @@ describe('mergeCapture: entries capture did not make', () => {
 describe('mergeCapture: only time edits freeze an entry (decision 32.5)', () => {
   const OTHER = 'bbbbbbbbbbbbbbbbbbbbbbbb';
   const ITEMS = [
-    { id: WI, name: 'Acme web', kind: 'project' as const, cortexKey: null, clientId: null },
-    { id: OTHER, name: 'Admin', kind: 'internal' as const, cortexKey: null, clientId: null },
+    {
+      id: WI,
+      name: 'Acme web',
+      kind: 'project' as const,
+      cortexKey: null,
+      clientId: null,
+      parentId: null,
+      month: null,
+    },
+    {
+      id: OTHER,
+      name: 'Admin',
+      kind: 'internal' as const,
+      cortexKey: null,
+      clientId: null,
+      parentId: null,
+      month: null,
+    },
   ];
   const first = () => mergeCapture(fresh(), [block('c1', '09:00', '09:30')], assignFn, NOW, { newId });
   const edit = (d: DayDraft, patch: Parameters<typeof editEntry>[2]) => {

@@ -28,8 +28,24 @@ const E2 = '22222222-2222-4222-8222-222222222222';
 const WI_PROJECT = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 const WI_INTERNAL = 'bbbbbbbbbbbbbbbbbbbbbbbb';
 const ITEMS: WireWorkItem[] = [
-  { id: WI_PROJECT, name: 'Acme web', kind: 'project', cortexKey: 'acme/web', clientId: null },
-  { id: WI_INTERNAL, name: 'Admin', kind: 'internal', cortexKey: null, clientId: null },
+  {
+    id: WI_PROJECT,
+    name: 'Acme web',
+    kind: 'project',
+    cortexKey: 'acme/web',
+    clientId: null,
+    parentId: null,
+    month: null,
+  },
+  {
+    id: WI_INTERNAL,
+    name: 'Admin',
+    kind: 'internal',
+    cortexKey: null,
+    clientId: null,
+    parentId: null,
+    month: null,
+  },
 ];
 
 const values = (over: Partial<EntryValues> = {}): EntryValues => ({

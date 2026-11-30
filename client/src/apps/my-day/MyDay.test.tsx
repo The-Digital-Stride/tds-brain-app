@@ -972,11 +972,64 @@ describe('projects and tasks', () => {
     fireEvent.change(f.getByLabelText('Find a project or task'), { target: { value: 'website home' } });
     const list = f.getByRole('list', { name: 'Matches' });
     const buttons = within(list).getAllByRole('button');
-    expect(buttons.map((b) => b.textContent)).toEqual(['Acme website build › Homepage design']);
+    // No client names here (an older Toolbox): a flat list, the task under its project, named in full for a screen reader.
+    expect(buttons.map((b) => b.textContent)).toEqual(['Homepage design']);
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Acme website build › Homepage design',
+    ]);
     fireEvent.click(buttons[0] as HTMLElement);
     expect((f.getByLabelText('Work item') as HTMLSelectElement).value).toBe('wi-2');
     expect((f.getByLabelText('Task') as HTMLSelectElement).value).toBe('tk-build');
     expect((f.getByLabelText('Find a project or task') as HTMLInputElement).value).toBe('');
+  });
+
+  const withClients = () => {
+    const client = (id: string) =>
+      id === 'wi-1' || id === 'wi-2' || id.startsWith('tk-') ? 'Brightside Dental' : 'Northwind Heating';
+    api.timeWorkItems.mockResolvedValue({
+      items: [...WORK_ITEMS, ...MANY, ...TASK_ITEMS].map((w) => ({
+        ...w,
+        clientName: w.id === 'wi-3' ? null : client(w.id),
+      })),
+      stale: false,
+      fetchedAt: '2026-11-28T08:00:00Z',
+    });
+  };
+
+  it('groups the Work item field by client with optgroups, No client last', async () => {
+    withClients();
+    const f = await open();
+    const select = f.getByLabelText('Work item') as HTMLSelectElement;
+    const groups = Array.from(select.querySelectorAll('optgroup'));
+    expect(groups.map((g) => g.label)).toEqual(['Brightside Dental', 'Northwind Heating', 'No client']);
+    expect(Array.from(groups[0]?.querySelectorAll('option') ?? []).map((o) => o.textContent)).toEqual([
+      'Acme retainer',
+      'Acme website build',
+    ]);
+  });
+
+  it('search by client name lists its projects with tasks under them, in a labelled group', async () => {
+    withClients();
+    const f = await open();
+    fireEvent.change(f.getByLabelText('Find a project or task'), { target: { value: 'brightside' } });
+    const group = within(f.getByRole('list', { name: 'Matches' })).getByRole('group', {
+      name: 'Brightside Dental',
+    });
+    const names = within(group)
+      .getAllByRole('button')
+      .map((b) => b.textContent);
+    expect(names).toEqual([
+      'Acme retainer',
+      'November SEO',
+      'Reporting',
+      'Acme website build',
+      'Homepage design',
+    ]);
+    expect(within(group).queryByText('Northwind Heating')).toBeNull();
+    // The client heading is not a button, so it cannot be picked.
+    expect(f.queryByRole('button', { name: 'Brightside Dental' })).toBeNull();
+    fireEvent.click(f.getByRole('button', { name: 'Acme website build › Homepage design' }));
+    expect((f.getByLabelText('Task') as HTMLSelectElement).value).toBe('tk-build');
   });
 
   it('hides search with 8 or fewer projects', async () => {

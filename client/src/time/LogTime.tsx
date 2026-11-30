@@ -6,6 +6,7 @@ import {
   MINUTES_PER_DAY,
 } from '../../../shared/time-contract.ts';
 import { api } from '../api.ts';
+import { ProjectOptions } from '../apps/my-day/ProjectOptions.tsx';
 import { minutesError, START_ERROR } from '../apps/my-day/words.ts';
 import { projectOf, tasksFor, topLevel } from '../apps/my-day/workItems.ts';
 import { Confirm } from '../shell/Confirm.tsx';
@@ -381,11 +382,7 @@ function Form({
         >
           <option value="">None (choose later in My day)</option>
           {orphan ? <option value={workItemId ?? ''}>Closed in Toolbox</option> : null}
-          {options.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.name}
-            </option>
-          ))}
+          <ProjectOptions projects={options} items={items} />
         </select>
       </div>
       {taskOptions.length > 0 ? (

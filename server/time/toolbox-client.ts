@@ -115,6 +115,9 @@ function isIsoInstant(v: unknown): v is string {
   return typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v));
 }
 
+/** The longest client name Cortex accepts from Toolbox. */
+const CLIENT_NAME_MAX = 200;
+
 function nullableString(v: unknown): v is string | null {
   return v === null || typeof v === 'string';
 }
@@ -139,7 +142,22 @@ function workItem(v: unknown): WireWorkItem | null {
   if (!nullableString(cortexKey) || !nullableString(clientId)) return null;
   if (!nullableString(parentId) || parentId === '') return null;
   if (month !== null && (typeof month !== 'string' || !MONTH_PATTERN.test(month))) return null;
-  return { id, name, kind: kind as WireWorkItem['kind'], cortexKey, clientId, parentId, month };
+  // `clientName` is optional: an older Toolbox omits it, so the key stays off the item. A name that isn't a
+  // string, or is too long, is read as null: a bad name never hides the work item (or its tasks).
+  const sent = v.clientName;
+  const clientName =
+    sent === undefined ? undefined : typeof sent === 'string' && sent.length <= CLIENT_NAME_MAX ? sent : null;
+  const item: WireWorkItem = {
+    id,
+    name,
+    kind: kind as WireWorkItem['kind'],
+    cortexKey,
+    clientId,
+    parentId,
+    month,
+  };
+  if (clientName !== undefined) item.clientName = clientName;
+  return item;
 }
 
 /** Valid items, then only tasks whose parent is a listed top-level item (two levels only, decision 16). */

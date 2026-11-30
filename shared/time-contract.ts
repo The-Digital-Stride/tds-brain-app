@@ -110,6 +110,11 @@ export interface WireWorkItem {
   parentId: string | null;
   /** A retainer task's month (`YYYY-MM`, from monday's End Date), else null. */
   month: string | null;
+  /**
+   * The client's name, for grouping pickers by client (a task carries its parent's). Null for an item with no
+   * client. Optional: an older Toolbox omits it, and Cortex then groups under "No client" or shows a flat list.
+   */
+  clientName?: string | null;
 }
 
 /** Every closed duplicate and the item it went into, chains already resolved by Toolbox. */

@@ -24,6 +24,37 @@
     max-height: 12rem;
     overflow-y: auto;
   }
+  .myday-match-group > ul {
+    clear: both;
+  }
+  .myday-matches ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .myday-match-group {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .myday-match-client {
+    float: left;
+    width: 100%;
+    margin: var(--sp-8) 0 0;
+    padding: 0 var(--sp-8);
+    font-size: var(--fs-small);
+    font-weight: 600;
+    color: var(--ink-soft);
+  }
+  .myday-match-project {
+    display: block;
+    padding: var(--sp-8);
+    color: var(--ink-soft);
+  }
+  .myday-matches .myday-match-tasks {
+    padding-left: var(--sp-16);
+  }
   .myday-match {
     display: block;
     width: 100%;

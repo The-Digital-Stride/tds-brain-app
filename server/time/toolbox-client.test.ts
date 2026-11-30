@@ -264,6 +264,7 @@ describe('workItems', () => {
     clientId: null,
     parentId: null,
     month: null,
+    clientName: 'Acme Ltd',
   };
   const task = {
     ...project,
@@ -313,6 +314,31 @@ describe('workItems', () => {
     const { parentId: _p, month: _m, ...old } = project;
     const { c } = client(() => json(200, { items: [old] }));
     expect(await c.workItems()).toEqual({ ok: true, value: { items: [project], merged: [] } });
+  });
+
+  it('keeps clientName as a string or null, and reads an absent one as undefined (older Toolbox)', async () => {
+    const none = { ...project, id: 'w6', clientName: null };
+    const { clientName: _c, ...older } = { ...project, id: 'w7' };
+    const { c } = client(() => json(200, { items: [project, none, older], merged: [] }));
+    const got = await c.workItems();
+    expect(got.ok && got.value.items.map((i) => i.clientName)).toEqual(['Acme Ltd', null, undefined]);
+  });
+
+  it('keeps an item whose clientName is not a string or is over 200 characters, with no client name', async () => {
+    const items = [
+      project,
+      { ...project, id: 'b1', clientName: 7 },
+      { ...project, id: 'b2', clientName: 'x'.repeat(201) },
+      { ...project, id: 'ok', clientName: 'x'.repeat(200) },
+    ];
+    const { c } = client(() => json(200, { items, merged: [] }));
+    const got = await c.workItems();
+    expect(got.ok && got.value.items.map((i) => [i.id, i.clientName?.length ?? i.clientName])).toEqual([
+      ['w1', 8],
+      ['b1', null],
+      ['b2', null],
+      ['ok', 200],
+    ]);
   });
 
   it('one malformed merge row fails the whole call, never a partial map', async () => {

@@ -70,6 +70,29 @@ const failureText = (err: unknown): string =>
 let state = initial();
 const listeners = new Set<() => void>();
 let dayToken = 0;
+let shown = false;
+let statusRead: Promise<boolean> | null = null;
+
+async function readStatus(): Promise<boolean> {
+  try {
+    // Known and not connected (not-connected, pending or lost): only a change from that counts as newly connected.
+    const was = state.status !== null && !connected(state.status);
+    try {
+      const status = await api.timeStatus();
+      set({ status, statusError: null });
+      if (!(was && connected(status))) return false;
+      await myDay.loadWorkItems(true);
+      if (!shown || !state.date) return false;
+      await myDay.loadDay(state.date);
+      return true;
+    } catch (err) {
+      set({ statusError: failureText(err) });
+      return false;
+    }
+  } finally {
+    statusRead = null;
+  }
+}
 
 function set(patch: Partial<MyDayState>): void {
   state = { ...state, ...patch };
@@ -91,26 +114,29 @@ export const myDay = {
   },
   reset(): void {
     dayToken++;
+    shown = false;
+    statusRead = null;
     state = initial();
     for (const l of listeners) l();
   },
 
-  /** Reads the status; true when it is now connected and wasn't (the caller then reloads). */
-  async loadStatus(): Promise<boolean> {
-    const was = connected(state.status);
-    try {
-      const status = await api.timeStatus();
-      set({ status, statusError: null, date: state.date ?? status.today });
-      const now = connected(status);
-      if (now && !was) {
-        await myDay.loadWorkItems(true);
-        if (state.date) await myDay.loadDay(state.date);
-      }
-      return now && !was;
-    } catch (err) {
-      set({ statusError: failureText(err) });
-      return false;
-    }
+  /** Tells the store whether the My day screen is on show (the day is only reloaded for a screen that is). */
+  setOpen(open: boolean): void {
+    shown = open;
+  },
+
+  /**
+   * Reads the status; true when it also reloaded the day on show. One read runs at a time: a second caller
+   * shares it (`fresh` waits for it and reads again, for after a change such as Connect). The global poll
+   * never chooses the day; `open` (My day opening) does, defaulting to today. A change from a known
+   * not-connected, lost or pending state to connected reloads the work items, and the day only when My day is on show.
+   */
+  async loadStatus(opts: { open?: boolean; fresh?: boolean } = {}): Promise<boolean> {
+    if (statusRead && opts.fresh) await statusRead;
+    if (!statusRead) statusRead = readStatus();
+    const reloaded = await statusRead;
+    if (opts.open && state.date === null && state.status) set({ date: state.status.today });
+    return reloaded;
   },
 
   async loadWorkItems(refresh = false): Promise<void> {
@@ -220,7 +246,7 @@ export const myDay = {
           break;
         case 'not-connected':
           set({ day, notice: { tone: 'warn', text: answer.message } });
-          void myDay.loadStatus();
+          void myDay.loadStatus({ fresh: true });
           break;
         default:
           set({ day, notice: { tone: 'warn', text: CONFIRM_NOTICES.notSent } });
@@ -232,14 +258,17 @@ export const myDay = {
     }
   },
 
-  async connect(): Promise<void> {
+  /** Asks Toolbox for a connection; true when it started. A failure is also put on My day as a notice. */
+  async connect(): Promise<boolean> {
     set({ notice: null });
     try {
       const { url } = await api.timeConnect();
       set({ connectUrl: url });
-      await myDay.loadStatus();
+      await myDay.loadStatus({ fresh: true });
+      return true;
     } catch (err) {
       set({ notice: { tone: 'error', text: failureText(err) } });
+      return false;
     }
   },
 

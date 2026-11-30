@@ -89,6 +89,20 @@ function setTimer(next: TimerState): void {
   set({ timer: next, ...(said ? { announce: said } : {}) });
 }
 
+/** Takes what My day's status says (`connected`, today, the earliest day); loads the links when newly connected. */
+function followMyDay(): void {
+  const status = myDay.get().status;
+  if (!status) return;
+  const connected = status.connection.state === 'connected';
+  const became = connected && state.connected !== true;
+  if (connected === state.connected && status.today === state.today && status.earliest === state.earliest)
+    return;
+  set({ connected, today: status.today, earliest: status.earliest });
+  if (became) void time.loadLinks();
+}
+// Whoever reads the status (My day, Connect, Disconnect, the poll) updates both at once.
+myDay.subscribe(followMyDay);
+
 /** After time lands in a day, a My day that is already on screen (and not being edited) reads it again. */
 function refreshMyDay(): void {
   const mine = myDay.get();
@@ -108,16 +122,13 @@ export const time = {
     for (const l of listeners) l();
   },
 
-  /** Reads the status; says whether Toolbox is connected. A failure leaves what was known. */
+  /**
+   * Reads the status. There is one copy, in My day's store (which also reloads the work items and the day when
+   * Toolbox becomes connected); `connected` follows it. A failure leaves what was known.
+   */
   async loadStatus(): Promise<void> {
-    try {
-      const status = await api.timeStatus();
-      const connected = status.connection.state === 'connected';
-      set({ connected, today: status.today, earliest: status.earliest });
-      if (connected) void time.loadLinks();
-    } catch {
-      // Hidden or unchanged: nothing here is worth a message.
-    }
+    await myDay.loadStatus();
+    followMyDay();
   },
 
   /** `GET timer`: also the server's heartbeat, so it is called about every 30 seconds. */
@@ -130,11 +141,11 @@ export const time = {
   },
 
   /**
-   * One poll round: a status check until Toolbox is connected, then the timer. The timer is read whatever the
+   * One poll round: the status (whatever the state, so a lost connection is noticed), then the timer. The timer is read whatever the
    * connection, so a running timer always shows on the bar; only the Start timer and Log time buttons need Toolbox.
    */
   async poll(): Promise<void> {
-    if (state.connected !== true) await time.loadStatus();
+    await time.loadStatus();
     await time.loadTimer();
   },
 

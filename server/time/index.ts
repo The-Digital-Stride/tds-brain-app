@@ -134,7 +134,12 @@ export interface TimeServiceDeps {
   log?: (line: string) => void;
   /** Timer heartbeat period in ms (tests pass 0 to turn it off). */
   timerHeartbeatMs?: number;
+  /** How often `status` checks in the background that Toolbox still accepts the connection (default 5 minutes). */
+  connectionCheckMs?: number;
 }
+
+/** A connected status checks Toolbox at most this often, so a revoked or expired connection is noticed. */
+export const CONNECTION_CHECK_MS = 5 * 60_000;
 
 function serviceError(code: TimeServiceError['code'], message: string): TimeServiceError {
   return { code, message };
@@ -564,7 +569,29 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
     return answer.ok ? answer.value : null;
   }
 
+  let lastCheck: number | null = null;
+  let checking = false;
+
+  /**
+   * Asks Toolbox for today's day (the lightest signed call) so a 401 marks the connection lost without waiting
+   * for a real call. Runs in the background, never delays `status`, and any other failure changes nothing.
+   */
+  function checkConnection(): void {
+    const every = deps.connectionCheckMs ?? CONNECTION_CHECK_MS;
+    const at = now().getTime();
+    if (checking || (lastCheck !== null && at - lastCheck < every)) return;
+    checking = true;
+    lastCheck = at;
+    void client
+      .readDay(range().today)
+      .catch(() => undefined)
+      .finally(() => {
+        checking = false;
+      });
+  }
+
   async function status(): Promise<TimeStatus> {
+    if (connection.state().state === 'connected') checkConnection();
     return { connection: connection.state(), address: connection.address(), ...range() };
   }
 

@@ -18,14 +18,19 @@ const api = vi.hoisted(() => ({
   timeProjectLinks: vi.fn(),
   timeWorkItems: vi.fn(),
   timeDay: vi.fn(),
+  timeConnect: vi.fn(),
 }));
 const who = vi.hoisted(() => ({ role: 'owner' as string }));
 vi.mock('../api.ts', () => ({ api }));
-vi.mock('../store.tsx', () => ({ useStore: () => ({ boot: { identity: { role: who.role } } }) }));
+const openSettings = vi.hoisted(() => vi.fn());
+vi.mock('../store.tsx', () => ({
+  useStore: () => ({ boot: { identity: { role: who.role } }, openSettings }),
+}));
 
-const { TimerBar, TIMER_POLL_MS } = await import('./TimerBar.tsx');
+const { TimerBar, TIMER_POLL_MS, PENDING_POLL_MS, PENDING_POLL_FOR_MS } = await import('./TimerBar.tsx');
 const { LogTimeForm, TimeButtons, TimeLogged } = await import('./LogTime.tsx');
 const { time } = await import('./store.ts');
+const { myDay } = await import('../apps/my-day/store.ts');
 const { TIME_ROLES } = await import('./access.ts');
 const { APPS } = await import('../shell/apps.ts');
 
@@ -56,6 +61,8 @@ const idleAnswer = (over = {}) => ({ timer: { state: 'idle' }, saved: [], overla
 
 beforeEach(() => {
   time.reset();
+  myDay.reset();
+  openSettings.mockReset();
   for (const fn of Object.values(api)) fn.mockReset();
   who.role = 'owner';
   api.timeStatus.mockResolvedValue(status());
@@ -225,13 +232,14 @@ describe('the timer bar', () => {
     expect(time.get().connected).toBe(false);
   });
 
-  it('shows nothing while idle and not connected', async () => {
+  it('shows no timer while idle and not connected (only the connection strip)', async () => {
     api.timeStatus.mockResolvedValue(
-      status({ connection: { state: 'not-connected', pending: false } as never }),
+      status({ connection: { state: 'not-connected', origin: 'https://t.example', pending: false } }),
     );
     render(<TimerBar />);
     await waitFor(() => expect(api.timeTimer).toHaveBeenCalled());
-    expect(screen.queryByRole('region')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Timer' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Toolbox connection' })).toBeTruthy();
   });
 
   it('does not take the keyboard from someone typing when the question appears', async () => {
@@ -534,5 +542,232 @@ describe('the stylesheets', () => {
     expect(t).toMatch(/\.timer-zone \{[^}]*background: var\(--navy\)/);
     expect(t).toMatch(/\.timer-dot \{[^}]*animation: timer-pulse/);
     expect(t).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.timer-dot \{\s*animation: none/);
+  });
+});
+
+describe('watching the Toolbox connection', () => {
+  const origin = 'https://toolbox.example';
+  const states = {
+    lost: { state: 'lost', origin, reason: 'expired' },
+    notConnected: { state: 'not-connected', origin, pending: false },
+    waiting: { state: 'not-connected', origin, pending: true },
+    noAddress: { state: 'no-address' },
+    soon: { state: 'connected', origin, expiresAt: '2026-12-01T00:00:00Z', reconnectSoon: true },
+  } as const;
+  const asStatus = (c: (typeof states)[keyof typeof states]) => status({ connection: c as never });
+  const strip = () => screen.queryByRole('region', { name: 'Toolbox connection' });
+
+  it('reads the status on every poll, whatever the state', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<TimerBar />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    const first = api.timeStatus.mock.calls.length;
+    expect(first).toBe(1);
+    expect(time.get().connected).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(TIMER_POLL_MS);
+    });
+    expect(api.timeStatus.mock.calls.length).toBe(first + 1);
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(api.timeStatus.mock.calls.length).toBe(first + 2);
+  });
+
+  it('while waiting for Allow, reads the status every 2 seconds, then the strip and My day follow', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.timeStatus.mockResolvedValue(asStatus(states.waiting));
+    render(<TimerBar />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(strip()?.textContent).toContain('Waiting for you to press Allow in Toolbox.');
+    const before = api.timeStatus.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PENDING_POLL_MS * 3 + 100);
+    });
+    expect(api.timeStatus.mock.calls.length).toBeGreaterThanOrEqual(before + 3);
+    api.timeStatus.mockResolvedValue(status());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PENDING_POLL_MS + 100);
+    });
+    expect(strip()).toBeNull();
+    expect(time.get().connected).toBe(true);
+    expect(myDay.get().status?.connection.state).toBe('connected');
+    expect(api.timeWorkItems).toHaveBeenCalled();
+  });
+
+  it('stops asking every 2 seconds after 10 minutes', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.timeStatus.mockResolvedValue(asStatus(states.waiting));
+    render(<TimerBar />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PENDING_POLL_FOR_MS + 5000);
+    });
+    const after = api.timeStatus.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PENDING_POLL_MS * 5);
+    });
+    expect(api.timeStatus.mock.calls.length).toBe(after);
+  });
+
+  it('a connection that goes from connected to lost updates the strip and My day', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<TimerBar />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(strip()).toBeNull();
+    expect(time.get().connected).toBe(true);
+    api.timeStatus.mockResolvedValue(asStatus(states.lost));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(TIMER_POLL_MS);
+    });
+    expect(strip()?.textContent).toContain('Cortex has lost its Toolbox connection');
+    expect(time.get().connected).toBe(false);
+    expect(myDay.get().status?.connection.state).toBe('lost');
+  });
+
+  it('shows the right words and button for each state', async () => {
+    const cases: [keyof typeof states, string, string | null][] = [
+      ['lost', "Cortex has lost its Toolbox connection, so your time isn't being sent.", 'Reconnect'],
+      [
+        'notConnected',
+        "Cortex isn't connected to Toolbox, so your time isn't being sent.",
+        'Connect to Toolbox',
+      ],
+      ['waiting', 'Waiting for you to press Allow in Toolbox.', null],
+      ['noAddress', 'Add the Toolbox address in Settings to record time.', 'Open Settings'],
+      ['soon', 'Your Toolbox connection runs out soon.', 'Reconnect'],
+    ];
+    for (const [key, words, button] of cases) {
+      cleanup();
+      time.reset();
+      myDay.reset();
+      api.timeStatus.mockResolvedValue(asStatus(states[key]));
+      render(<TimerBar />);
+      await waitFor(() => expect(strip()).not.toBeNull());
+      expect(strip()?.textContent).toContain(words);
+      if (button) expect(within(strip() as HTMLElement).getByRole('button', { name: button })).toBeTruthy();
+      else expect(within(strip() as HTMLElement).queryByRole('button')).toBeNull();
+      // Announced once, by the live region, with the same words.
+      expect(screen.getByTestId('connection-status').textContent).toBe(words);
+    }
+  });
+
+  it('Connect asks Toolbox, and the waiting strip then offers the link', async () => {
+    api.timeStatus.mockResolvedValue(asStatus(states.notConnected));
+    api.timeConnect.mockResolvedValue({ url: 'https://toolbox.example/time-connect?x=1' });
+    render(<TimerBar />);
+    const button = await screen.findByRole('button', { name: 'Connect to Toolbox' });
+    api.timeStatus.mockResolvedValue(asStatus(states.waiting));
+    fireEvent.click(button);
+    const link = await screen.findByRole('link', { name: 'Open Toolbox yourself' });
+    expect(link.getAttribute('href')).toBe('https://toolbox.example/time-connect?x=1');
+    expect(api.timeConnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('Connect failing says so in the strip', async () => {
+    api.timeStatus.mockResolvedValue(asStatus(states.notConnected));
+    api.timeConnect.mockRejectedValue(new Error('Toolbox said no'));
+    render(<TimerBar />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Connect to Toolbox' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe("Couldn't start the connection. Try again.");
+    expect(strip()?.contains(alert)).toBe(true);
+    // The button is still there to try again.
+    expect(within(strip() as HTMLElement).getByRole('button', { name: 'Connect to Toolbox' })).toBeTruthy();
+  });
+
+  describe('focus', () => {
+    it('Connect pressed by keyboard: the button goes, focus moves to the strip message', async () => {
+      api.timeStatus.mockResolvedValue(asStatus(states.notConnected));
+      api.timeConnect.mockResolvedValue({ url: 'https://toolbox.example/time-connect?x=1' });
+      render(<TimerBar />);
+      const button = await screen.findByRole('button', { name: 'Connect to Toolbox' });
+      act(() => button.focus());
+      api.timeStatus.mockResolvedValue(asStatus(states.waiting));
+      fireEvent.click(button);
+      await screen.findByRole('link', { name: 'Open Toolbox yourself' });
+      const text = (strip() as HTMLElement).querySelector('.conn-text');
+      await waitFor(() => expect(document.activeElement).toBe(text));
+      expect(text?.getAttribute('tabindex')).toBe('-1');
+    });
+
+    it('does not take focus when the keyboard was elsewhere', async () => {
+      api.timeStatus.mockResolvedValue(asStatus(states.notConnected));
+      api.timeConnect.mockResolvedValue({ url: 'https://toolbox.example/time-connect?x=1' });
+      render(<TimerBar />);
+      const button = await screen.findByRole('button', { name: 'Connect to Toolbox' });
+      api.timeStatus.mockResolvedValue(asStatus(states.waiting));
+      fireEvent.click(button);
+      await screen.findByRole('link', { name: 'Open Toolbox yourself' });
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('the strip going entirely (with no timer) sends focus to the main area', async () => {
+      api.timeStatus.mockResolvedValue(asStatus(states.lost));
+      api.timeConnect.mockResolvedValue({ url: 'https://toolbox.example/time-connect?x=1' });
+      render(
+        <>
+          <TimerBar />
+          <main id="main" tabIndex={-1} />
+        </>,
+      );
+      const button = await screen.findByRole('button', { name: 'Reconnect' });
+      act(() => button.focus());
+      api.timeStatus.mockResolvedValue(status());
+      fireEvent.click(button);
+      await waitFor(() => expect(strip()).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(document.getElementById('main')));
+    });
+
+    it('the strip going while a timer keeps the bar up sends focus to Stop', async () => {
+      api.timeStatus.mockResolvedValue(asStatus(states.lost));
+      api.timeTimer.mockResolvedValue(running());
+      api.timeConnect.mockResolvedValue({ url: 'https://toolbox.example/time-connect?x=1' });
+      render(
+        <>
+          <TimerBar />
+          <main id="main" tabIndex={-1} />
+        </>,
+      );
+      const button = await screen.findByRole('button', { name: 'Reconnect' });
+      await screen.findByRole('button', { name: 'Stop' });
+      act(() => button.focus());
+      api.timeStatus.mockResolvedValue(status());
+      fireEvent.click(button);
+      await waitFor(() => expect(strip()).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stop' })));
+    });
+  });
+
+  it('Open Settings goes to the address field', async () => {
+    api.timeStatus.mockResolvedValue(asStatus(states.noAddress));
+    render(<TimerBar />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Settings' }));
+    expect(openSettings).toHaveBeenCalledWith('general', 'toolbox-address');
+  });
+
+  it('is hidden when connected normally', async () => {
+    render(<TimerBar />);
+    await waitFor(() => expect(api.timeStatus).toHaveBeenCalled());
+    expect(strip()).toBeNull();
+    expect(screen.getByTestId('connection-status').textContent).toBe('');
+  });
+
+  it('is hidden for the team role, which reads no status', async () => {
+    who.role = 'member';
+    api.timeStatus.mockResolvedValue(asStatus(states.lost));
+    const { container } = render(<TimerBar />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(strip()).toBeNull();
+    expect(container.innerHTML).toBe('');
+    expect(api.timeStatus).not.toHaveBeenCalled();
   });
 });

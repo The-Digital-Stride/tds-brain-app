@@ -144,4 +144,49 @@ describe('bump-version', () => {
     expect(subject()).toBe('chore(release): v0.2.1');
     expect(bump('--pre-push').code).toBe(0);
   });
+
+  it('with --ci, releases changes already on GitHub (a PR merged there) and writes the version out', () => {
+    const remote = join(dir, 'remote.git');
+    execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote], { env: ENV });
+    git('remote', 'add', 'origin', remote);
+    commitFile('a', 'feat: merged on GitHub');
+    git('push', '-q', '-u', 'origin', 'main');
+    const out = join(dir, 'github-output');
+    writeFileSync(out, '');
+    const r = spawnSync(process.execPath, [SCRIPT, '--ci'], {
+      cwd: repo,
+      env: { ...ENV, GITHUB_OUTPUT: out },
+      encoding: 'utf8',
+    });
+    expect(r.status).toBe(0);
+    expect(subject()).toBe('chore(release): v0.3.0');
+    expect(readFileSync(out, 'utf8')).toBe('version=0.3.0\n');
+    // Run again with nothing new: no second release, nothing written out.
+    writeFileSync(out, '');
+    spawnSync(process.execPath, [SCRIPT, '--ci'], { cwd: repo, env: { ...ENV, GITHUB_OUTPUT: out } });
+    expect(subject()).toBe('chore(release): v0.3.0');
+    expect(readFileSync(out, 'utf8')).toBe('');
+  });
+
+  it('never takes a merge commit for the last release (GitHub puts the PR title, chore(release), in its body)', () => {
+    // A feature lands on main while a release PR is open; the release PR is then merged on top of it.
+    git('checkout', '-q', '-b', 'release/v0.2.1');
+    commitFile('r', 'chore(release): v0.2.1');
+    git('checkout', '-q', 'main');
+    commitFile('b', 'feat: landed during the release');
+    git(
+      'merge',
+      '-q',
+      '--no-ff',
+      'release/v0.2.1',
+      '-m',
+      'Merge pull request #9 from x/release/v0.2.1',
+      '-m',
+      'chore(release): v0.2.1',
+    );
+    const r = bump('--ci');
+    expect(r.code).toBe(0);
+    expect(subject()).toBe('chore(release): v0.3.0');
+    expect(readFileSync(join(repo, 'CHANGELOG.md'), 'utf8')).toContain('landed during the release');
+  });
 });

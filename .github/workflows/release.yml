@@ -1,0 +1,63 @@
+# Version bump for pull requests merged on GitHub.
+#
+# The local git hooks (.githooks) bump the version when a branch is merged on a Mac, but a PR merged on
+# GitHub runs no hook, so main kept the old version and Cortex's Update button never offered the change.
+# After every push to main this runs the same rules (scripts/bump-version.ts --ci). When a feat, fix,
+# perf or refactor landed since the last release, it opens a release PR holding only package.json and
+# CHANGELOG.md and merges it. Otherwise it does nothing.
+#
+# It can't loop: a merge made with the workflow's own token starts no new workflow run, and a release
+# commit is never counted as a change.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+# One release at a time, never cancelled, so two quick merges can't both claim the same version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The newest main (not the commit that started this run), with full history to find the last release.
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Make the release commit if one is due
+        id: bump
+        env:
+          # The changelog date is the UK date.
+          TZ: Europe/London
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          node scripts/bump-version.ts --ci
+
+      - name: Open and merge the release PR
+        if: steps.bump.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          branch="release/v$VERSION"
+          # --force only touches this release branch (a re-run after a failure replaces its own leftover).
+          git push --force origin "HEAD:refs/heads/$branch"
+          gh pr view "$branch" --json state --jq .state 2>/dev/null | grep -qx OPEN ||
+            gh pr create --base main --head "$branch" --title "chore(release): v$VERSION" \
+              --body "Automatic release after a pull request was merged on GitHub: the version and changelog only."
+          gh pr merge "$branch" --merge --delete-branch

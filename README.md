@@ -170,6 +170,11 @@ If something reaches `main` without a hook running (a cherry-pick, say), pushing
 release commit and stops; push again to include it. On `main` the newest commit is usually the release,
 so make a new commit for a fix rather than `git commit --amend`.
 
+A pull request merged on GitHub runs no hook, so the **Release** workflow (`.github/workflows/release.yml`)
+does it there: after each push to `main` it runs `scripts/bump-version.ts --ci`, and if a release is due
+it opens a `release/vX.Y.Z` pull request holding only `package.json` and `CHANGELOG.md` and merges it.
+Don't add a release commit to a task branch by hand; the workflow makes it once the PR is merged.
+
 `pnpm install` turns the hooks on (`git config core.hooksPath .githooks`). Set `SKIP_VERSION_BUMP=1`
 to skip them for one commit, merge or push.
 

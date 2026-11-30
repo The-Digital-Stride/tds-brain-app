@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import type { TimerState } from '../../../shared/time-contract.ts';
 import { useMyDay } from '../apps/my-day/store.ts';
 import { Confirm } from '../shell/Confirm.tsx';
 import { useNow } from '../shell/useNow.ts';
@@ -49,10 +50,17 @@ function useTimePolling(enabled: boolean): void {
   }, [enabled]);
 }
 
+/** How long the zone stays on screen after the timer goes, so its slide-out can play (time.css: .34s). */
+export const LEAVE_MS = 340;
+
+type Running = Extract<TimerState, { state: 'running' }>;
+type Notice = ReturnType<typeof useTime>['notice'];
+
 /**
- * The timer bar (decisions 10 and 24, plan 2026-11-30-time-log-and-timer). Shown on every screen while a timer
- * runs or waits for an answer. It sits above the desk in its own row and tells the desk its height
- * (`--timer-bar-h`), so it pushes the page down and never covers it. Only the start and stop are announced.
+ * The timer zone (decisions 6 to 8, plan 2026-11-30-timer-chip-pause). Shown on every screen while a timer runs or
+ * waits for an answer. It sits in the column right of the rail, above the drawers and the page, and tells the
+ * desk its height (`--timer-bar-h`), so the floating panels start below it. Only the start and stop are announced.
+ * When the timer goes the zone stays a moment, so its slide-out can play.
  */
 export function TimerBar({ inert }: { inert?: boolean }) {
   const allowed = useTimeAllowed();
@@ -66,11 +74,49 @@ export function TimerBar({ inert }: { inert?: boolean }) {
   const strip = allowed ? stripKind(mine.status) : null;
   const shown = allowed && (s.timer.state !== 'idle' || s.notice !== null || strip !== null);
 
-  // Tells the desk how tall the bar is, so the page below shrinks to fit instead of sliding under it.
+  // What the zone held while it was shown, so the slide-out still has something to show.
+  const last = useRef<{ timer: Running | null; notice: Notice; strip: typeof strip }>({
+    timer: null,
+    notice: null,
+    strip: null,
+  });
+  if (shown) {
+    last.current = {
+      timer: s.timer.state === 'running' ? s.timer : null,
+      notice: s.notice,
+      strip,
+    };
+  }
+  const held = shown
+    ? { timer: s.timer.state === 'running' ? s.timer : null, notice: s.notice, strip }
+    : last.current;
+
+  // Mounted while shown and for LEAVE_MS after; open is the slide's end state (closed for a frame on the way in).
+  const [mounted, setMounted] = useState(shown);
+  const [open, setOpen] = useState(shown);
+  useEffect(() => {
+    if (shown) {
+      setMounted(true);
+      let inner = 0;
+      const outer = requestAnimationFrame(() => {
+        inner = requestAnimationFrame(() => setOpen(true));
+      });
+      return () => {
+        cancelAnimationFrame(outer);
+        cancelAnimationFrame(inner);
+      };
+    }
+    setOpen(false);
+    const id = setTimeout(() => setMounted(false), LEAVE_MS);
+    return () => clearTimeout(id);
+  }, [shown]);
+  const present = shown || mounted;
+
+  // Tells the desk how tall the zone is, so the floating panels start below it. The height follows the slide.
   useEffect(() => {
     const el = zone.current;
     const root = document.documentElement;
-    if (!shown || !el) {
+    if (!present || !el) {
       root.style.removeProperty('--timer-bar-h');
       return;
     }
@@ -106,8 +152,52 @@ export function TimerBar({ inert }: { inert?: boolean }) {
       root.style.removeProperty('--timer-bar-h');
       gone();
     };
-  }, [shown]);
+  }, [present]);
 
+  if (!allowed) return null;
+  return (
+    <>
+      {present ? (
+        <div
+          className="timer-zone"
+          data-open={open && shown ? 'true' : 'false'}
+          ref={zone}
+          inert={inert || !shown}
+        >
+          <div className="timer-zone-in">
+            {held.strip ? <ConnectionStrip kind={held.strip} connectUrl={mine.connectUrl} /> : null}
+            {held.timer ? <RunningChip timer={held.timer} /> : null}
+            {shown && s.timer.state === 'asking' ? <Asking /> : null}
+            {held.notice ? (
+              <div className="notice" data-shape="strip" data-level={held.notice.tone}>
+                <span>{held.notice.text}</span>
+                <button
+                  type="button"
+                  className="btn"
+                  data-variant="quiet"
+                  data-size="small"
+                  onClick={time.dismissNotice}
+                >
+                  Dismiss
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The two visually-hidden status lines: the start and stop sentence, and the connection sentence. They stay
+ * outside the desk (App.tsx), which is inert behind the palette, the viewer and the tour, so they are still announced.
+ */
+export function TimerStatus() {
+  const allowed = useTimeAllowed();
+  const s = useTime();
+  const mine = useMyDay();
+  const strip = allowed ? stripKind(mine.status) : null;
   if (!allowed) return null;
   return (
     <>
@@ -119,57 +209,82 @@ export function TimerBar({ inert }: { inert?: boolean }) {
       <p className="visually-hidden" role="status" data-testid="connection-status">
         {strip ? STRIP_WORDS[strip] : ''}
       </p>
-      {shown ? (
-        <div className="timer-zone" ref={zone} inert={inert}>
-          {strip ? <ConnectionStrip kind={strip} connectUrl={mine.connectUrl} /> : null}
-          {s.timer.state === 'running' ? <Running /> : null}
-          {s.timer.state === 'asking' ? <Asking /> : null}
-          {s.notice ? (
-            <div className="notice" data-shape="strip" data-level={s.notice.tone}>
-              <span>{s.notice.text}</span>
-              <button
-                type="button"
-                className="btn"
-                data-variant="quiet"
-                data-size="small"
-                onClick={time.dismissNotice}
-              >
-                Dismiss
-              </button>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
     </>
   );
 }
 
-function Running() {
+/** The clock: two hands, which turn only while the timer ticks (time.css). */
+function Clock({ ticking }: { ticking: boolean }) {
+  return (
+    <svg className="timer-clock-face" data-ticking={ticking} viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" strokeWidth="2" />
+      <line
+        className="timer-hand timer-hand-short"
+        x1="12"
+        y1="12"
+        x2="12"
+        y2="7.5"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+      />
+      <line
+        className="timer-hand timer-hand-long"
+        x1="12"
+        y1="12"
+        x2="12"
+        y2="4.5"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+      <circle cx="12" cy="12" r="1.4" fill="currentColor" />
+    </svg>
+  );
+}
+
+function RunningChip({ timer }: { timer: Running }) {
   const s = useTime();
   const now = useNow(1000);
-  if (s.timer.state !== 'running') return null;
-  const elapsed = now - Date.parse(s.timer.startedAt);
+  const paused = timer.pausedAt !== null;
+  // Worked time: leaves out finished pauses and the one in progress, so it holds still while paused.
+  const pausedFor = timer.pausedMs + (timer.pausedAt ? Math.max(0, now - Date.parse(timer.pausedAt)) : 0);
+  const elapsed = now - Date.parse(timer.startedAt) - pausedFor;
   return (
-    <section className="timer-bar" aria-label="Timer">
-      <span className="timer-dot" aria-hidden="true" />
-      <span className="timer-label">
-        <span className="timer-what">Timer running</span>
-        <span className="timer-for">{s.timer.label}</span>
-      </span>
+    <section className="timer-chip" aria-label="Timer" data-paused={paused}>
+      <Clock ticking={!paused} />
       {/* Not a live region: the ticking is never announced. */}
       <span className="timer-clock" data-testid="timer-clock">
         {clockWords(elapsed)}
       </span>
-      <button
-        type="button"
-        className="btn"
-        data-size="small"
-        data-timer-stop="true"
-        aria-disabled={s.busy || undefined}
-        onClick={() => void time.stop()}
-      >
-        Stop
-      </button>
+      <span className="timer-for">{timer.label}</span>
+      <span className="timer-chip-btns">
+        <button
+          type="button"
+          className="btn timer-swap"
+          data-size="small"
+          aria-disabled={s.busy || undefined}
+          onClick={() => void (paused ? time.resume() : time.pause())}
+        >
+          {/* Both words stay, stacked in one cell, so the button is as wide as "Resume" whichever shows. */}
+          <span aria-hidden={paused || undefined} data-unused={paused || undefined}>
+            Pause
+          </span>
+          <span aria-hidden={!paused || undefined} data-unused={!paused || undefined}>
+            Resume
+          </span>
+        </button>
+        <button
+          type="button"
+          className="btn"
+          data-size="small"
+          data-timer-stop="true"
+          aria-disabled={s.busy || undefined}
+          onClick={() => void time.stop()}
+        >
+          Stop
+        </button>
+      </span>
     </section>
   );
 }

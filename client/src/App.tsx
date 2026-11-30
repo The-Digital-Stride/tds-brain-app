@@ -34,7 +34,7 @@ import { FULL_WIDTH_AT, useLayerWidth } from './shell/useLayerWidth.ts';
 import { initialChatState, pendingCard } from './state/chat-reducer.ts';
 import { useJustKept } from './state/kept-drafts.ts';
 import { StoreProvider, useStore, useToolSnapshot } from './store.tsx';
-import { TimerBar } from './time/TimerBar.tsx';
+import { TimerBar, TimerStatus } from './time/TimerBar.tsx';
 import { useAdsPreload } from './tools/ad-manager/use-ads-preload.ts';
 import { Tour, useTourOpen } from './tour/index.ts';
 
@@ -193,6 +193,8 @@ function Shell() {
   const modal = drawerModal || panelModal;
   // The file viewer floats over the whole desk, which is out of reach while it shows.
   const viewing = state.viewer !== null;
+  // The palette, the file viewer and the tour take everything on the desk out of reach.
+  const blocked = state.paletteOpen || viewing || touring;
   // The to-do panel (mounted by the To-dos drawer into the slot below): the sheet is out of reach under it. When
   // the drawer floats the panel covers it and the rail as well, so they are out of reach too.
   const todoOpen = state.todoPanel !== null;
@@ -218,85 +220,86 @@ function Shell() {
       <a className="skip-link" href="#main" inert={viewing || touring}>
         Skip to the main content
       </a>
-      {/* Above the desk, in its own row: while a timer runs it pushes the desk down and never covers it. */}
-      <TimerBar inert={state.paletteOpen || viewing || touring} />
-      <div
-        className="desk"
-        data-rail={railShowsNames ? 'wide' : 'icons'}
-        inert={state.paletteOpen || viewing || touring}
-      >
+      <TimerStatus />
+      <div className="desk" data-rail={railShowsNames ? 'wide' : 'icons'} inert={blocked}>
         <Rail inert={modal || todoModal} />
-        {/* A floating panel makes the drawer behind it unreachable too. */}
-        <div className="dock-slot" inert={panelModal || todoModal}>
-          <Dock
-            side="left"
-            open={drawerOpen}
-            label={
-              drawer === 'section'
-                ? (SECTIONS.find((x) => x.id === (state.section ?? lastSection.current))?.title ??
-                  DRAWER_LABELS.section)
-                : DRAWER_LABELS[drawer]
-            }
-            overlay={modes.drawerOverlays}
-            // Closing Help puts back the drawer it replaced.
-            onClose={() => dispatch({ type: state.drawer === 'help' ? 'close-help' : 'close-drawer' })}
-            actions={
-              <>
-                {drawer === 'chats' ? <HelpLink page="chats-drawer" /> : null}
-                {drawer === 'todos' ? <HelpLink page="todos" /> : null}
-                {drawer === 'skills' ? <HelpLink page="skills" /> : null}
-                {drawer === 'section' ? <HelpLink page="workbench" /> : null}
-                {/* New chat is the + at the end of the Chats drawer's Open/Earlier row (ChatsDrawer). */}
-              </>
-            }
-          >
-            <DrawerBody />
-          </Dock>
+        {/* Right of the rail: the timer zone on top, which pushes the drawers and the page down and never covers
+            them, then the drawers and the page in a row of their own. */}
+        <div className="desk-main">
+          <TimerBar />
+          <div className="desk-row">
+            <div className="dock-slot" inert={panelModal || todoModal}>
+              <Dock
+                side="left"
+                open={drawerOpen}
+                label={
+                  drawer === 'section'
+                    ? (SECTIONS.find((x) => x.id === (state.section ?? lastSection.current))?.title ??
+                      DRAWER_LABELS.section)
+                    : DRAWER_LABELS[drawer]
+                }
+                overlay={modes.drawerOverlays}
+                // Closing Help puts back the drawer it replaced.
+                onClose={() => dispatch({ type: state.drawer === 'help' ? 'close-help' : 'close-drawer' })}
+                actions={
+                  <>
+                    {drawer === 'chats' ? <HelpLink page="chats-drawer" /> : null}
+                    {drawer === 'todos' ? <HelpLink page="todos" /> : null}
+                    {drawer === 'skills' ? <HelpLink page="skills" /> : null}
+                    {drawer === 'section' ? <HelpLink page="workbench" /> : null}
+                    {/* New chat is the + at the end of the Chats drawer's Open/Earlier row (ChatsDrawer). */}
+                  </>
+                }
+              >
+                <DrawerBody />
+              </Dock>
+            </div>
+            <main className="sheet" id="main" tabIndex={-1} inert={modal || todoOpen}>
+              <SheetNotices />
+              <SheetContent />
+              <ChatDrawer />
+            </main>
+            {/* Out of reach while the to-do panel is open: on wide screens it sits under the panel and its veil. */}
+            <div className="dock-slot" inert={todoOpen}>
+              <Dock
+                side="right"
+                open={panelShowing}
+                label={panelLabel}
+                overlay={modes.panelOverlays}
+                wide={floats}
+                // Under 640px it fills the window (shell.css), with no grip.
+                width={floats && deskWidth > FULL_WIDTH_AT ? panelLayer.width : undefined}
+                resize={
+                  floats && panelLayer.resizable ? (
+                    <ResizeHandle layer={panelLayer} label={`Resize ${panelLabel.toLowerCase()}`} />
+                  ) : null
+                }
+                head={
+                  PanelHead ? (
+                    <Suspense fallback={null}>
+                      <PanelHead />
+                    </Suspense>
+                  ) : undefined
+                }
+                returnFocus={floats ? sheetApp?.panelReturn : undefined}
+                // Customise Home shuts on its own: This chat's panel stays as the person left it.
+                onClose={homePanel ? closeCustomiseHome : () => dispatch({ type: 'set-panel', open: false })}
+              >
+                {homePanel ? (
+                  <CustomiseHome />
+                ) : AppPanel ? (
+                  <Suspense fallback={null}>
+                    <AppPanel />
+                  </Suspense>
+                ) : (
+                  <Inspector />
+                )}
+              </Dock>
+            </div>
+            {/* The To-dos drawer puts its panel here: beside the dock, because the dock clips what is inside it. */}
+            <div id="todo-panel-slot" className="dock-slot" />
+          </div>
         </div>
-        <main className="sheet" id="main" tabIndex={-1} inert={modal || todoOpen}>
-          <SheetNotices />
-          <SheetContent />
-          <ChatDrawer />
-        </main>
-        {/* Out of reach while the to-do panel is open: on wide screens it sits under the panel and its veil. */}
-        <div className="dock-slot" inert={todoOpen}>
-          <Dock
-            side="right"
-            open={panelShowing}
-            label={panelLabel}
-            overlay={modes.panelOverlays}
-            wide={floats}
-            // Under 640px it fills the window (shell.css), with no grip.
-            width={floats && deskWidth > FULL_WIDTH_AT ? panelLayer.width : undefined}
-            resize={
-              floats && panelLayer.resizable ? (
-                <ResizeHandle layer={panelLayer} label={`Resize ${panelLabel.toLowerCase()}`} />
-              ) : null
-            }
-            head={
-              PanelHead ? (
-                <Suspense fallback={null}>
-                  <PanelHead />
-                </Suspense>
-              ) : undefined
-            }
-            returnFocus={floats ? sheetApp?.panelReturn : undefined}
-            // Customise Home shuts on its own: This chat's panel stays as the person left it.
-            onClose={homePanel ? closeCustomiseHome : () => dispatch({ type: 'set-panel', open: false })}
-          >
-            {homePanel ? (
-              <CustomiseHome />
-            ) : AppPanel ? (
-              <Suspense fallback={null}>
-                <AppPanel />
-              </Suspense>
-            ) : (
-              <Inspector />
-            )}
-          </Dock>
-        </div>
-        {/* The To-dos drawer puts its panel here: beside the dock, because the dock clips what is inside it. */}
-        <div id="todo-panel-slot" className="dock-slot" />
       </div>
       <Palette />
       <FileViewer />

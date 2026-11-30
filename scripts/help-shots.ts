@@ -704,7 +704,7 @@ const SCENES: Record<string, Scene> = {
     await sleep(400);
   },
 
-  // Start timer in My day asks what it is for, then the bar sits above the whole screen. The server holds the real
+  // Start timer in My day asks what it is for, then the green timer slides in above the page. The server holds the real
   // start time and the browser clock is frozen, so the clock is set to exactly 23 minutes 41 seconds after it.
   async 'timer-bar'(page) {
     await openMyDay(page);
@@ -712,7 +712,7 @@ const SCENES: Record<string, Scene> = {
     await page.getByLabel('What is it for?').fill('Update the service pages');
     await page.getByLabel('Work item', { exact: true }).selectOption({ label: 'Northwind Heating: SEO' });
     await page.locator('form.timelog-form').getByRole('button', { name: 'Start timer', exact: true }).click();
-    await page.locator('.timer-bar .timer-clock').waitFor();
+    await page.locator('.timer-chip .timer-clock').waitFor();
     const startedAt = await page.evaluate(async () => {
       const res = await fetch('/api/time/timer');
       return ((await res.json()) as { startedAt: string }).startedAt;

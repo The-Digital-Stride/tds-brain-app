@@ -42,6 +42,8 @@ function fake(): TimeService {
     startTimer: rec('startTimer', { state: 'idle' }),
     stopTimer: rec('stopTimer', { timer: { state: 'idle' }, saved: [], overlapsChat: false }),
     answerTimer: rec('answerTimer', { timer: { state: 'idle' }, saved: [], overlapsChat: false }),
+    pauseTimer: rec('pauseTimer', { state: 'idle' }),
+    resumeTimer: rec('resumeTimer', { state: 'idle' }),
     logTime: rec('logTime', { day: DAY, entryId: 'e1' }),
     projectLinks: rec('projectLinks', { projects: {} }),
     setProjectLink: rec('setProjectLink', { projects: {} }),
@@ -109,6 +111,8 @@ describe('who may use them, through the real gate', () => {
     [TIME_ROUTES.timerStart, 'POST'],
     [TIME_ROUTES.timerStop, 'POST'],
     [TIME_ROUTES.timerAnswer, 'POST'],
+    [TIME_ROUTES.timerPause, 'POST'],
+    [TIME_ROUTES.timerResume, 'POST'],
     [TIME_ROUTES.log, 'POST'],
     [TIME_ROUTES.projectLinks, 'GET'],
   ])('%s answers 404 to a team member and calls nothing', async (path, method) => {
@@ -169,6 +173,25 @@ describe('the timer routes', () => {
     failWith = { code: 'bad-request', message: 'A timer is already running. Stop it first.' };
     expect((await call(TIME_ROUTES.timerStart, 'POST', START)).status).toBe(400);
     expect((await call(TIME_ROUTES.timerStop, 'GET')).status).toBe(405);
+  });
+});
+
+describe('pause and resume routes (plan 2026-11-30-timer-chip-pause)', () => {
+  it('pause and resume call the service and answer its state', async () => {
+    expect((await call(TIME_ROUTES.timerPause, 'POST', {})).status).toBe(200);
+    expect((await call(TIME_ROUTES.timerResume, 'POST', {})).json).toEqual({ state: 'idle' });
+    expect(calls).toEqual([['pauseTimer'], ['resumeTimer']]);
+  });
+
+  it('a service refusal is a 400 with its plain message; GET is not allowed', async () => {
+    failWith = { code: 'bad-request', message: 'There is no timer running.' };
+    const r = await call(TIME_ROUTES.timerPause, 'POST', {});
+    expect(r.status).toBe(400);
+    expect(JSON.stringify(r.json)).toContain('There is no timer running.');
+    expect((await call(TIME_ROUTES.timerResume, 'POST', {})).status).toBe(400);
+    failWith = null;
+    expect((await call(TIME_ROUTES.timerPause, 'GET')).status).toBe(405);
+    expect((await call(TIME_ROUTES.timerResume, 'GET')).status).toBe(405);
   });
 });
 

@@ -349,6 +349,13 @@ export const TIME_ROUTES = {
   timerStop: '/api/time/timer/stop',
   /** `POST TimerAnswerRequest` → TimerAnswer. Only while the timer is `asking`; otherwise answers idle. */
   timerAnswer: '/api/time/timer/answer',
+  /**
+   * `POST {}` → TimerState (plan docs/plans/2026-11-30-timer-chip-pause.md). Pausing a paused timer answers it
+   * unchanged; with no timer, or one waiting for an answer, a 400.
+   */
+  timerPause: '/api/time/timer/pause',
+  /** `POST {}` → TimerState. Resuming a ticking timer answers it unchanged; no timer or asking: a 400. */
+  timerResume: '/api/time/timer/resume',
   /** `POST LogTimeRequest` → LogTimeAnswer. */
   log: '/api/time/log',
   /** `GET` → ProjectLinksAnswer; `POST ProjectLinkRequest` → ProjectLinksAnswer. */
@@ -505,6 +512,9 @@ export interface TimeService {
   startTimer(req: TimerStartRequest): Promise<TimerState>;
   stopTimer(): Promise<TimerAnswer>;
   answerTimer(req: TimerAnswerRequest): Promise<TimerAnswer>;
+  /** Pause and Resume keep the timer running; throws TimeServiceError `bad-request` with no timer or asking. */
+  pauseTimer(): Promise<TimerState>;
+  resumeTimer(): Promise<TimerState>;
   /** Log time by hand: adds a manual entry to the day and remembers the project's work item. */
   logTime(req: LogTimeRequest): Promise<LogTimeAnswer>;
   projectLinks(): Promise<ProjectLinksAnswer>;
@@ -543,19 +553,24 @@ export interface TimeServiceError {
 
 export const TIMER_FILE = 'time/timer.json';
 export const TIMER_VERSION = 1;
-/** A timer left running longer than this asks before saving (decision 9). */
+/** A timer with more worked minutes than this (pauses left out) asks before saving (decision 9). */
 export const TIMER_LONG_MINUTES = 600;
 /**
- * Sleep signal: the server beats a heartbeat into the timer file every minute while a timer runs (and on each
+ * Sleep signal: the server beats a heartbeat into the timer file every minute while a timer ticks (and on each
  * `GET timer`). A gap bigger than this between two beats means the Mac slept (a sleeping Mac freezes the
  * server too) or Cortex was closed, so the stop asks before saving.
  */
 export const TIMER_SLEEP_GAP_MINUTES = 10;
+/**
+ * The most finished pauses one timer keeps (plan 2026-11-30-timer-chip-pause, decision 1). Keeps the file
+ * small; a further pause is refused with a plain message.
+ */
+export const TIMER_MAX_PAUSES = 100;
 
 /**
  * `<dataDir>/time/timer.json`, 0600: the only contract with Cortex Time (decision 11). Absent = no timer.
- * `running: true` = ticking. `running: false` = stopped but waiting for an answer (`ask` is set); Cortex Time
- * treats it as not running. Written atomically; a reader may see either the old or the new file, never half.
+ * `running: true` = ticking, or paused (`pausedAt` set). `running: false` = stopped but waiting for an
+ * answer (`ask` is set); Cortex Time treats it as not running. Written atomically; a reader may see either the old or the new file, never half.
  */
 export interface TimerFile {
   version: typeof TIMER_VERSION;
@@ -581,6 +596,19 @@ export interface TimerFile {
   /** Set when stopped and waiting for an answer. */
   stoppedAt: string | null;
   ask: TimerAsk | null;
+  /**
+   * When the current pause began (ISO instant), or null while ticking. A paused timer is still `running`, so
+   * Cortex Time and the start/stop rules see it as running. Absent in older files: read as null.
+   */
+  pausedAt: string | null;
+  /** Finished pauses, oldest first, at most TIMER_MAX_PAUSES. Absent in older files: read as []. */
+  pauses: TimerPause[];
+}
+
+/** A finished pause: the time between `from` and `to` (ISO instants) is not worked time. */
+export interface TimerPause {
+  from: string;
+  to: string;
 }
 
 /** Why a stop asks: over the long limit, a sleep was seen, or saving it was refused. */
@@ -601,6 +629,10 @@ export type TimerState =
       project: ProjectKey | null;
       workItemId: string | null;
       taskId: string | null;
+      /** When the current pause began, or null while ticking. */
+      pausedAt: string | null;
+      /** The finished pauses, in ms. Worked time = now − startedAt − pausedMs − (now − pausedAt, if paused). */
+      pausedMs: number;
     }
   | {
       /** Stopped; the person must save, shorten or discard. */
@@ -613,7 +645,7 @@ export type TimerState =
       workItemId: string | null;
       taskId: string | null;
       reasons: TimerReason[];
-      /** Minutes from start to stop. */
+      /** Worked minutes from start to stop (pauses left out). */
       minutes: number;
     };
 

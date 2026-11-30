@@ -472,6 +472,9 @@ export const api = {
   timeTimer: () => request<TimerState>('GET', TIME_ROUTES.timer),
   timeTimerStart: (req: TimerStartRequest) => request<TimerState>('POST', TIME_ROUTES.timerStart, req),
   timeTimerStop: () => request<TimerAnswer>('POST', TIME_ROUTES.timerStop, {}),
+  // Pause and Resume (plan 2026-11-30-timer-chip-pause): the timer stays running; worked time leaves pauses out.
+  timeTimerPause: () => request<TimerState>('POST', TIME_ROUTES.timerPause, {}),
+  timeTimerResume: () => request<TimerState>('POST', TIME_ROUTES.timerResume, {}),
   timeTimerAnswer: (req: TimerAnswerRequest) => request<TimerAnswer>('POST', TIME_ROUTES.timerAnswer, req),
   timeLog: (req: LogTimeRequest) => request<LogTimeAnswer>('POST', TIME_ROUTES.log, req),
   timeProjectLinks: () => request<ProjectLinksAnswer>('GET', TIME_ROUTES.projectLinks),

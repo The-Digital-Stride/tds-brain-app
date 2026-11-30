@@ -27,7 +27,21 @@ vi.mock('../store.tsx', () => ({
   useStore: () => ({ boot: { identity: { role: who.role } }, openSettings }),
 }));
 
-const { TimerBar, TIMER_POLL_MS, PENDING_POLL_MS, PENDING_POLL_FOR_MS } = await import('./TimerBar.tsx');
+const {
+  TimerBar: Bar,
+  TimerStatus,
+  LEAVE_MS,
+  TIMER_POLL_MS,
+  PENDING_POLL_MS,
+  PENDING_POLL_FOR_MS,
+} = await import('./TimerBar.tsx');
+// The bar and its status lines, which App.tsx renders apart (the desk is inert behind modals).
+const TimerBar = (props: { inert?: boolean }) => (
+  <>
+    <TimerStatus />
+    <Bar {...props} />
+  </>
+);
 const { LogTimeForm, TimeButtons, TimeLogged } = await import('./LogTime.tsx');
 const { time } = await import('./store.ts');
 const { myDay } = await import('../apps/my-day/store.ts');
@@ -42,6 +56,8 @@ const running = (over: Partial<Extract<TimerState, { state: 'running' }>> = {}):
   project: 'acme/website',
   workItemId: 'wi-2',
   taskId: null,
+  pausedAt: null,
+  pausedMs: 0,
   ...over,
 });
 const asking = (over: Partial<Extract<TimerState, { state: 'asking' }>> = {}): TimerState => ({
@@ -105,7 +121,9 @@ describe('the timer bar', () => {
     await act(async () => {
       await time.loadTimer();
     });
-    expect(screen.queryByRole('region', { name: 'Timer' })).toBeNull();
+    // The zone stays a moment so its slide-out can play, then goes.
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Timer' })).toBeNull());
+    await waitFor(() => expect(container.querySelector('.timer-zone')).toBeNull());
   });
 
   it('announces the start and the stop, never the ticking', async () => {
@@ -141,7 +159,79 @@ describe('the timer bar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     await waitFor(() => expect(api.timeTimerStop).toHaveBeenCalledTimes(1));
     await screen.findByText('Saved 5 minutes to My day.');
-    expect(screen.queryByRole('region', { name: 'Timer' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Timer' })).toBeNull());
+  });
+
+  describe('the chip', () => {
+    const mockPauseResume = () => {
+      const pause = vi.fn().mockResolvedValue(undefined);
+      const resume = vi.fn().mockResolvedValue(undefined);
+      Object.assign(time, { pause, resume });
+      return { pause, resume };
+    };
+
+    it('has a clock and the time, and no "Timer running" words', async () => {
+      api.timeTimer.mockResolvedValue(running());
+      const { container } = render(<TimerBar />);
+      const chip = await screen.findByRole('region', { name: 'Timer' });
+      expect(within(chip).queryByText(/Timer running/)).toBeNull();
+      expect(chip.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+      expect(within(chip).getByText('Homepage copy')).toBeTruthy();
+      expect(container.querySelector('.timer-zone .timer-chip')).toBe(chip);
+    });
+
+    it('Pause calls pause', async () => {
+      const { pause } = mockPauseResume();
+      api.timeTimer.mockResolvedValue(running());
+      render(<TimerBar />);
+      await screen.findByRole('region', { name: 'Timer' });
+      fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+      expect(pause).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
+    });
+
+    it('shows Resume while paused, which calls resume', async () => {
+      const { resume } = mockPauseResume();
+      api.timeTimer.mockResolvedValue(running({ pausedAt: new Date(Date.now() - 60_000).toISOString() }));
+      render(<TimerBar />);
+      await screen.findByRole('region', { name: 'Timer' });
+      expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+      expect(resume).toHaveBeenCalledTimes(1);
+    });
+
+    it('holds the time still while paused, leaving out paused time', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const start = Date.now();
+      // Started 10 minutes ago, 2 minutes of it already paused, paused again 1 minute ago: 7 minutes worked.
+      api.timeTimer.mockResolvedValue(
+        running({
+          startedAt: new Date(start - 10 * 60_000).toISOString(),
+          pausedMs: 2 * 60_000,
+          pausedAt: new Date(start - 60_000).toISOString(),
+        }),
+      );
+      render(<TimerBar />);
+      const clock = await screen.findByTestId('timer-clock');
+      const shown = clock.textContent;
+      expect(shown).toMatch(/^0:0[78]:\d\d$/);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      expect(screen.getByTestId('timer-clock').textContent).toBe(shown);
+      expect(screen.getByRole('region', { name: 'Timer' }).getAttribute('data-paused')).toBe('true');
+    });
+
+    it('keeps both words in the button, so it is as wide as "Resume", named by the visible word', async () => {
+      api.timeTimer.mockResolvedValue(running());
+      render(<TimerBar />);
+      const button = await screen.findByRole('button', { name: 'Pause' });
+      expect(button.textContent).toBe('PauseResume');
+      const [pauseWord, resumeWord] = Array.from(button.querySelectorAll('span'));
+      expect(pauseWord?.hasAttribute('data-unused')).toBe(false);
+      expect(resumeWord?.getAttribute('data-unused')).toBe('true');
+      expect(resumeWord?.getAttribute('aria-hidden')).toBe('true');
+    });
   });
 
   it('reads the timer about every 30 seconds and again on focus', async () => {
@@ -537,15 +627,32 @@ describe('the stylesheets', () => {
       /\.todo-panel \{[^}]*top: calc\(var\(--desk-pad\) \+ var\(--timer-bar-h, 0px\)\)/,
     );
   });
-  it('makes the bar a strong band, with a dot that pulses and stops for reduced motion', () => {
+  it('makes the timer a green chip in a zone that opens, with hands that stop for reduced motion', () => {
     const t = css('time.css');
-    expect(t).toMatch(/\.timer-bar:not\(\.timer-ask\) \{[^}]*background: var\(--navy\)/);
-    // Inset on the desk as rounded bands, so a navy window title bar never merges with it (Ian, 2026-11-30).
-    expect(t).toMatch(/\.timer-zone \{[^}]*padding: var\(--sp-12\) var\(--sp-12\) 0/);
-    expect(t).toMatch(/\.timer-zone > \* \{[^}]*border-radius: var\(--r-14\)/);
+    expect(t).toMatch(
+      /\.timer-chip \{[^}]*height: 44px[^}]*background: var\(--state-ok\)[^}]*color: var\(--on-accent\)/,
+    );
+    expect(t).not.toMatch(/background: var\(--navy\)/);
+    // The zone opens by grid row, with padding (never margin: TimerBar measures offsetHeight).
+    expect(t).toMatch(/\.timer-zone \{[^}]*display: grid[^}]*grid-template-rows: 1fr[^}]*padding:/);
+    expect(t).not.toMatch(/\.timer-zone \{[^}]*margin/);
+    expect(t).toMatch(/\.timer-zone\[data-open="false"\] \{[^}]*grid-template-rows: 0fr/);
+    expect(t).toMatch(/\.timer-zone\[data-open="false"\] \.timer-chip \{[^}]*translateY\(-18px\)/);
+    expect(t).toMatch(/\.timer-zone-in > \* \{[^}]*border-radius: var\(--r-18\)/);
     expect(t).not.toMatch(/\.timer-zone \{[^}]*background:/);
-    expect(t).toMatch(/\.timer-dot \{[^}]*animation: timer-pulse/);
-    expect(t).toMatch(/prefers-reduced-motion: reduce\) \{\s*\.timer-dot \{\s*animation: none/);
+    expect(t).toMatch(/\.timer-hand-long \{[^}]*animation: timer-turn 4s/);
+    expect(t).toMatch(/\.timer-hand-short \{[^}]*animation: timer-turn 48s/);
+    expect(t).toMatch(/\.timer-swap > \[data-unused\] \{[^}]*visibility: hidden/);
+    expect(t).toMatch(
+      /prefers-reduced-motion: reduce\) \{\s*\.timer-zone,\s*\.timer-chip \{\s*transition: none/,
+    );
+    expect(t).toMatch(/prefers-reduced-motion: reduce\) \{[^}]*\.timer-hand-long[^}]*animation: none/);
+  });
+  it('puts the rail at full height, with the timer zone in the column beside it', () => {
+    const s = css('shell.css');
+    expect(s).toMatch(/\.desk \{[^}]*height: 100dvh/);
+    expect(s).toMatch(/\.desk-main \{[^}]*flex-direction: column/);
+    expect(s).toMatch(/\.desk-row \{[^}]*display: flex/);
   });
 });
 
@@ -597,6 +704,10 @@ describe('watching the Toolbox connection', () => {
     api.timeStatus.mockResolvedValue(status());
     await act(async () => {
       await vi.advanceTimersByTimeAsync(PENDING_POLL_MS + 100);
+    });
+    // The strip stays for its slide-out, then goes.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LEAVE_MS + 50);
     });
     expect(strip()).toBeNull();
     expect(time.get().connected).toBe(true);

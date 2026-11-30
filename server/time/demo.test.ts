@@ -37,7 +37,9 @@ describe('the demo timer and Log time', () => {
       workItemId: 'demo-northwind',
       label: 'Report',
     });
-    expect(running).toMatchObject({ state: 'running', label: 'Report' });
+    expect(running).toMatchObject({ state: 'running', label: 'Report', pausedAt: null, pausedMs: 0 });
+    expect(await time.pauseTimer()).toMatchObject({ state: 'running', pausedAt: expect.any(String) });
+    expect(await time.resumeTimer()).toMatchObject({ state: 'running', pausedAt: null });
     await expect(time.startTimer({ project: null, workItemId: null, label: 'Again' })).rejects.toMatchObject({
       code: 'bad-request',
     });

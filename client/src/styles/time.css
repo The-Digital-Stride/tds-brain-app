@@ -2,31 +2,52 @@
   /* Log time and the timer (plan 2026-11-30-time-log-and-timer). Built from the shared pieces: .btn, .field,
    .notice, .confirm, .form-field, .tick. Only what they do not cover is here. */
 
-  /* The timer bar: its own row above the desk, so it pushes the page down and never covers it. TimerBar tells
-   the desk its height (--timer-bar-h). */
-  /* Inset by the desk pad as rounded bands on the desk, so the light desk always shows between the window's own
-   title bar (navy in the Dock web app, from theme-color) and a navy timer. Padding, never margin: TimerBar
-   measures offsetHeight, which counts padding only. The desk's own top pad gives the gap below. */
+  /* The timer zone: in the column right of the rail, above the drawers and the page, so it pushes them down and
+   never covers them. TimerBar tells the desk its height (--timer-bar-h), which the floating panels start below.
+   Padding, never margin, makes its gaps: TimerBar measures offsetHeight, which counts padding only. The row opens
+   (0fr to 1fr) and the chip slides in a moment after it; the reverse when it goes. */
   .timer-zone {
     flex: none;
+    display: grid;
+    grid-template-rows: 1fr;
+    /* In line with the page's left edge, and the gap to the drawers and the page (--gap lives on .desk). */
+    padding: 0 0 var(--gap, 10px) var(--gap, 10px);
+    transition:
+      grid-template-rows 340ms var(--ease),
+      padding-bottom 340ms var(--ease);
+  }
+  .timer-zone[data-open="false"] {
+    grid-template-rows: 0fr;
+    padding-bottom: 0;
+  }
+  /* The slack (padding and the matching negative margin) keeps the chip's shadow from being clipped. */
+  .timer-zone-in {
+    min-height: 0;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: var(--sp-6);
-    /* The desk pad (--desk-pad lives on .desk, so it is repeated here): 12px, 8px on a narrow window. */
-    padding: var(--sp-12) var(--sp-12) 0;
+    padding: 4px 16px 16px 4px;
+    margin: -4px -16px -16px -4px;
   }
-  @media (max-width: 599px) {
-    .timer-zone {
-      padding: var(--sp-8) var(--sp-8) 0;
-    }
-  }
-  .timer-zone > * {
-    border-radius: var(--r-14);
+  .timer-zone-in > * {
+    border-radius: var(--r-18);
     box-shadow: var(--lift-1);
   }
+  /* The amber answer band, the connection strip and notices fill the zone's width. */
+  .timer-zone-in > :not(.timer-chip) {
+    align-self: stretch;
+  }
   /* A notice strip's 1px coloured edge would show under the rounded corner: state by fill only. */
-  .timer-zone > .notice {
+  .timer-zone-in > .notice {
     border-width: 0;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .timer-zone,
+    .timer-chip {
+      transition: none;
+    }
   }
   /* The Toolbox connection strip, stacked above the timer bar in the same zone: a solid amber band (a lost
    connection is a solid red one), so it can't be missed. Contrast: amber text on amber wash about 12:1, paper
@@ -67,56 +88,103 @@
     padding: var(--sp-6) var(--sheet-gutter);
     font-size: var(--fs-control);
   }
-  /* Meant to be seen from across the screen: a solid navy band, paper text (about 16:1). */
-  .timer-bar:not(.timer-ask) {
-    background: var(--navy);
-    color: var(--paper);
+  /* The chip: green (--state-ok with white --on-accent text, 5:1), button-sized, with even 6px round its buttons. */
+  .timer-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 100%;
+    height: 44px;
+    padding: var(--sp-6) var(--sp-6) var(--sp-6) var(--sp-12);
+    background: var(--state-ok);
+    color: var(--on-accent);
+    font-size: var(--fs-body);
+    transition:
+      transform 300ms var(--ease) 100ms,
+      opacity 240ms ease 100ms;
   }
-  .timer-dot {
+  .timer-zone[data-open="false"] .timer-chip {
+    transform: translateY(-18px);
+    opacity: 0;
+    transition-delay: 0s;
+  }
+  .timer-clock-face {
     flex: none;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--attn-ready);
-    animation: timer-pulse 2s ease-in-out infinite;
+    width: 22px;
+    height: 22px;
   }
-  @keyframes timer-pulse {
-    50% {
-      opacity: 0.35;
-      transform: scale(0.8);
+  .timer-hand {
+    transform-origin: 12px 12px;
+  }
+  .timer-clock-face[data-ticking="true"] .timer-hand-long {
+    animation: timer-turn 4s linear infinite;
+  }
+  .timer-clock-face[data-ticking="true"] .timer-hand-short {
+    animation: timer-turn 48s linear infinite;
+  }
+  @keyframes timer-turn {
+    to {
+      transform: rotate(360deg);
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .timer-dot {
+    .timer-clock-face[data-ticking="true"] .timer-hand-long,
+    .timer-clock-face[data-ticking="true"] .timer-hand-short {
       animation: none;
     }
   }
-  .timer-label {
-    display: flex;
-    flex: 1 1 12rem;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--sp-8);
-    min-width: 0;
-  }
-  .timer-what {
+  .timer-clock {
+    flex: none;
+    font-variant-numeric: tabular-nums;
     font-weight: 700;
-    letter-spacing: 0.01em;
-    /* Room on the left, so a numbered callout in a help picture never covers the words. */
-    padding-inline-start: var(--sp-12);
+    white-space: nowrap;
   }
+  /* Paused: the time holds still and the hands stop. No fading: faded text on green drops below 4.5:1. */
   .timer-for {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .timer-clock {
-    font-size: var(--fs-body);
-    /* Room either side, so a numbered callout in a help picture never covers the digits. */
-    padding-inline: var(--sp-12);
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
+  @media (max-width: 599px) {
+    .timer-for {
+      display: none;
+    }
+  }
+  .timer-chip-btns {
+    flex: none;
+    display: flex;
+    gap: var(--sp-6);
+    margin-left: 2px;
+  }
+  .timer-chip .btn {
+    height: 32px;
+    padding: 0 var(--sp-12);
+    border: 0;
+    border-radius: var(--r-12);
+    background: var(--on-ok-wash);
+    color: inherit;
+    box-shadow: none;
+  }
+  /* The app's blue ring is 1.3:1 on green; paper is 4.7:1. */
+  .timer-chip .btn:focus-visible {
+    outline-color: var(--paper);
+  }
+  .timer-chip .btn:where(:not(:disabled, [aria-disabled="true"])):hover,
+  .timer-chip .btn:where(:not(:disabled, [aria-disabled="true"])):active {
+    background: var(--on-ok-wash-hover);
+    box-shadow: none;
+  }
+  /* Pause and Resume: both words in one cell, the unused one hidden, so the button is as wide as "Resume". */
+  .timer-chip .timer-swap {
+    display: inline-grid;
+    justify-items: center;
+  }
+  .timer-swap > span {
+    grid-area: 1 / 1;
+  }
+  .timer-swap > [data-unused] {
+    visibility: hidden;
   }
   /* Needs an answer: the amber "needs you" surface, so it stands out from a running timer. */
   .timer-ask {

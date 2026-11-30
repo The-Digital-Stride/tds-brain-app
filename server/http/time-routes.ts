@@ -322,6 +322,18 @@ export async function timeRoute(
       answer(await time.stopTimer());
       return true;
     }
+    if (path === TIME_ROUTES.timerPause) {
+      if (method !== 'POST') throw notAllowed();
+      await readJson(req);
+      answer(await time.pauseTimer());
+      return true;
+    }
+    if (path === TIME_ROUTES.timerResume) {
+      if (method !== 'POST') throw notAllowed();
+      await readJson(req);
+      answer(await time.resumeTimer());
+      return true;
+    }
     if (path === TIME_ROUTES.timerAnswer) {
       if (method !== 'POST') throw notAllowed();
       answer(await time.answerTimer(parseTimerAnswer(await readJson(req))));

@@ -232,12 +232,30 @@ export function createDemoTime(): TimeService {
         project: req.project,
         workItemId: req.workItemId ?? (req.project ? (links[req.project] ?? null) : null),
         taskId: req.taskId ?? null,
+        pausedAt: null,
+        pausedMs: 0,
       };
+      return timer;
+    },
+    // Pause and Resume, in memory: a stop while paused ends the work when the pause began.
+    pauseTimer: async (): Promise<TimerState> => {
+      if (!timer) throw error('bad-request', 'There is no timer running.');
+      if (timer.pausedAt === null) timer = { ...timer, pausedAt: new Date().toISOString() };
+      return timer;
+    },
+    resumeTimer: async (): Promise<TimerState> => {
+      if (!timer) throw error('bad-request', 'There is no timer running.');
+      if (timer.pausedAt !== null) {
+        const pausedMs = timer.pausedMs + Math.max(0, Date.now() - Date.parse(timer.pausedAt));
+        timer = { ...timer, pausedAt: null, pausedMs };
+      }
       return timer;
     },
     stopTimer: async (): Promise<TimerAnswer> => {
       if (!timer) return idle();
-      const minutes = Math.max(1, Math.round((Date.now() - Date.parse(timer.startedAt)) / 60_000));
+      const end = timer.pausedAt === null ? Date.now() : Date.parse(timer.pausedAt);
+      const worked = end - Date.parse(timer.startedAt) - timer.pausedMs;
+      const minutes = Math.max(1, Math.round(worked / 60_000));
       const id = nextId();
       entries.set(id, {
         values: {

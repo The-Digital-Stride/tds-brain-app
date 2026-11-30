@@ -608,6 +608,8 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
     startTimer: (req) => timer.start(req),
     stopTimer: () => timer.stop(),
     answerTimer: (req) => timer.answer(req),
+    pauseTimer: () => timer.pause(),
+    resumeTimer: () => timer.resume(),
 
     async logTime(req: LogTimeRequest): Promise<LogTimeAnswer> {
       if (typeof req !== 'object' || req === null)

@@ -31,15 +31,16 @@ Only owners and scouts can use this. Ask one if you need it. The buttons show on
 2. Check the description. It starts as the task or project name.
 3. Pick the **Work item** (1), and a task if you want one. The list is grouped by client, with **No client** last. Leave **Use this work item next time for this project** ticked (2) and Cortex fills it in next time.
 4. Type the **Minutes**, and a start time if you know it. Press **Save** (3). The time is in My day.
-5. To time yourself, press **Start timer** instead. A bar shows across the top while it runs.
+5. To time yourself, press **Start timer** instead. A green timer slides in above the page while it runs.
 
-![The timer bar across the top of My day, showing Timer running, Update the service pages, the time so far and a Stop button.](images/timer-bar.webp)
+![The green timer above My day, showing a clock, the time so far, Update the service pages, and Pause and Stop buttons.](images/timer-bar.webp)
 
-6. The bar says **Timer running** (1) and counts the time. Press **Stop** (2) when you finish. Cortex saves the time to My day.
+6. The clock's hands turn while the timer counts (1). Press **Pause** for a break and **Resume** to carry on. Press **Stop** (2) when you finish. Cortex saves the time to My day.
 
 ## Good to know
 
 - You can run one timer at a time.
+- Paused time isn't counted.
 - A timer that runs past midnight is saved as one entry for each day.
 - After 10 hours, or if your Mac slept, Cortex asks first. Choose **Save**, **Shorten** or **Discard**.
 - If a saved timer overlaps time Cortex counted from a chat, Cortex says so. Check My day so it isn't counted twice.

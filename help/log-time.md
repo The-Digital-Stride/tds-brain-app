@@ -29,7 +29,7 @@ Only owners and scouts can use this. Ask one if you need it. The buttons show on
 
 1. Open a task or a project and press **Log time**.
 2. Check the description. It starts as the task or project name.
-3. Pick the **Work item** (1), and a task if you want one. Leave **Use this work item next time for this project** ticked (2) and Cortex fills it in next time.
+3. Pick the **Work item** (1), and a task if you want one. The list is grouped by client, with **No client** last. Leave **Use this work item next time for this project** ticked (2) and Cortex fills it in next time.
 4. Type the **Minutes**, and a start time if you know it. Press **Save** (3). The time is in My day.
 5. To time yourself, press **Start timer** instead. A bar shows across the top while it runs.
 

@@ -5,7 +5,9 @@ import { Confirm } from '../../shell/Confirm.tsx';
 import { Icon } from '../../shell/Icon.tsx';
 import { useShell } from '../../shell/ShellProvider.tsx';
 import { useUnsavedWork } from '../../tools/ad-manager/unsaved.ts';
+import { ProjectOptions } from './ProjectOptions.tsx';
 import { myDay, useMyDay } from './store.ts';
+import { WorkItemMatches } from './WorkItemMatches.tsx';
 import {
   CHOOSE_ENTRY,
   chatTitleWords,
@@ -24,15 +26,7 @@ import {
   USE_AS_DESCRIPTION,
   USE_SUGGESTION,
 } from './words.ts';
-import {
-  fullName,
-  projectOf,
-  SEARCH_MIN_ITEMS,
-  searchItems,
-  staleText,
-  tasksFor,
-  topLevel,
-} from './workItems.ts';
+import { projectOf, SEARCH_MIN_ITEMS, searchItems, staleText, tasksFor, topLevel } from './workItems.ts';
 
 const NEW_VALUES: EntryValues = {
   startAt: null,
@@ -518,11 +512,7 @@ function EntryForm({
         >
           <option value="">None</option>
           {orphan ? <option value={workItemId ?? ''}>Closed in Toolbox</option> : null}
-          {options.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.name}
-            </option>
-          ))}
+          <ProjectOptions projects={options} items={workItems} />
         </select>
         {entry?.workItemClosed ? (
           <p className="hint">This work item is closed in Toolbox. Pick another.</p>
@@ -567,15 +557,7 @@ function EntryForm({
                   : `${matches.length} ${matches.length === 1 ? 'match' : 'matches'}.`}
               </p>
               {matches.length > 0 ? (
-                <ul className="myday-matches" aria-label="Matches">
-                  {matches.map((m) => (
-                    <li key={m.id}>
-                      <button type="button" className="myday-match" onClick={() => pickMatch(m.id)}>
-                        {fullName(m, workItems)}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <WorkItemMatches matches={matches} items={workItems} onPick={pickMatch} />
               ) : (
                 <p className="hint">Nothing matches.</p>
               )}

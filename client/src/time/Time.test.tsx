@@ -336,6 +336,41 @@ describe('Log time', () => {
     );
   });
 
+  it('groups the Work item field by client in optgroups, with No client last', async () => {
+    const named = (id: string, clientName: string | null) => {
+      const w = [...WORK_ITEMS, ...TASK_ITEMS].find((i) => i.id === id);
+      return { ...(w as (typeof WORK_ITEMS)[number]), clientName };
+    };
+    api.timeWorkItems.mockResolvedValue({
+      items: [named('wi-3', null), named('wi-2', 'Northwind Heating'), named('wi-1', 'Brightside Dental')],
+      stale: false,
+      fetchedAt: null,
+    });
+    render(<Harness />);
+    await connected();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log time' }));
+    await waitFor(() => expect(screen.getAllByRole('group').length).toBeGreaterThan(0));
+    const groups = Array.from(
+      (screen.getByLabelText('Work item') as HTMLSelectElement).querySelectorAll('optgroup'),
+    );
+    expect(groups.map((g) => g.label)).toEqual(['Brightside Dental', 'Northwind Heating', 'No client']);
+    expect(groups.map((g) => Array.from(g.querySelectorAll('option')).map((o) => o.textContent))).toEqual([
+      ['Acme retainer'],
+      ['Acme website build'],
+      ['TDS admin'],
+    ]);
+  });
+
+  it('shows a flat list when an older Toolbox sends no client names', async () => {
+    render(<Harness />);
+    await connected();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log time' }));
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Acme retainer' })).toBeTruthy());
+    expect(
+      (screen.getByLabelText('Work item') as HTMLSelectElement).querySelectorAll('optgroup'),
+    ).toHaveLength(0);
+  });
+
   it('opens prefilled from the project memory, with Remember ticked, and saves', async () => {
     api.timeProjectLinks.mockResolvedValue({ projects: { 'acme/website': 'wi-2' } });
     api.timeLog.mockResolvedValue({ day: {}, entryId: 'e1' });

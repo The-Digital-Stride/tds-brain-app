@@ -31,13 +31,14 @@ const item = (
   kind: WireWorkItem['kind'],
   parentId: string | null = null,
   month: string | null = null,
-): WireWorkItem => ({ id, name, kind, cortexKey: null, clientId: null, parentId, month });
+  clientName: string | null = null,
+): WireWorkItem => ({ id, name, kind, cortexKey: null, clientId: null, parentId, month, clientName });
 
 export const DEMO_WORK_ITEMS: WireWorkItem[] = [
-  item('demo-brightside', 'Brightside Dental', 'retainer'),
-  item('demo-brightside-nov', 'November SEO', 'retainer', 'demo-brightside', '2026-11'),
-  item('demo-brightside-adhoc', 'Ad hoc', 'retainer', 'demo-brightside'),
-  item('demo-northwind', 'Northwind Heating: SEO', 'project'),
+  item('demo-brightside', 'Brightside Dental', 'retainer', null, null, 'Brightside Dental'),
+  item('demo-brightside-nov', 'November SEO', 'retainer', 'demo-brightside', '2026-11', 'Brightside Dental'),
+  item('demo-brightside-adhoc', 'Ad hoc', 'retainer', 'demo-brightside', null, 'Brightside Dental'),
+  item('demo-northwind', 'Northwind Heating: SEO', 'project', null, null, 'Northwind Heating'),
   item('demo-tds-admin', 'TDS Admin', 'internal'),
 ];
 

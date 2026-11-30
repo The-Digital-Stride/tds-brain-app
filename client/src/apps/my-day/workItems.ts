@@ -41,9 +41,111 @@ export function fullName(item: WorkItemOption, items: readonly WorkItemOption[])
   return parent ? `${parent.name} › ${item.name}` : item.name;
 }
 
+/** The label of the group for items with no client. */
+export const NO_CLIENT = 'No client';
+
+/** An item's client name: its own, else its project's (a task carries its parent's), else null. Blank is null. */
+export function clientOf(item: WorkItemOption, items: readonly WorkItemOption[]): string | null {
+  const own = item.clientName?.trim();
+  if (own) return own;
+  if (!item.parentId) return null;
+  const parent = items.find((i) => i.id === item.parentId);
+  return parent?.clientName?.trim() || null;
+}
+
+/** A client heading and what sits under it. `label` is null for the flat list (no heading at all). */
+export interface ClientGroup<T> {
+  /** Stable and unique, even if a client is named "No client": `client:<name>`, `none` or `all`. */
+  key: string;
+  label: string | null;
+  entries: T[];
+}
+
+const byName = (a: string, b: string) => a.localeCompare(b, 'en-GB', { sensitivity: 'base' });
+
 /**
- * Projects and tasks whose full name contains every word typed (any case), in list order. A task is offered only
- * when the Task field would offer it (`tasksFor`), so search can't put a day's time on another month's task.
+ * Groups by client: clients A to Z, "No client" last, each group's entries A to Z by `nameOf`. When no item in
+ * the whole list has a client name (an older Toolbox), it is one flat group with no label: a lone "No client"
+ * heading over everything would say nothing.
+ */
+function groupBy<T>(
+  entries: readonly T[],
+  clientFor: (e: T) => string | null,
+  nameOf: (e: T) => string,
+  anyClient: boolean,
+): ClientGroup<T>[] {
+  const sorted = [...entries].sort((a, b) => byName(nameOf(a), nameOf(b)));
+  if (!anyClient) return sorted.length === 0 ? [] : [{ key: 'all', label: null, entries: sorted }];
+  const groups = new Map<string, T[]>();
+  const none: T[] = [];
+  for (const e of sorted) {
+    const client = clientFor(e);
+    if (client === null) none.push(e);
+    else groups.set(client, [...(groups.get(client) ?? []), e]);
+  }
+  const out: ClientGroup<T>[] = [...groups.entries()]
+    .sort(([a], [b]) => byName(a, b))
+    .map(([label, list]) => ({ key: `client:${label}`, label, entries: list }));
+  if (none.length > 0) out.push({ key: 'none', label: NO_CLIENT, entries: none });
+  return out;
+}
+
+/** True when at least one item has a client name. */
+function anyClientName(items: readonly WorkItemOption[]): boolean {
+  return items.some((i) => clientOf(i, items) !== null);
+}
+
+/** The Work item field's projects, grouped by client. `items` is the whole list (it decides flat or grouped). */
+export function projectGroups(
+  projects: readonly WorkItemOption[],
+  items: readonly WorkItemOption[],
+): ClientGroup<WorkItemOption>[] {
+  return groupBy(
+    projects,
+    (p) => clientOf(p, items),
+    (p) => p.name,
+    anyClientName(items),
+  );
+}
+
+/** A search result under its project: `project` can be picked only when it matched itself. */
+export interface MatchProject {
+  project: WorkItemOption;
+  selectable: boolean;
+  tasks: WorkItemOption[];
+}
+
+/** Search matches as Client, then Project, then Task: a task whose project didn't match sits under it, unpickable. */
+export function matchGroups(
+  matches: readonly WorkItemOption[],
+  items: readonly WorkItemOption[],
+): ClientGroup<MatchProject>[] {
+  const projects = new Map<string, MatchProject>();
+  for (const m of matches) {
+    const project = m.parentId ? items.find((i) => i.id === m.parentId) : m;
+    if (!project) continue;
+    let row = projects.get(project.id);
+    if (!row) {
+      row = { project, selectable: false, tasks: [] };
+      projects.set(project.id, row);
+    }
+    if (m.parentId) row.tasks.push(m);
+    else row.selectable = true;
+  }
+  const rows = [...projects.values()];
+  for (const r of rows) r.tasks.sort((a, b) => byName(a.name, b.name));
+  return groupBy(
+    rows,
+    (r) => clientOf(r.project, items),
+    (r) => r.project.name,
+    anyClientName(items),
+  );
+}
+
+/**
+ * Projects and tasks whose client name and full name together contain every word typed (any case), in list
+ * order, so a client's name finds all its projects and tasks. A task is offered only when the Task field would
+ * offer it (`tasksFor`), so search can't put a day's time on another month's task.
  */
 export function searchItems(
   items: readonly WorkItemOption[],
@@ -58,7 +160,7 @@ export function searchItems(
       const parent = items.find((p) => p.id === i.parentId) ?? null;
       if (!tasksFor(items, parent, workDate, currentId).some((t) => t.id === i.id)) return false;
     }
-    const name = fullName(i, items).toLowerCase();
+    const name = `${clientOf(i, items) ?? ''} ${fullName(i, items)}`.toLowerCase();
     return words.every((w) => name.includes(w));
   });
 }

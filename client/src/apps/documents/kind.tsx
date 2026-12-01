@@ -1,5 +1,7 @@
+import { validLink } from '../../../../shared/links.ts';
 import { FileStar } from '../../shell/FileStar.tsx';
 import { Icon } from '../../shell/Icon.tsx';
+import { linkToWords } from '../links/words.ts';
 import { validArtifact } from '../shared/artifact-words.ts';
 import type { ItemProps, KindSpec } from '../shared/LibraryBrowser.tsx';
 import { ViewButton } from '../shared/parts.tsx';
@@ -11,12 +13,16 @@ import { countWords, filterDocs, metaWords as sizeOnly, sortDocs, summaryWords }
 
 function metaWords({ item, note }: ItemProps): string {
   // A link card is a shortcut, not a page worth a size (UX review): say what it is.
+  const webLink = validLink(item.link);
   const artifact = validArtifact(item.artifact);
-  const words = !artifact
-    ? sizeOnly(item)
-    : artifact.kind === 'link'
-      ? 'Link to a claude.ai page'
-      : `${sizeOnly(item)}, from claude.ai`;
+  // A saved web link is a shortcut too: say where it goes, with no size.
+  const words = webLink
+    ? linkToWords(webLink)
+    : !artifact
+      ? sizeOnly(item)
+      : artifact.kind === 'link'
+        ? 'Link to a claude.ai page'
+        : `${sizeOnly(item)}, from claude.ai`;
   return note ? `${words} · ${note}` : words;
 }
 

@@ -325,6 +325,27 @@ describe('a claude.ai artifact among the documents', () => {
     expect(row).not.toContain('KB');
   });
 
+  it('calls a saved web link "Link to <domain>" in the row, with no size', async () => {
+    const saved = {
+      ...page,
+      id: 'client:acme.d8',
+      title: 'Staging login',
+      link: {
+        url: 'https://staging.example.com/umbraco/login',
+        title: 'Staging login',
+        note: '',
+        added: '2026-11-30',
+        type: 'staging',
+      },
+    } as typeof page;
+    api.library.mockImplementation(async (scope: string) => listing(scope, [page, saved], ['Plans']));
+    render(<DocumentsSheet />);
+    await screen.findByRole('button', { name: /^Staging login/ });
+    const row = screen.getByRole('button', { name: /^Staging login/ }).textContent ?? '';
+    expect(row).toContain('Link to staging.example.com');
+    expect(row).not.toContain('KB');
+  });
+
   it('shows a type badge on every row and tile, and says the type in the meta line', async () => {
     api.library.mockImplementation(async (scope: string) => listing(scope, [page, artifactPage], ['Plans']));
     const { container } = render(<DocumentsSheet />);

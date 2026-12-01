@@ -63,6 +63,8 @@ const PATHS: Record<IconName, ReactNode> = {
   chevron: <path d="M5 8l5 5 5-5" />,
   check: <path d="M4.5 10.5l3.5 3.5 7.5-8" />,
   go: <path d="M4 10h11M11 5l5 5-5 5" />,
+  // Two overlapping sheets: copy to the clipboard.
+  copy: <path d="M7.5 7.5h9v9h-9zM4 12.5V4h8.5" />,
   // Two chain links: a web address.
   link: (
     <path d="M8.33 10.83a4.17 4.17 0 0 0 6.28.45l2.5-2.5a4.17 4.17 0 0 0-5.89-5.89l-1.43 1.42M11.67 9.17a4.17 4.17 0 0 0-6.28-.45l-2.5 2.5a4.17 4.17 0 0 0 5.89 5.89l1.42-1.42" />

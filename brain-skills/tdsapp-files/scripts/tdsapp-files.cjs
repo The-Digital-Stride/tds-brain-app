@@ -8,16 +8,17 @@
 // retainer.md and anything in updates/ or months/ (docs/plans/2026-11-20-projects-system.md,
 // decision 27). Other files there delete as before. v0.4 adds `add-artifact`, which files a claude.ai
 // artifact in a project's files/ folder, as a copy of its page or a link card
-// (docs/plans/2026-11-23-claude-artifacts-in-projects.md, decisions 2, 6 and 7).
+// (docs/plans/2026-11-23-claude-artifacts-in-projects.md, decisions 2, 6 and 7). v0.5 adds `add-link`, which files a web address in a
+// project's files/ folder as a small link page (docs/plans/2026-12-01-project-links.md).
 //
 // Usage:
 //   echo '<json>' | node .claude/skills/tdsapp-files/scripts/tdsapp-files.cjs <action>
 //
-//   <action>  delete | restore | purge | list-deleted | add | add-artifact | capabilities
+//   <action>  delete | restore | purge | list-deleted | add | add-artifact | add-link | capabilities
 //   stdin     one JSON object (at most 64 KB): delete {path, expect?, via?, by_name?},
 //             restore {holding, via?, by_name?}, purge {via?}, list-deleted {}, capabilities {},
 //             add {source, path, via?, by_name?}, add-artifact {url, path, source?, title?, description?,
-//             partial?, copied?, via?, by_name?}.
+//             partial?, copied?, via?, by_name?}, add-link {url, path, title, type?, note?, via?, by_name?}.
 //   stdout    one JSON line: {ok: true, action, ...} or {ok: false, code, error}.
 //   exit 0    ok; exit 2 refused (bad-request, not-found, not-allowed, changed, exists);
 //             exit 1 internal.
@@ -68,7 +69,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const SCRIPT_VERSION = '0.4';
+const SCRIPT_VERSION = '0.5';
 
 // Mirrors shared/files-contract.ts (a test checks they match).
 const PURGE_AFTER_DAYS = 30;
@@ -95,6 +96,12 @@ const ARTIFACT_MAX_BYTES = 5 * 1024 * 1024;
 const ARTIFACT_URL_PATTERN = /^https:\/\/claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9-]{1,64}\/?$/;
 const ARTIFACT_TITLE_MAX = 200;
 const ARTIFACT_DESCRIPTION_MAX = 300;
+// v0.5: `add-link`.
+const LINK_CAPABILITY = 'files-link-v1';
+const LINK_URL_MAX = 2048;
+const LINK_TITLE_MAX = 200;
+const LINK_NOTE_MAX = 300;
+const LINK_TYPE_SLUG = /^[a-z][a-z0-9-]{0,31}$/;
 
 // Mirrors CLASSES in the app's server/brain/library-rules.ts (a test checks they match).
 const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg'];
@@ -921,19 +928,19 @@ function addFile(input, ctx) {
 
 // The destination: exactly clients/<client>/projects/<slug>/files/<name>.html or
 // personal/projects/<slug>/files/<name>.html. Its own rule; `add`'s is unchanged.
-function artifactTargetOf(rel) {
+function artifactTargetOf(rel, what = 'an artifact') {
   const segs = pathSegments(rel);
   let scope = null;
   if (segs.length === 6 && segs[0] === 'clients' && segs[2] === 'projects' && segs[4] === 'files') scope = 'client';
   else if (segs.length === 5 && segs[0] === 'personal' && segs[1] === 'projects' && segs[3] === 'files') scope = 'personal';
   if (!scope) {
-    throw refuse('not-allowed', 'an artifact can only be added to clients/<client>/projects/<project>/files/ or personal/projects/<project>/files/');
+    throw refuse('not-allowed', what + ' can only be added to clients/<client>/projects/<project>/files/ or personal/projects/<project>/files/');
   }
   if (isNeverListed(rel)) throw refuse('not-allowed', 'that path is never listed in the library');
   const name = segs[segs.length - 1];
   if (/[\p{Cc}]/u.test(name)) throw refuse('bad-request', 'the file name has a control character in it');
   if (PROTECTED_NAMES.includes(name.normalize('NFKC').toLowerCase())) throw refuse('not-allowed', `${name} is protected`);
-  if (extOf(name) !== 'html') throw refuse('not-allowed', 'an artifact is saved as a .html file');
+  if (extOf(name) !== 'html') throw refuse('not-allowed', what + ' is saved as a .html file');
   // The project folder must already be there; files/ is made if missing.
   return { scope, name, home: segs.slice(0, -2), folder: segs.slice(0, -1) };
 }
@@ -1147,13 +1154,190 @@ function addArtifact(input, ctx) {
   return reply;
 }
 
+// ---- add-link (v0.5) ---------------------------------------------------------------------------
+
+// A web address saved in a project as a small link file (docs/plans/2026-12-01-project-links.md). Same
+// target rule as add-artifact. cleanLinkUrl and linkMetaBlock are ports of shared/links.ts; the app's
+// tests run both against shared/links-vectors.json and compare the block byte for byte.
+
+// The same pattern as isLoopbackHost in the app's shared/page-links.ts.
+const LOOPBACK_HOST = /^(?:localhost|.+\.localhost|127(?:\.\d{1,3}){3}|0(?:\.\d{1,3}){3}|\[(?:::1?|::ffff:(?:7f[0-9a-f]{2}|[0-9a-f]{1,2}):[0-9a-f]{1,4}|::7f[0-9a-f]{2}:[0-9a-f]{1,4})\])$/;
+const SECRET_CONTAINS = /token|secret|passw|pwd|signature|credential|apikey|api_key|api-key|session|sessid|auth/;
+const SECRET_EQUALS = new Set(['sig', 'key', 'code', 'otp', 'pw', 'pass', 'sid', 'ticket', 'assertion', 'samlresponse', 'jwt', 'hmac', 'rlkey', 'googleaccessid']);
+const SECRET_VALUE = /eyJ[\w-]+\.[\w-]+\.|(?:AKIA|ASIA)[0-9A-Z]{16}|ghp_|gho_|github_pat_|xox[abpr]-|sk_live_|AIza[\w-]{35}/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: refusing control characters is the point
+const LINK_BAD_CHARS = /[\s\x00-\x1f\x7f-\x9f]/;
+
+function secretName(raw) {
+  const name = raw.trim().toLowerCase();
+  const parts = [name, ...name.split(/[[\]]+/).filter((p) => p !== '')];
+  return parts.some((p) => SECRET_EQUALS.has(p) || SECRET_CONTAINS.test(p));
+}
+
+function decoded(s) {
+  try {
+    return decodeURIComponent(s.replace(/\+/g, ' '));
+  } catch {
+    return s;
+  }
+}
+
+function hasSecret(u) {
+  // A dot at the end of a host name ("hooks.slack.com.") reaches the same site, so it is taken off first.
+  const host = u.hostname.toLowerCase().replace(/\.+$/, '');
+  const pathName = decoded(u.pathname).toLowerCase();
+  if (host === 'hooks.slack.com' || host.endsWith('.webhook.office.com')) return true;
+  if (/(?:^|\.)discord(?:app)?\.com$/.test(host) && /^\/api(?:\/v\d+)?\/webhooks(?:\/|$)/.test(pathName)) return true;
+  if (pathName.includes(';jsessionid')) return true;
+  for (const [name, value] of u.searchParams) {
+    if (secretName(name) || SECRET_VALUE.test(value)) return true;
+  }
+  const fragment = u.hash.slice(1);
+  if (fragment !== '') {
+    for (const piece of fragment.split(/[?&;/]/)) {
+      if (piece === '') continue;
+      const eq = piece.indexOf('=');
+      if (eq !== -1 && secretName(decoded(piece.slice(0, eq)))) return true;
+      if (SECRET_VALUE.test(decoded(eq === -1 ? piece : piece.slice(eq + 1)))) return true;
+    }
+  }
+  return false;
+}
+
+// A port of cleanLinkUrl in the app's shared/links.ts. {ok: true, url, insecure} or {ok: false, reason}.
+function cleanLinkUrl(input) {
+  if (typeof input !== 'string') return { ok: false, reason: 'empty' };
+  const text = input.trim();
+  if (text === '') return { ok: false, reason: 'empty' };
+  if (text.length > LINK_URL_MAX) return { ok: false, reason: 'too-long' };
+  if (LINK_BAD_CHARS.test(text)) return { ok: false, reason: 'not-a-link' };
+  if (cleanArtifactUrl(text) !== null) return { ok: false, reason: 'artifact' };
+  let u;
+  try {
+    u = new URL(text);
+  } catch {
+    return { ok: false, reason: 'not-a-link' };
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return { ok: false, reason: 'scheme' };
+  if (u.username !== '' || u.password !== '') return { ok: false, reason: 'credentials' };
+  if (LOOPBACK_HOST.test(u.hostname.toLowerCase().replace(/\.+$/, ''))) return { ok: false, reason: 'local' };
+  if (u.href.length > LINK_URL_MAX) return { ok: false, reason: 'too-long' };
+  if (hasSecret(u)) return { ok: false, reason: 'secret' };
+  return { ok: true, url: u.href, insecure: u.protocol === 'http:' };
+}
+
+const LINK_REASONS = {
+  empty: 'url is required',
+  'too-long': 'url is over 2048 characters',
+  'not-a-link': 'url is not a web address',
+  scheme: 'url must start with https:// or http://',
+  credentials: 'url has a user name or password in it',
+  local: 'url points to a local host',
+  secret: 'url has a password, key or token in it',
+  artifact: 'url is a claude.ai artifact address; use add-artifact',
+};
+
+function linkTag(name, content) {
+  return '<meta name="' + name + '" content="' + escapeHtml(content) + '">\n';
+}
+
+// Byte-identical to linkMetaBlock in the app's shared/links.ts.
+function linkMetaBlock(meta) {
+  return (
+    linkTag('tds-link-source', meta.url) +
+    linkTag('tds-link-added', meta.added) +
+    linkTag('tds-link-type', meta.type) +
+    linkTag('tds-link-title', meta.title) +
+    (meta.note !== '' ? linkTag('tds-link-note', meta.note) : '')
+  );
+}
+
+// A link page: inline CSS, no script, the address as text and behind one "Open link" button. Every value
+// that reaches the page is escaped. The block sits straight after the doctype, where the app reads it.
+function webLinkCard(meta, title, note) {
+  const block = linkMetaBlock({ ...meta, title, note });
+  const t = escapeHtml(title);
+  const href = escapeHtml(meta.url);
+  return `<!doctype html>${block}<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${t}</title>
+<style>
+:root { color-scheme: light dark; --bg: #f5f7fb; --card: #ffffff; --text: #021B43; --muted: #4a5a78; --line: #d5dbe8; --btn: #021B43; --btn-text: #ffffff; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #021B43; --card: #0b2a5c; --text: #f2f5fb; --muted: #b6c2dc; --line: #27427a; --btn: #f2f5fb; --btn-text: #021B43; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 16px; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { width: 100%; max-width: 32rem; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
+h1 { margin: 0 0 8px; font-size: 1.5rem; line-height: 1.25; overflow-wrap: anywhere; }
+p { margin: 0 0 16px; overflow-wrap: anywhere; }
+.muted { color: var(--muted); }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.button { display: inline-block; padding: 12px 20px; border-radius: 8px; background: var(--btn); color: var(--btn-text); font-weight: 600; text-decoration: none; }
+.button:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+.added { margin: 16px 0 0; font-size: 0.875rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>${t}</h1>
+${note ? `<p>${escapeHtml(note)}</p>\n` : ''}<p class="muted">${escapeHtml(meta.url)}</p>
+<p><a class="button" href="${href}" target="_blank" rel="noopener noreferrer">Open link<span class="hidden"> (opens in a new tab)</span></a></p>
+<p class="added muted">Added ${longDate(meta.added)}</p>
+</main>
+</body>
+</html>
+`;
+}
+
+function addLink(input, ctx) {
+  const rel = input.path;
+  const target = artifactTargetOf(rel, 'a link');
+  const clean = cleanLinkUrl(input.url);
+  if (!clean.ok) throw refuse('bad-request', LINK_REASONS[clean.reason]);
+  const title = plainText(input.title, LINK_TITLE_MAX, 'title', true);
+  const note = plainText(input.note, LINK_NOTE_MAX, 'note', false);
+  let type = 'other';
+  if (input.type !== undefined && input.type !== null && input.type !== '') {
+    if (typeof input.type !== 'string' || !LINK_TYPE_SLUG.test(input.type)) {
+      throw refuse('bad-request', 'type must be a short lower-case word, such as staging');
+    }
+    type = input.type;
+  }
+  const added = localDate(ctx.now);
+  const via = displayText(input.via, VIA_MAX) || DEFAULT_VIA;
+  const who = whoFor(ctx, input);
+  if (target.scope === 'client' && !ROLE_CAN.client.has(who.role)) {
+    throw refuse('not-allowed', 'only people on the team in .team-config/roles.json can add client files');
+  }
+  const data = Buffer.from(webLinkCard({ url: clean.url, added, type }, title, note), 'utf8');
+  existingFolder(ctx, target.home);
+  // A live project only: the folder must have its card (a plain project.md, never a link or a folder).
+  const card = lstatOrNull(path.join(ctx.root, ...target.home, 'project.md'));
+  if (!card || !card.isFile()) throw refuse('not-found', `${target.home.join('/')} has no project card (project.md)`);
+  const gitRule = target.scope === 'client' ? requireNotIgnored : requireIgnored;
+  gitRule(ctx, [rel]);
+  const dir = plainFolder(path.join(ctx.root, ...target.home), target.folder.slice(target.home.length), 'not-allowed');
+  requireRealPath(ctx.root, dir, target.folder.join('/'));
+  const logFile = target.scope === 'client' ? logFileFor(ctx, who) : null;
+  const finalRel = writeNew(ctx, dir, target.folder, target.name, data, gitRule);
+  if (finalRel === null) throw refuse('exists', `no free name for ${rel}`);
+  const reply = { ok: true, action: 'add-link', path: finalRel, url: clean.url };
+  if (logFile && !appendLog(logFile, logLine(ctx.now, 'add', who, via, 'client', finalRel, data.length, ''))) {
+    reply.logged = false;
+  }
+  return reply;
+}
+
 function capabilities() {
-  return { ok: true, action: 'capabilities', version: SCRIPT_VERSION, features: [FILES_CAPABILITY, ADD_CAPABILITY, ARTIFACT_CAPABILITY] };
+  return { ok: true, action: 'capabilities', version: SCRIPT_VERSION, features: [FILES_CAPABILITY, ADD_CAPABILITY, ARTIFACT_CAPABILITY, LINK_CAPABILITY] };
 }
 
 // ---- command line ------------------------------------------------------------------------------
 
-const ACTIONS = { delete: deleteFile, restore, purge, 'list-deleted': listDeleted, add: addFile, 'add-artifact': addArtifact, capabilities };
+const ACTIONS = { delete: deleteFile, restore, purge, 'list-deleted': listDeleted, add: addFile, 'add-artifact': addArtifact, 'add-link': addLink, capabilities };
 
 function defaultCtx() {
   return {
@@ -1226,8 +1410,11 @@ module.exports = {
   capabilities,
   addFile,
   addArtifact,
+  addLink,
   cleanArtifactUrl,
+  cleanLinkUrl,
   artifactMetaBlock,
+  linkMetaBlock,
   isNeverListed,
   extOf,
   versionOf,
@@ -1244,6 +1431,7 @@ module.exports = {
   FILES_CAPABILITY,
   ADD_CAPABILITY,
   ARTIFACT_CAPABILITY,
+  LINK_CAPABILITY,
   ARTIFACT_MAX_BYTES,
   ADD_MAX_BYTES,
   ADD_IMAGE_EXTENSIONS,

@@ -255,3 +255,95 @@ describe('placeIn: a file is grouped by where it sits in the project', () => {
     expect(placeIn(at, 'clients/acme/projects/boiler/notes/page.html')).toBe('Notes');
   });
 });
+
+describe('the Links switch', () => {
+  const MAKE = (name: string, url: string, over: Partial<LibraryItem> = {}) =>
+    file(name, {
+      ext: 'html',
+      path: `clients/skyseal/projects/site/files/${name}`,
+      canDelete: true,
+      link: { url, title: name, note: 'Ask Sam', added: '2026-11-30', type: 'staging' },
+      ...over,
+    } as Partial<LibraryItem>);
+  const STAGING = MAKE('Staging login.html', 'https://staging.example.com/umbraco/login');
+  const CARD = file('Q4 plan.html', {
+    ext: 'html',
+    artifact: {
+      url: 'https://claude.ai/artifact/AbC123',
+      kind: 'link',
+      copied: '2026-11-20',
+      partial: false,
+    },
+  } as Partial<LibraryItem>);
+  const COPY = file('Copy.html', {
+    ext: 'html',
+    artifact: { url: 'https://claude.ai/artifact/Zed', kind: 'copy', copied: '2026-11-20', partial: false },
+  } as Partial<LibraryItem>);
+
+  it('counts links apart from documents, and leaves them out of Documents', async () => {
+    answer([PLAN, STAGING, CARD, COPY], [LOGO]);
+    show();
+    await screen.findByRole('radio', { name: 'Documents, 2' });
+    expect(screen.getByRole('radio', { name: 'Links, 2' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Images, 1' })).toBeTruthy();
+    await waitFor(() => expect(titles().sort()).toEqual(['Copy.html', 'plan.docx']));
+  });
+
+  it('shows link rows with a real new-tab anchor, Copy link and the bin, and no layout switch or type filter', async () => {
+    answer([PLAN, STAGING], []);
+    show();
+    fireEvent.click(await screen.findByRole('radio', { name: 'Links, 1' }));
+    await waitFor(() => expect(titles()).toEqual(['Staging login.html']));
+    const open = document.querySelector<HTMLAnchorElement>('a[data-open-id]');
+    expect(open?.getAttribute('href')).toBe('https://staging.example.com/umbraco/login');
+    expect(open?.getAttribute('target')).toBe('_blank');
+    expect(open?.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(open?.textContent).toContain('(opens in a new tab)');
+    expect(open?.textContent).toContain('staging.example.com');
+    expect(open?.textContent).toContain('Staging');
+    expect(open?.textContent).toContain('Login page');
+    expect(screen.getByRole('button', { name: 'Copy link: Staging login.html' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Delete link: Staging login.html' })).toBeTruthy();
+    expect(screen.queryByRole('radiogroup', { name: 'Layout' })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: 'Type' })).toBeNull();
+  });
+
+  it('lists a claude.ai link card under Links, with no bin when it cannot be deleted', async () => {
+    answer([CARD], []);
+    show();
+    await screen.findByRole('radio', { name: 'Links, 1' });
+    // Only links: it opens on Links.
+    await waitFor(() => expect(titles()).toEqual(['Q4 plan.html']));
+    expect(document.querySelector('a[data-open-id]')?.getAttribute('href')).toBe(
+      'https://claude.ai/artifact/AbC123',
+    );
+    expect(screen.queryByRole('button', { name: /^Delete (file|link)/ })).toBeNull();
+  });
+
+  it('never makes an href from a link that fails the check', async () => {
+    const BAD = MAKE('Bad.html', 'javascript:alert(1)');
+    answer([BAD], []);
+    show();
+    await screen.findByRole('radio', { name: 'Documents, 1' });
+    fireEvent.click(screen.getByRole('radio', { name: 'Links, 0' }));
+    await waitFor(() => expect(document.querySelector('a[data-open-id]')).toBeNull());
+  });
+
+  it('copies the address', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    answer([STAGING], []);
+    show();
+    await screen.findByRole('radio', { name: 'Links, 1' });
+    await waitFor(() => expect(titles()).toEqual(['Staging login.html']));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link: Staging login.html' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://staging.example.com/umbraco/login'));
+  });
+
+  it('opens on Images, not Links, when the project has images and only links as documents', async () => {
+    answer([STAGING], [LOGO]);
+    show();
+    await waitFor(() => expect(titles()).toEqual(['logo.png']));
+    expect(screen.getByRole('radio', { name: 'Images, 1' }).getAttribute('aria-checked')).toBe('true');
+  });
+});

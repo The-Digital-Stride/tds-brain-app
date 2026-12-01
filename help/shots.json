@@ -98,6 +98,22 @@
     "alt": "A project's Chats tab, listing two chats with a Save to project button beside each."
   },
   {
+    "id": "project-links",
+    "scene": "project-links",
+    "crop": ".proj-body",
+    "callouts": [
+      {
+        "n": 1,
+        "target": ".proj-kind .seg"
+      },
+      {
+        "n": 2,
+        "target": ".link-row .link-copy"
+      }
+    ],
+    "alt": "A project's Files tab showing Links, with a staging login and a design file."
+  },
+  {
     "id": "chat-reply",
     "scene": "chat-reply",
     "crop": ".thread-col",

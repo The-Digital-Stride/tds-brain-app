@@ -605,9 +605,12 @@ export function ProjectPage({
   const timeSpot = { at: `project:${card.key}`, project: card.key, title: card.title };
   // Add files sits at the right end of the tabs row, so the picker's state lives here.
   const [linking, setLinking] = useState(false);
-  // And Add a claude.ai page, offered only where the server says so (live project with a card, not legacy).
+  // And Add link (which takes claude.ai pages too), offered only where the server says so (live project with a
+  // card, not legacy). The old "Add a claude.ai page" button stays only when the server can't save web links.
   const [addingArtifact, setAddingArtifact] = useState(false);
-  const canAddArtifact = list.canAddArtifact === true && editable && card.space !== 'legacy';
+  const canAddWebLink = list.canAddWebLink === true && editable && card.space !== 'legacy';
+  const canAddArtifact =
+    (list.canAddArtifact === true || canAddWebLink) && editable && card.space !== 'legacy';
   // And Upload: the same per-card rule, with the server's own flag. The target is the card as it is when files are chosen.
   const canUpload = canUploadToProject(list, card);
   const uploading = useLibraryUpload();
@@ -862,7 +865,7 @@ export function ProjectPage({
             aria-disabled={addingArtifact || undefined}
           >
             <Icon name="plus" size={14} />
-            Add a claude.ai page
+            {canAddWebLink ? 'Add link' : 'Add a claude.ai page'}
           </button>
         ) : null}
         {tab === 'files' && canUpload ? picker.input : null}
@@ -917,6 +920,7 @@ export function ProjectPage({
             onLinking={setLinking}
             addingArtifact={addingArtifact && canAddArtifact}
             onAddingArtifact={setAddingArtifact}
+            webLinks={canAddWebLink}
             upload={uploading.status}
           />
         ) : null}

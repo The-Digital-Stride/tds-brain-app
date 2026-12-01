@@ -54,6 +54,7 @@ const VIEWPORTS: Record<string, { width: number; height: number }> = {
   'project-chat': { width: 1000, height: 560 },
   'project-chat-save': { width: 1000, height: 560 },
   'project-chat-list': { width: 1000, height: 400 },
+  'project-links': { width: 1000, height: 420 },
   'restricted-projects': { width: 1000, height: 460 },
   'todos-drawer': { width: 1000, height: 600 },
   'skills-drawer': { width: 1000, height: 560 },
@@ -225,6 +226,34 @@ const SEEDERS: Record<string, () => Promise<void>> = {
         '',
       ].join('\n'),
     );
+  },
+  // Two links in the demo project, saved by the repo's own files skill (as Sam), so the Links switch has rows.
+  async 'project-links'() {
+    copyFilesSkill();
+    execFileSync('git', ['config', 'user.email', 'sam@example.test'], { cwd: BRAIN, stdio: 'ignore' });
+    const script = join(BRAIN, '.claude', 'skills', 'tdsapp-files', 'scripts', 'tdsapp-files.cjs');
+    const folder = 'clients/acme-heating/projects/boiler-quote-pack/files';
+    for (const link of [
+      {
+        url: 'https://staging.acme-heating.example/umbraco/login',
+        title: 'Acme Heating: staging login',
+        type: 'staging',
+        path: `${folder}/acme-heating-staging-login.html`,
+      },
+      {
+        url: 'https://www.figma.com/design/acme-quote-pack',
+        title: 'Quote pack designs',
+        type: 'design',
+        path: `${folder}/quote-pack-designs.html`,
+      },
+    ]) {
+      execFileSync(process.execPath, [script, 'add-link'], {
+        cwd: BRAIN,
+        input: JSON.stringify(link),
+        stdio: ['pipe', 'ignore', 'inherit'],
+        env: { PATH: process.env.PATH ?? '', HOME: homedir(), BRAIN_ROOT: BRAIN },
+      });
+    }
   },
   async 'project-chat-list'() {
     // The repo's own projects skill, so the demo project can take a chat summary and rows offer Save to project.
@@ -450,6 +479,17 @@ const SCENES: Record<string, Scene> = {
   async 'restricted-projects'(page) {
     await page.locator('button.rail-item[aria-label="Projects"]').click();
     await page.locator('.proj-row .restricted-badge').first().waitFor();
+  },
+
+  async 'project-links'(page) {
+    await page.locator('button.rail-item[aria-label="Projects"]').click();
+    await page
+      .getByRole('button', { name: /^Boiler quote pack/ })
+      .first()
+      .click();
+    await page.locator('nav[aria-label="Project sections"]').getByRole('button', { name: 'Files' }).click();
+    await page.getByRole('radio', { name: /^Links/ }).click();
+    await page.locator('.link-row').nth(1).waitFor();
   },
 
   async 'project-chat-list'(page) {

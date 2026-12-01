@@ -46,6 +46,12 @@ export const FILES_ADD_CAPABILITY = 'files-add-v1';
  */
 export const FILES_ARTIFACT_CAPABILITY = 'files-artifact-v1';
 
+/**
+ * The script's `capabilities` feature for `add-link` (tdsapp-files v0.5, plan 2026-12-01-project-links). The app
+ * offers "Add link" only when it is listed.
+ */
+export const FILES_LINK_CAPABILITY = 'files-link-v1';
+
 export type FilesSkillOptions = ScriptOptions;
 
 /** The skill's name (for the roles check) and its script's real path, null if unusable; null when the folder is missing. */
@@ -59,7 +65,13 @@ export async function findFilesScript(root: string): Promise<string | null> {
 }
 
 /** The command line is fixed here: nothing from a request ever becomes part of it. */
-const COMMAND = { delete: 'delete', purge: 'purge', add: 'add', addArtifact: 'add-artifact' } as const;
+const COMMAND = {
+  delete: 'delete',
+  purge: 'purge',
+  add: 'add',
+  addArtifact: 'add-artifact',
+  addLink: 'add-link',
+} as const;
 
 /** What a person's delete says, with the tool name and who it is for. `path` is relative to the brain root. */
 export interface FilesDeleteRequest {
@@ -90,7 +102,25 @@ export interface FilesAddArtifactRequest {
   by?: { slug: string; name: string };
 }
 
+/**
+ * What "Add link" asks the script to save (`add-link`). `path` is the brain-relative `.html` destination the server
+ * built; `type` is a LinkType slug.
+ */
+export interface FilesAddLinkRequest {
+  url: string;
+  path: string;
+  title: string;
+  type?: string;
+  note?: string;
+  by?: { slug: string; name: string };
+}
+
 export interface FilesSkillRunner {
+  /**
+   * Files a web address as a link page (v0.5 `add-link`). Resolves to the path the script saved it at and the
+   * address it kept; rejects with FilesChangeError (`internal` for a reply without both).
+   */
+  addLink(request: FilesAddLinkRequest): Promise<{ path: string; url: string }>;
   /**
    * Files a claude.ai artifact as a link card (v0.4 `add-artifact`). Resolves to the path the script saved it at
    * and its kind; rejects with FilesChangeError (`internal` for a reply without both).
@@ -203,6 +233,27 @@ export function createFilesSkillRunner(root: string, options: FilesSkillOptions 
           throw new FilesChangeError('internal');
         return { path: reply.path, kind: reply.kind };
       }),
+    addLink: (request) =>
+      queue(async () => {
+        const input = {
+          url: request.url,
+          path: request.path,
+          title: request.title,
+          ...(request.type !== undefined ? { type: request.type } : {}),
+          ...(request.note !== undefined && request.note !== '' ? { note: request.note } : {}),
+          via: APP_VIA,
+          ...(request.by ? { by_name: request.by.name } : {}),
+        };
+        const reply = await run(COMMAND.addLink, input, options.timeoutMs ?? ADD_TIMEOUT_MS);
+        if (
+          typeof reply.path !== 'string' ||
+          reply.path === '' ||
+          typeof reply.url !== 'string' ||
+          reply.url === ''
+        )
+          throw new FilesChangeError('internal');
+        return { path: reply.path, url: reply.url };
+      }),
     purge: () =>
       queue(async () => {
         const input: FilesPurgeInput = { via: APP_VIA };
@@ -248,4 +299,9 @@ export async function hasArtifactCapability(
   runner: Pick<FilesSkillRunner, 'capabilities'>,
 ): Promise<boolean> {
   return (await runner.capabilities()).includes(FILES_ARTIFACT_CAPABILITY);
+}
+
+/** True when the script is there and reports `add-link`. The caller checks the skill's `roles:`. */
+export async function hasLinkCapability(runner: Pick<FilesSkillRunner, 'capabilities'>): Promise<boolean> {
+  return (await runner.capabilities()).includes(FILES_LINK_CAPABILITY);
 }

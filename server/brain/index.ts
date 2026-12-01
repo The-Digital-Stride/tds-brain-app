@@ -21,6 +21,7 @@ import { createMyChanges } from './my-changes.ts';
 import { createProjectActivity, type ProjectActivityService, readDoneInfo } from './project-activity.ts';
 import { createProjectArtifact, type ProjectArtifactService } from './project-artifact.ts';
 import { createProjectBusiness, type ProjectBusinessService } from './project-business.ts';
+import { createProjectLink, type ProjectLinkService } from './project-link.ts';
 import { createProjectMeetings, type ProjectMeetingsService } from './project-meetings.ts';
 import { createProjectUpdates, type ProjectUpdatesService } from './project-updates.ts';
 import { createProjects, type TaskPlace } from './projects.ts';
@@ -83,6 +84,8 @@ export type SearchableBrain = BrainReaders &
     projectSeen?: ProjectActivityService['seen'];
     /** Claude artifacts in projects (decision 8): "Add a claude.ai page". The real brain always has it. */
     projectArtifact?: ProjectArtifactService;
+    /** Project links (plan 2026-12-01-project-links): "Add link". The real brain always has it. */
+    projectLink?: ProjectLinkService;
     /** Library uploads (plan 2026-11-26-file-types-and-uploads): Upload in Documents, Images and a project's Files. */
     libraryUpload?: LibraryUploadService;
     /** Projects R2 phase 4: this Mac's own meetings for a project (the cache /gm writes, read only). */
@@ -295,6 +298,12 @@ export function createBrainReaders(
     projectSeen: projectActivity.seen,
     projectArtifact: createProjectArtifact(root, {
       files: filesSkill,
+      onSaved: onFileSaved,
+    }),
+    projectLink: createProjectLink(root, {
+      files: filesSkill,
+      links: async (card) =>
+        (await library.projectFiles(card, 'document')).items.flatMap((i) => (i.link ? [i.link] : [])),
       onSaved: onFileSaved,
     }),
     // Saved by `tdsapp-files add`, then linked through the same `changeProject` as "Add files".

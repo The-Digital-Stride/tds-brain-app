@@ -12,11 +12,13 @@ import {
   createFilesSkillRunner,
   FILES_ADD_CAPABILITY,
   FILES_ARTIFACT_CAPABILITY,
+  FILES_LINK_CAPABILITY,
   FILES_SCRIPT,
   findFilesScript,
   findFilesSkill,
   hasAddCapability,
   hasArtifactCapability,
+  hasLinkCapability,
 } from './files-skill.ts';
 import { createBrainReaders } from './index.ts';
 import { idFor } from './library.ts';
@@ -449,5 +451,81 @@ describe('add-artifact (claude artifacts in projects, files-artifact-v1)', () =>
     const u = setup({ capabilities: caps });
     expect(await hasArtifactCapability(createFilesSkillRunner(u.root, { env: u.env }))).toBe(true);
     expect(FILES_ARTIFACT_CAPABILITY).toBe('files-artifact-v1');
+  });
+});
+
+describe('add-link (project links, files-link-v1)', () => {
+  const input = { url: 'https://example.com/a', path: 'clients/x/projects/y/files/a.html', title: 'A link' };
+
+  it('sends url, path, title, type, note and the app, and resolves to the saved path and address', async () => {
+    const t = setup({
+      'add-link': {
+        exit: 0,
+        out: JSON.stringify({
+          ok: true,
+          action: 'add-link',
+          path: 'clients/x/projects/y/files/a (2).html',
+          url: input.url,
+        }),
+      },
+    });
+    const saved = await createFilesSkillRunner(t.root, { env: t.env }).addLink({
+      ...input,
+      type: 'staging',
+      note: 'Shared login',
+      by: { slug: 'sam', name: 'Sam Lee' },
+    });
+    expect(saved).toEqual({ path: 'clients/x/projects/y/files/a (2).html', url: input.url });
+    const [call] = t.calls();
+    expect(call?.argv).toEqual(['add-link']);
+    expect(JSON.parse(call?.stdin ?? '{}')).toEqual({
+      ...input,
+      type: 'staging',
+      note: 'Shared login',
+      via: 'TDS Cortex',
+      by_name: 'Sam Lee',
+    });
+  });
+
+  it('leaves an empty note and no type out', async () => {
+    const t = setup({
+      'add-link': { exit: 0, out: JSON.stringify({ ok: true, path: input.path, url: input.url }) },
+    });
+    await createFilesSkillRunner(t.root, { env: t.env }).addLink({ ...input, note: '' });
+    expect(JSON.parse(t.calls()[0]?.stdin ?? '{}')).toEqual({ ...input, via: 'TDS Cortex' });
+  });
+
+  it('is internal for a reply without a path or address, and maps refusals', async () => {
+    const t = setup({ 'add-link': { exit: 0, out: '{"ok":true,"path":"p/a.html"}' } });
+    expect((await codeOf(createFilesSkillRunner(t.root, { env: t.env }).addLink(input)))?.code).toBe(
+      'internal',
+    );
+    const r = setup({ 'add-link': { exit: 2, out: '{"ok":false,"code":"bad-request","error":"x"}' } });
+    expect((await codeOf(createFilesSkillRunner(r.root, { env: r.env }).addLink(input)))?.code).toBe(
+      'bad-request',
+    );
+    const old = setup({
+      'add-link': { exit: 2, out: '{"ok":false,"code":"bad-request","error":"unknown action"}' },
+    });
+    expect((await codeOf(createFilesSkillRunner(old.root, { env: old.env }).addLink(input)))?.code).toBe(
+      'bad-request',
+    );
+  });
+
+  it('reports the feature only when the script lists it', async () => {
+    const t = setup();
+    expect(await hasLinkCapability(createFilesSkillRunner(t.root, { env: t.env }))).toBe(false);
+    const caps = {
+      exit: 0,
+      out: JSON.stringify({
+        ok: true,
+        action: 'capabilities',
+        version: '5',
+        features: [FILES_LINK_CAPABILITY],
+      }),
+    };
+    const u = setup({ capabilities: caps });
+    expect(await hasLinkCapability(createFilesSkillRunner(u.root, { env: u.env }))).toBe(true);
+    expect(FILES_LINK_CAPABILITY).toBe('files-link-v1');
   });
 });

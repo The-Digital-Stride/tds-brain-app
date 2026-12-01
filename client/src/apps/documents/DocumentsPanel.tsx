@@ -1,6 +1,8 @@
 import type { LibraryItem } from '../../../../shared/contract.ts';
+import { validLink } from '../../../../shared/links.ts';
 import { useShell } from '../../shell/ShellProvider.tsx';
 import { useStore } from '../../store.tsx';
+import { linkSourceWords } from '../links/words.ts';
 import { artifactWords, validArtifact } from '../shared/artifact-words.ts';
 import { DetailActions, focusLibrarySummary } from '../shared/parts.tsx';
 import { Thumb } from '../shared/Thumb.tsx';
@@ -23,6 +25,7 @@ export function DocumentsPanel() {
     return <p className="dock-empty">Choose a document to see its details.</p>;
 
   const artifact = validArtifact(doc.artifact);
+  const webLink = validLink(doc.link);
   return (
     <div className="lib-detail">
       <div className="lib-preview doc-preview">
@@ -46,11 +49,23 @@ export function DocumentsPanel() {
           focusLibrarySummary();
         }}
       />
+      {webLink ? (
+        <div className="lib-actions-row">
+          <a className="btn" href={webLink.url} target="_blank" rel="noopener noreferrer">
+            Open link
+            <span className="visually-hidden"> (opens in a new tab)</span>
+          </a>
+        </div>
+      ) : null}
       <dl className="kv">
         <dt>Type</dt>
         <dd>{typeWords(doc.ext)}</dd>
-        <dt>Size</dt>
-        <dd>{sizeWords(doc.bytes)}</dd>
+        {webLink ? null : (
+          <>
+            <dt>Size</dt>
+            <dd>{sizeWords(doc.bytes)}</dd>
+          </>
+        )}
         <dt>Group</dt>
         <dd>{doc.group}</dd>
         <dt>Changed</dt>
@@ -59,6 +74,18 @@ export function DocumentsPanel() {
           <>
             <dt>Source</dt>
             <dd>{artifactWords(artifact)}</dd>
+          </>
+        ) : null}
+        {webLink ? (
+          <>
+            <dt>Source</dt>
+            <dd>{linkSourceWords(webLink)}</dd>
+            {webLink.note ? (
+              <>
+                <dt>Note</dt>
+                <dd>{webLink.note}</dd>
+              </>
+            ) : null}
           </>
         ) : null}
         <dt className="kv-wide">File path</dt>

@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef } from 'react';
 import { ROUTES } from '../../../shared/contract.ts';
+import { validLink } from '../../../shared/links.ts';
 import { api } from '../api.ts';
+import { linkToWords } from '../apps/links/words.ts';
 import { artifactWords, validArtifact } from '../apps/shared/artifact-words.ts';
 import { DeleteButton } from '../apps/shared/parts.tsx';
 import { openLibraryItem } from '../apps/shared/search.ts';
@@ -135,7 +137,10 @@ export function FileViewer() {
   }
   const { item, place, openIn } = request;
   const artifact = validArtifact(item.artifact);
-  const placeLine = [place, artifact ? artifactWords(artifact) : ''].filter(Boolean).join(' · ');
+  const webLink = validLink(item.link);
+  const placeLine = [place, artifact ? artifactWords(artifact) : '', webLink ? linkToWords(webLink) : '']
+    .filter(Boolean)
+    .join(' · ');
   const remove = () => {
     // The row that opened the viewer goes with the file; the next row's open button gets focus.
     const row = viewerOpener.current?.closest('li') ?? null;
@@ -171,6 +176,12 @@ export function FileViewer() {
               <button type="button" className="btn" onClick={openInApp}>
                 {APP_WORDS[openIn.app]}
               </button>
+            ) : null}
+            {webLink ? (
+              <a className="btn" href={webLink.url} target="_blank" rel="noopener noreferrer">
+                Open link
+                <span className="visually-hidden"> (opens in a new tab)</span>
+              </a>
             ) : null}
             {artifact ? (
               <a className="btn" href={artifact.url} target="_blank" rel="noopener noreferrer">

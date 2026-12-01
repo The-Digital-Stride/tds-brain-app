@@ -14,6 +14,7 @@ import type { CompactionEvent, ContextEvent } from './context-contract.ts';
 import { chatContextPath } from './context-contract.ts';
 import type { AppState } from './install-contract.ts';
 import type { LevelMode, LevelTier, OwnLevel, SkillLevels, TurnLevel } from './levels-contract.ts';
+import type { LinkSource } from './links.ts';
 import type { ArtifactSource } from './pages.ts';
 import type { ChatPage } from './pages-contract.ts';
 import type { ProjectUpdatesResponse } from './project-updates-contract.ts';
@@ -1157,6 +1158,11 @@ export interface LibraryItem {
    * `tds-artifact-source` tag. Absent, never null, otherwise and from older servers.
    */
   artifact?: ArtifactSource;
+  /**
+   * Project links (plan 2026-12-01-project-links): set on a project's `files/*.html` file whose head carries the
+   * exact `tds-link-*` block with an address that passes `cleanLinkUrl`. Absent, never null, otherwise and from older servers.
+   */
+  link?: LinkSource;
 }
 
 export interface LibraryListing {
@@ -2168,6 +2174,7 @@ export type ApiErrorCode =
   | 'not-found'
   | 'not-allowed' // the person's role may not run that skill
   | 'changed' // a task changed since the person read it (409)
+  | 'exists' // the same thing is already saved (409): a project link added twice
   | 'busy' // a turn is already running in that chat
   | 'session-closed'
   | 'too-many-chats' // MAX_LIVE_SESSIONS are all busy
@@ -2283,6 +2290,8 @@ export const ROUTES = {
   projectSeen: '/api/projects/seen',
   /** Claude artifacts in projects (decision 8). `POST` JSON ProjectArtifactRequest → ProjectArtifactResponse (shared/projects-contract.ts). */
   projectArtifact: '/api/projects/artifact',
+  /** Project links (plan 2026-12-01-project-links). `POST` JSON ProjectWebLinkRequest → ProjectWebLinkResponse (shared/projects-contract.ts). */
+  projectWebLink: '/api/projects/web-link',
   /** R2 phase 4. `GET ?key=<ProjectKey>` → ProjectMeetingsResponse (shared/project-meetings-contract.ts). This Mac's own calendar only. */
   projectMeetings: '/api/projects/meetings',
   /** Client background on a project's Overview. `GET ?key=<ProjectKey>` → ProjectBusinessResponse (shared/project-business-contract.ts). Read only. */

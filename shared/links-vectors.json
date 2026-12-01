@@ -1,0 +1,410 @@
+{
+  "_note": "Shared by shared/links.test.ts and the tdsapp-files script tests. \"pad\" appends that many \"a\" characters to input.",
+  "good": [
+    {
+      "input": "https://app-weightmans-umbraco-prod-slot-staging.azurewebsites.net/umbraco/login",
+      "url": "https://app-weightmans-umbraco-prod-slot-staging.azurewebsites.net/umbraco/login",
+      "insecure": false
+    },
+    {
+      "input": "  https://example.com  ",
+      "url": "https://example.com/",
+      "insecure": false
+    },
+    {
+      "input": "https://Example.COM/Path?a=1&b=2#frag",
+      "url": "https://example.com/Path?a=1&b=2#frag",
+      "insecure": false
+    },
+    {
+      "input": "HTTPS://EXAMPLE.com",
+      "url": "https://example.com/",
+      "insecure": false
+    },
+    {
+      "input": "http://example.com/x",
+      "url": "http://example.com/x",
+      "insecure": true
+    },
+    {
+      "input": "https://example.com/a?utm_source=news&page=2",
+      "url": "https://example.com/a?utm_source=news&page=2",
+      "insecure": false
+    },
+    {
+      "input": "https://bücher.example/",
+      "url": "https://xn--bcher-kva.example/",
+      "insecure": false
+    },
+    {
+      "input": "https://sub.example.co.uk:8443/a/b/",
+      "url": "https://sub.example.co.uk:8443/a/b/",
+      "insecure": false
+    },
+    {
+      "input": "https://example.com/#/dashboard",
+      "url": "https://example.com/#/dashboard",
+      "insecure": false
+    },
+    {
+      "input": "https://example.com/?sv=2022",
+      "url": "https://example.com/?sv=2022",
+      "insecure": false
+    },
+    {
+      "input": "https://192.168.1.10/admin",
+      "url": "https://192.168.1.10/admin",
+      "insecure": false
+    },
+    {
+      "input": "https://example.com/docs/keyboard-shortcuts",
+      "url": "https://example.com/docs/keyboard-shortcuts",
+      "insecure": false
+    },
+    {
+      "input": "https://claude.ai/chat/abc",
+      "url": "https://claude.ai/chat/abc",
+      "insecure": false
+    },
+    {
+      "input": "https://discord.com/channels/1/2",
+      "url": "https://discord.com/channels/1/2",
+      "insecure": false
+    }
+  ],
+  "refused": [
+    {
+      "input": "",
+      "reason": "empty"
+    },
+    {
+      "input": "   ",
+      "reason": "empty"
+    },
+    {
+      "input": "https://example.com/",
+      "pad": 2100,
+      "reason": "too-long"
+    },
+    {
+      "input": "not a link",
+      "reason": "not-a-link"
+    },
+    {
+      "input": "example.com",
+      "reason": "not-a-link"
+    },
+    {
+      "input": "https://exa mple.com",
+      "reason": "not-a-link"
+    },
+    {
+      "input": "https://example.com/a b",
+      "reason": "not-a-link"
+    },
+    {
+      "input": "https://",
+      "reason": "not-a-link"
+    },
+    {
+      "input": "https://example.com/\tx",
+      "reason": "not-a-link"
+    },
+    {
+      "input": "https://exa\u0000mple.com",
+      "reason": "not-a-link"
+    },
+    {
+      "input": "https://example.com/",
+      "reason": "not-a-link"
+    },
+    {
+      "input": "javascript:alert(1)",
+      "reason": "scheme"
+    },
+    {
+      "input": "data:text/html,hi",
+      "reason": "scheme"
+    },
+    {
+      "input": "ftp://example.com/",
+      "reason": "scheme"
+    },
+    {
+      "input": "file:///etc/passwd",
+      "reason": "scheme"
+    },
+    {
+      "input": "mailto:a@example.com",
+      "reason": "scheme"
+    },
+    {
+      "input": "https://user:pass@example.com/",
+      "reason": "credentials"
+    },
+    {
+      "input": "https://user@example.com/",
+      "reason": "credentials"
+    },
+    {
+      "input": "http://localhost:3000",
+      "reason": "local"
+    },
+    {
+      "input": "https://foo.localhost/",
+      "reason": "local"
+    },
+    {
+      "input": "http://127.0.0.1/",
+      "reason": "local"
+    },
+    {
+      "input": "http://127.1.2.3/",
+      "reason": "local"
+    },
+    {
+      "input": "http://[::1]/",
+      "reason": "local"
+    },
+    {
+      "input": "http://0.0.0.0/",
+      "reason": "local"
+    },
+    {
+      "input": "http://localhost./",
+      "reason": "local"
+    },
+    {
+      "input": "https://claude.ai/artifact/abc-123",
+      "reason": "artifact"
+    },
+    {
+      "input": "https://claude.ai/code/artifact/abc?x=1",
+      "reason": "artifact"
+    },
+    {
+      "input": "https://example.com/?sig=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?Signature=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?token=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?access_token=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?id_token=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?csrf_token=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?code=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?KEY=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?apikey=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?api-key=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?api_key=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?password=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?pwd=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?pass=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?secret=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?client_secret=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?auth=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?session=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?PHPSESSID=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?sid=1",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?otp=123456",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?x-amz-signature=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?X-Amz-Credential=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?x-goog-signature=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?sv=2020-08-04&sig=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?auth[token]=x",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?x[sig]=1",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?%74oken=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?jwt=a",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?rlkey=a",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/#access_token=abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/#/callback?code=1",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/#state=x&id_token=y",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/#a=1;sig=2",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/page;jsessionid=ABC123",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/page;JSESSIONID=ABC123?x=1",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?next=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?x=AKIAIOSFODNN7EXAMPLE",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?x=ASIAIOSFODNN7EXAMPLE",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?x=ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?x=gho_abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?x=github_pat_abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?x=xoxb-1234-5678",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?x=sk_live_abc123",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/?x=AIzaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "reason": "secret"
+    },
+    {
+      "input": "https://example.com/#x=ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+      "reason": "secret"
+    },
+    {
+      "input": "https://hooks.slack.com/services/T0/B0/xyz",
+      "reason": "secret"
+    },
+    {
+      "input": "https://discord.com/api/webhooks/1/abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://discordapp.com/api/webhooks/1/abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://contoso.webhook.office.com/webhookb2/abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://discord.com/api/v10/webhooks/1/abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://ptb.discord.com/api/webhooks/1/abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://canary.discordapp.com/api/webhooks/1/abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://hooks.slack.com./services/T0/B0/XXXX",
+      "reason": "secret"
+    },
+    {
+      "input": "https://discord.com./api/webhooks/1/abc",
+      "reason": "secret"
+    },
+    {
+      "input": "https://acme.webhook.office.com./webhookb2/x",
+      "reason": "secret"
+    }
+  ]
+}

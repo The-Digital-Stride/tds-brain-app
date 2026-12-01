@@ -9,6 +9,7 @@
  */
 
 import type { LibraryItem } from './contract.ts';
+import type { LinkType } from './links.ts';
 import type { ProjectRefState, RefAction } from './project-refs-contract.ts';
 import type { ProjectUpdateAction, ProjectUpdateRemoveAction } from './project-updates-contract.ts';
 import type { ProjectVisibility } from './project-visibility.ts';
@@ -251,6 +252,11 @@ export interface ProjectList {
    */
   canAddArtifact?: boolean;
   /**
+   * Project links (plan 2026-12-01-project-links): "Add link" is offered. True only when changes would be allowed
+   * (`canChange`), `tdsapp-files` reports 'files-link-v1' and this person may add files. Absent = false.
+   */
+  canAddWebLink?: boolean;
+  /**
    * File uploads (plan 2026-11-26-file-types-and-uploads): "Upload" is offered on a project's Files tab. True only
    * when changes would be allowed (`canChange`), `tdsapp-files` reports 'files-add-v1' and this person may add
    * files. Absent = false. Per card the client also needs it not archived, `card === 'ok'` and `space !== 'legacy'`.
@@ -287,6 +293,26 @@ export interface ProjectArtifactRequest {
   title: string;
   /** At most 300 characters. */
   description?: string;
+}
+
+/** `POST ROUTES.projectWebLink` (plan 2026-12-01-project-links). JSON only; the server builds the target path and files a link page. */
+export interface ProjectWebLinkRequest {
+  key: ProjectKey;
+  /** An ordinary web address; it passes `cleanLinkUrl` (a claude.ai page goes to `projectArtifact` instead). */
+  url: string;
+  /** 1-200 characters, no control characters. */
+  title: string;
+  /** Default `guessLinkType(url)`. */
+  type?: LinkType;
+  /** At most 300 characters. */
+  note?: string;
+}
+
+export interface ProjectWebLinkResponse {
+  /** Brain-relative path the skill saved it at (a number added when the name was taken). */
+  path: string;
+  /** The cleaned address that was saved. */
+  url: string;
 }
 
 export interface ProjectArtifactResponse {

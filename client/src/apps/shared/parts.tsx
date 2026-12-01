@@ -366,12 +366,15 @@ export function DeleteButton({
   onDelete,
   className,
   reserve = false,
+  noun = 'file',
 }: {
   item: LibraryItem;
   name?: string;
   onDelete: () => void;
   className?: string;
   reserve?: boolean;
+  /** What the bin deletes, for its label and tip: "file" (default) or "link". */
+  noun?: string;
 }) {
   const { fileDeleteBusy } = useStore();
   if (item.canDelete !== true) return reserve ? <span className="lib-delete-gap" aria-hidden="true" /> : null;
@@ -379,8 +382,8 @@ export function DeleteButton({
     <button
       type="button"
       className={className ? `icon-btn ${className}` : 'icon-btn'}
-      aria-label={`Delete file: ${name}`}
-      data-tip="Delete file"
+      aria-label={`Delete ${noun}: ${name}`}
+      data-tip={`Delete ${noun}`}
       aria-disabled={fileDeleteBusy ? 'true' : undefined}
       onClick={() => {
         if (!fileDeleteBusy) onDelete();

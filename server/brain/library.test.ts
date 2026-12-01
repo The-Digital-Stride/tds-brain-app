@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { ClientInfo, LibraryItem, Role } from '../../shared/contract.ts';
+import { linkMetaBlock, linkSource } from '../../shared/links.ts';
 import { ARTIFACT_HEAD_BYTES, artifactMetaBlock, artifactSource } from '../../shared/pages.ts';
 import { LEGACY_PROJECTS_SCOPE, type ProjectCard } from '../../shared/projects-contract.ts';
 import { listClients } from './clients.ts';
@@ -1469,6 +1470,164 @@ describe('claude artifacts in the library (plan 2026-11-23-claude-artifacts-in-p
       const got = byPath(await items(brain));
       expect(got.get(copy.reply.path)?.artifact?.kind).toBe('copy');
       expect(got.get(card.reply.path)?.artifact?.kind).toBe('link');
+    });
+  });
+});
+
+describe('project links in the library (plan 2026-12-01-project-links)', () => {
+  const URL_OK = 'https://app-weightmans-umbraco-prod-slot-staging.azurewebsites.net/umbraco/login';
+  const REL = 'clients/acme/projects/site/files/weightmans.html';
+  const linkPage = (over: Partial<{ url: string; title: string; type: string }> = {}) =>
+    '<!doctype html>' +
+    linkMetaBlock({
+      url: over.url ?? URL_OK,
+      added: '2026-12-01',
+      type: over.type ?? 'staging',
+      title: over.title ?? 'Weightmans staging',
+      note: 'Shared login',
+    }) +
+    '<html><head><title>T</title></head><body></body></html>';
+  const setup = () => {
+    const root = tempDir();
+    put(root, 'clients/acme/profile.md', '# Acme');
+    return root;
+  };
+  const items = async (root: string, over: Partial<LibraryOptions> = {}) =>
+    (await lib(root, over).list('client:acme'))?.items ?? [];
+  const metaOf = (dataDir: string) => {
+    const file = join(dataDir, 'library-meta.json');
+    return { file, json: JSON.parse(readFileSync(file, 'utf8')) };
+  };
+
+  it('adds link to a project html file that carries the block, and to nothing else', async () => {
+    const root = setup();
+    put(root, REL, linkPage());
+    put(root, 'clients/acme/projects/site/files/plain.html', '<p>x</p>');
+    // the same block outside a project's files folder is not read
+    put(root, 'clients/acme/reports/elsewhere.html', linkPage());
+    // a claude.ai link card has an artifact, not a link
+    put(
+      root,
+      'clients/acme/projects/site/files/card.html',
+      '<!doctype html>\n' +
+        artifactMetaBlock({
+          url: 'https://claude.ai/artifact/AbC123',
+          copied: '2026-11-23',
+          kind: 'link',
+          partial: false,
+        }) +
+        '<p>x</p>',
+    );
+    const by = byPath(await items(root));
+    expect(by.get(REL)?.link).toEqual({
+      url: URL_OK,
+      title: 'Weightmans staging',
+      note: 'Shared login',
+      added: '2026-12-01',
+      type: 'staging',
+    });
+    for (const rel of [
+      'clients/acme/projects/site/files/plain.html',
+      'clients/acme/reports/elsewhere.html',
+      'clients/acme/projects/site/files/card.html',
+    ]) {
+      expect('link' in (by.get(rel) ?? {}), rel).toBe(false);
+    }
+    expect(by.get('clients/acme/projects/site/files/card.html')?.artifact?.kind).toBe('link');
+  });
+
+  it('drops a block whose address breaks the rules', async () => {
+    const root = setup();
+    put(root, REL, linkPage({ url: 'https://example.com/?token=abc' }));
+    expect('link' in (byPath(await items(root)).get(REL) ?? {})).toBe(false);
+  });
+
+  it('reads the head again when a saved html link entry has no link field (saved by an older version)', async () => {
+    const root = setup();
+    const dataDir = tempDir();
+    put(root, REL, linkPage());
+    await items(root, { dataDir });
+    await new Promise((r) => setTimeout(r, 50));
+    const { file, json } = metaOf(dataDir);
+    delete json.entries[REL].link;
+    writeFileSync(file, JSON.stringify(json));
+    expect(byPath(await items(root, { dataDir })).get(REL)?.link?.url).toBe(URL_OK);
+  });
+
+  it('uses the saved link while the version matches, and refuses a saved one that breaks the rules', async () => {
+    const root = setup();
+    const dataDir = tempDir();
+    put(root, REL, linkPage());
+    await items(root, { dataDir });
+    await new Promise((r) => setTimeout(r, 50));
+    const { file, json } = metaOf(dataDir);
+    json.entries[REL].link.title = 'Edited in the store';
+    writeFileSync(file, JSON.stringify(json));
+    expect(byPath(await items(root, { dataDir })).get(REL)?.link?.title).toBe('Edited in the store');
+    for (const bad of [
+      'javascript:alert(1)',
+      'http://localhost/',
+      'https://example.com/?sig=abc',
+      'https://claude.ai/artifact/abc',
+    ]) {
+      json.entries[REL].link.url = bad;
+      writeFileSync(file, JSON.stringify(json));
+      expect('link' in (byPath(await items(root, { dataDir })).get(REL) ?? {}), bad).toBe(false);
+    }
+  });
+
+  it('reads an unknown stored type as other', async () => {
+    const root = setup();
+    put(root, REL, linkPage({ type: 'brand-new-kind' }));
+    expect(byPath(await items(root)).get(REL)?.link?.type).toBe('other');
+  });
+
+  describe('writer and reader agree: the real tdsapp-files add-link script', () => {
+    const SCRIPT = join(process.cwd(), 'brain-skills/tdsapp-files/scripts/tdsapp-files.cjs');
+    it('a link page, as the script writes it, reads back through linkSource and the library', async () => {
+      const brain = tempDir();
+      const home = tempDir();
+      const g = (args: string[]) =>
+        execFileSync('git', args, {
+          cwd: brain,
+          env: { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: '1' },
+        });
+      g(['init', '-q']);
+      g(['config', 'user.email', 'olive@example.test']);
+      mkdirSync(join(brain, '.team-config'));
+      writeFileSync(
+        join(brain, '.team-config', 'roles.json'),
+        JSON.stringify({ members: [{ name: 'Olive Owner', email: 'olive@example.test', role: 'owner' }] }),
+      );
+      put(brain, 'clients/acme/profile.md', '# Acme');
+      put(brain, 'clients/acme/projects/site/project.md', '# Site');
+      const r = spawnSync(process.execPath, [SCRIPT, 'add-link'], {
+        input: JSON.stringify({
+          url: ' ' + URL_OK + ' ',
+          path: REL,
+          title: 'A <b>"login"</b> & more',
+          type: 'staging',
+          note: "It's shared",
+        }),
+        cwd: brain,
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH, HOME: home, BRAIN_ROOT: brain },
+      });
+      const reply = JSON.parse(r.stdout.split('\n').filter(Boolean)[0] ?? '{}');
+      expect(reply, r.stderr).toMatchObject({ ok: true, action: 'add-link', path: REL, url: URL_OK });
+      const text = readFileSync(join(brain, REL), 'utf8');
+      expect(linkSource(text)).toMatchObject({
+        url: URL_OK,
+        title: 'A <b>"login"</b> & more',
+        note: "It's shared",
+        type: 'staging',
+      });
+      const item = byPath(await items(brain)).get(REL);
+      expect(item?.link?.title).toBe('A <b>"login"</b> & more');
+      // The row shows the typed name, not the file name's tidy version.
+      expect(item?.title).toBe('A <b>"login"</b> & more');
+      expect(item?.link?.url).toBe(URL_OK);
+      expect('artifact' in (item ?? {})).toBe(false);
     });
   });
 });

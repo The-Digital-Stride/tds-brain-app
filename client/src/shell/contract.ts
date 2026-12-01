@@ -382,6 +382,7 @@ export type IconName =
   | 'chevron'
   | 'check'
   | 'go'
+  | 'copy'
   | 'link'
   | 'image'
   | 'doc'

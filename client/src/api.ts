@@ -107,6 +107,8 @@ import type {
   ProjectRemoveRequest,
   ProjectRemoveResult,
   ProjectTodosResponse,
+  ProjectWebLinkRequest,
+  ProjectWebLinkResponse,
   TidyApply,
   TidyList,
 } from '../../shared/projects-contract.ts';
@@ -330,6 +332,9 @@ export const api = {
   /** Add a claude.ai page to a project as a link card (the server never fetches claude.ai). */
   projectArtifact: (req: ProjectArtifactRequest) =>
     request<ProjectArtifactResponse>('POST', ROUTES.projectArtifact, req),
+  /** Save a web address in a project under a name (the server never visits it). */
+  projectWebLink: (req: ProjectWebLinkRequest) =>
+    request<ProjectWebLinkResponse>('POST', ROUTES.projectWebLink, req),
   projectUpdates: (key: ProjectKey, before?: string) =>
     request<ProjectUpdatesResponse>(
       'GET',

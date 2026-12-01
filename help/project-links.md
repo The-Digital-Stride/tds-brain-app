@@ -7,7 +7,7 @@ summary: Save web addresses in a project, with a name, so the team can open them
 benefit: The staging login, the analytics view and the design file are always where you expect them.
 roles: all
 related: [projects, pages-claude-makes, sharing-with-your-team]
-since: 0.104.0
+since: 0.105.0
 reviewed: 2026-12-01
 ---
 

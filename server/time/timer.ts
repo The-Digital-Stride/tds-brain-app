@@ -110,7 +110,8 @@ export function workedSpans(
 }
 
 /** Worked time (ms) from the start up to `endMs`. */
-function workedMs(t: Pick<TimerFile, 'startedAt' | 'pausedAt' | 'pauses'>, endMs: number): number {
+/** @internal for cortex-time fixtures */
+export function workedMs(t: Pick<TimerFile, 'startedAt' | 'pausedAt' | 'pauses'>, endMs: number): number {
   return workedSpans(t, endMs).reduce((n, s) => n + s.end - s.start, 0);
 }
 
@@ -152,7 +153,8 @@ export function londonClockInstant(workDate: string, hhmm: string): number | nul
   return null;
 }
 
-function parseTimer(raw: unknown): TimerFile | null {
+/** @internal for cortex-time fixtures */
+export function parseTimer(raw: unknown): TimerFile | null {
   if (!isObj(raw) || raw.version !== TIMER_VERSION) return null;
   const str = (v: unknown): v is string => typeof v === 'string';
   const strOrNull = (v: unknown): v is string | null => v === null || typeof v === 'string';
@@ -243,7 +245,8 @@ export interface TimerService {
   stopHeartbeat(): void;
 }
 
-function viewOf(file: TimerFile | null): TimerState {
+/** @internal for cortex-time fixtures */
+export function viewOf(file: TimerFile | null): TimerState {
   if (!file) return { state: 'idle' };
   const common = {
     id: file.id,

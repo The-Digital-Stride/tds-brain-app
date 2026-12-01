@@ -2,6 +2,11 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here; for a pull request merged on GitHub, the Release workflow (`.github/workflows/release.yml`) does the same through a small release PR. See `scripts/bump-version.ts`.
 
+## v0.105.0 — 2026-12-01
+
+- **feat**: save web links in a project
+- **fix**: file the project links note under 0.105.0
+
 ## v0.104.0 — 2026-12-01
 
 - **feat**: Cortex Time C1, a timer-only menu bar app built from cortex-time/

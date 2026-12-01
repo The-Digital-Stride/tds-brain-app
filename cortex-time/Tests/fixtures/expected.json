@@ -1,0 +1,21 @@
+{
+  "now": "2026-12-01T12:00:00.000Z",
+  "cases": {
+    "missing.json": { "state": "idle", "workedSeconds": null, "note": "no such file on disk: the reader gets no bytes" },
+    "running.json": { "state": "running", "workedSeconds": 3900 },
+    "running-older-file.json": { "state": "running", "workedSeconds": 3600 },
+    "running-with-pauses.json": { "state": "running", "workedSeconds": 6300 },
+    "paused.json": { "state": "paused", "workedSeconds": 4800 },
+    "asking.json": { "state": "asking", "workedSeconds": null },
+    "stopping.json": { "state": "idle", "workedSeconds": null, "note": "just stopped: ask has no reasons yet" },
+    "asking-no-stopped-at.json": { "state": "idle", "workedSeconds": null, "note": "ask without a stop time is not asking" },
+    "stopped-no-ask.json": { "state": "idle", "workedSeconds": null },
+    "newer-version.json": { "state": "running", "workedSeconds": 3600 },
+    "future-start.json": { "state": "running", "workedSeconds": 0 },
+    "not-json.json": { "state": "idle", "workedSeconds": null },
+    "empty.json": { "state": "idle", "workedSeconds": null },
+    "array.json": { "state": "idle", "workedSeconds": null },
+    "version-not-number.json": { "state": "idle", "workedSeconds": null },
+    "bad-start.json": { "state": "idle", "workedSeconds": null }
+  }
+}

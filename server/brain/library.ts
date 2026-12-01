@@ -26,6 +26,14 @@ import type {
 import { LIBRARY_RECENT_MAX, LIBRARY_SEARCH_MAX } from '../../shared/contract.ts';
 import { PROTECTED_CLIENT_FILES, PROTECTED_NAMES } from '../../shared/files-contract.ts';
 import {
+  isLinkFilePath,
+  LINK_TYPES,
+  type LinkSource,
+  type LinkType,
+  linkSource,
+  validLink,
+} from '../../shared/links.ts';
+import {
   ARTIFACT_HEAD_BYTES,
   type ArtifactSource,
   artifactSource,
@@ -237,6 +245,8 @@ interface MetaEntry {
   title: string | null;
   /** html/htm only: the claude.ai artifact the file says it came from (decision 4). Null when it says none. */
   artifact?: ArtifactSource | null;
+  /** A project's html link file only (plan 2026-12-01-project-links): the link it says it holds. Null when it says none. */
+  link?: LinkSource | null;
 }
 
 /** An `.html`/`.htm` file small enough to open as a page: its head is read for the artifact tags. */
@@ -251,6 +261,18 @@ function cleanArtifact(raw: unknown): ArtifactSource | null {
   if (typeof a.url !== 'string' || !isArtifactUrl(a.url)) return null;
   const copied = typeof a.copied === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.copied) ? a.copied : null;
   return { url: a.url, copied, kind: a.kind === 'link' ? 'link' : 'copy', partial: a.partial === true };
+}
+
+/** A stored link value, checked again on load: the same rules as `linkSource` (its address through `cleanLinkUrl`), or null. */
+function cleanLink(raw: unknown): LinkSource | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const l = raw as Record<string, unknown>;
+  if (typeof l.url !== 'string' || typeof l.title !== 'string' || l.title === '' || l.title.length > 200)
+    return null;
+  const note = typeof l.note === 'string' && l.note.length <= 300 ? l.note : '';
+  const added = typeof l.added === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(l.added) ? l.added : null;
+  const type = (LINK_TYPES as readonly string[]).includes(l.type as string) ? (l.type as LinkType) : 'other';
+  return validLink({ url: l.url, title: l.title, note, added, type });
 }
 
 interface Found {
@@ -586,6 +608,7 @@ function cleanMeta(raw: unknown): Map<string, MetaEntry> {
       height: num(e.height),
       title: typeof e.title === 'string' ? e.title.slice(0, 200) : null,
       ...(e.artifact !== undefined ? { artifact: cleanArtifact(e.artifact) } : {}),
+      ...(e.link !== undefined ? { link: cleanLink(e.link) } : {}),
     });
   }
   return out;
@@ -837,7 +860,10 @@ export function createLibrary(root: string, opts: LibraryOptions): Library {
     const known = store.get(f.rel);
     // An html entry with no `artifact` at all was saved by a version that never read the tags (null means
     // "read, none"), so it is read once more (overseer sign-off follow-up).
-    const unread = readsArtifact(f.ext, f.bytes) && known?.artifact === undefined;
+    // The same for a project link file's `link`, which older versions never read.
+    const unread =
+      readsArtifact(f.ext, f.bytes) &&
+      (known?.artifact === undefined || (isLinkFilePath(f.rel) && known.link === undefined));
     if (known && known.version === version && !unread) return false;
     const abs = join(root, ...f.rel.split('/'));
     const entry: MetaEntry = { version, width: null, height: null, title: null };
@@ -850,7 +876,9 @@ export function createLibrary(root: string, opts: LibraryOptions): Library {
     } else {
       // A read error leaves `artifact` null (and so off the item); the file is read again only when its version changes.
       const read = await readCapped(abs, ARTIFACT_HEAD_BYTES);
-      entry.artifact = read ? artifactSource(read.data.toString('utf8')) : null;
+      const head = read ? read.data.toString('utf8') : null;
+      entry.artifact = head === null ? null : artifactSource(head);
+      if (isLinkFilePath(f.rel)) entry.link = head === null ? null : linkSource(head);
     }
     store.set(f.rel, entry);
     return true;
@@ -869,7 +897,11 @@ export function createLibrary(root: string, opts: LibraryOptions): Library {
       ext: f.ext,
       group: groupFor(f.relInScope, groupKind(scope)),
       name: f.name,
-      title: (f.ext === 'md' ? m?.title : null) || tidyFileName(f.name),
+      // A link file shows the name the person typed, not the slug its file name was made from.
+      title:
+        (f.ext === 'md' ? m?.title : null) ||
+        (m?.link && readsArtifact(f.ext, f.bytes) && isLinkFilePath(f.rel) ? m.link.title : null) ||
+        tidyFileName(f.name),
       path: f.rel,
       bytes: f.bytes,
       modified: new Date(f.mtimeMs).toISOString(),
@@ -879,6 +911,7 @@ export function createLibrary(root: string, opts: LibraryOptions): Library {
       view: viewFor(f.cls, f.ext, f.bytes),
       version: versionOf(f.bytes, f.mtimeMs),
       ...(m?.artifact && readsArtifact(f.ext, f.bytes) ? { artifact: m.artifact } : {}),
+      ...(m?.link && readsArtifact(f.ext, f.bytes) && isLinkFilePath(f.rel) ? { link: m.link } : {}),
     };
   }
 

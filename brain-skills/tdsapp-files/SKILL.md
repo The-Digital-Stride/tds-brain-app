@@ -1,8 +1,8 @@
 ---
 name: tdsapp-files
 description: Delete an image or document from the library the way TDS Cortex does, put a deleted file back, see what's been deleted, or add a new file to a client's (or your personal) Files or Images folder - through one small script that moves a deleted file into tdsapp-deleted/, keeps it for 30 days, then erases it, copies an added file in without overwriting anything, and writes every client delete, put-back, erase and add to a team log. USE WHEN someone says "delete that file", "delete the old logo from Acme's folder", "put back the file I deleted", "restore the report I deleted yesterday", "what was deleted?", "who deleted that file?", "save this PDF to Acme's files", "add this image to the client's images", or asks to bin a client file or a template. Deletes: only client files (anyone on the team) and templates (the owner and scouts). Not for to-dos (use tdsapp-todo). TDS Cortex also runs this script for its bin buttons, its daily clear-out and its to-do uploads.
-version: 0.4
-last_updated: 2026-11-23
+version: 0.5
+last_updated: 2026-12-01
 roles: owner, scout, team
 maturity: draft
 members: false
@@ -55,7 +55,8 @@ echo '{"path":"clients/acme/brand/old-logo.png"}' \
 | `purge` | optional `via` | Erases every holding folder more than 30 days old and logs each file erased. |
 | `add` | `source`, `path`; optional `via`, `by_name` | Copies the file at `source` (a full path outside the brain) to `path`, such as `clients/acme/files/quote.pdf`. Replies with the `path` it was saved at, which has a number added when the name was taken. Logs client adds only. |
 | `add-artifact` | `url`, `path`; optional `source`, `title`, `description`, `partial`, `copied`, `via`, `by_name` | Files a claude.ai artifact in a project: `path` is exactly `clients/<client>/projects/<project>/files/<name>.html` or `personal/projects/<project>/files/<name>.html` (the project folder and its `project.md` card must already exist). With `source` (a full path to an `.html` or `.htm` file outside the brain, at most 5 MB, not UTF-16) it saves a copy with the artifact's address written into it; without, it saves a link card and needs a `title`. Never overwrites (a number is added). Replies `{"ok":true,"action":"add-artifact","path":…,"kind":"copy"|"link"}`. |
-| `capabilities` | none | `{"ok":true,"action":"capabilities","version":"0.4","features":["files-delete-v1","files-add-v1","files-artifact-v1"]}` |
+| `add-link` | `url`, `path`, `title`; optional `type`, `note`, `via`, `by_name` | Saves a web address in a project as a small link page: `path` is the same shape as for `add-artifact`. The address must be an ordinary `https://` or `http://` web address: it refuses a user name or password in it, a local address, a claude.ai artifact address (use `add-artifact`), and anything with a password, key or token in it. `title` is 1-200 characters, `note` up to 300, `type` a short lower-case word (`live`, `staging`, `cms`, `analytics`, `ads`, `design`, `docs`, `hosting` or `other`; `other` when not sent). Never visits the address and never overwrites (a number is added). Replies `{"ok":true,"action":"add-link","path":…,"url":…}`. |
+| `capabilities` | none | `{"ok":true,"action":"capabilities","version":"0.5","features":["files-delete-v1","files-add-v1","files-artifact-v1","files-link-v1"]}` |
 
 `via` names the tool (such as `TDS Cortex`); it's `tdsapp-files skill` when not sent. `expect` is
 the library's version of the file (`<bytes>-<modified time in ms>`): if the file has changed since,
@@ -100,6 +101,10 @@ When someone in Claude Code asks to save a claude.ai artifact into a project (th
 4. A Claude Docs document may instead be exported to PDF or Markdown and added with `add`.
 
 Tell the person the path it was saved at and whether it's a copy or a link.
+
+To save an ordinary web address (a staging login, a live site, a dashboard) in a project, run `add-link`
+with a `title` the person would recognise, such as "Weightmans: Umbraco staging login". Never put a
+password, key or token in the note or the address; if the address has one, ask for the plain page address.
 
 ## What it refuses
 
@@ -164,3 +169,9 @@ adds as `add`, like `add` does, so readers need no change. An older script answe
 with `unknown action`, which is why the app checks `capabilities` for `files-artifact-v1` first.
 The saved files are ordinary `.html` library files with a few `tds-artifact-*` meta tags, so older
 apps list and open them as before.
+
+Version 0.5 only adds `add-link`; every other action, `add-artifact` included, works exactly as in 0.4. It
+logs client adds as `add`. An older script answers `add-link` with `unknown action`, which is why the app
+checks `capabilities` for `files-link-v1` first. The saved files are ordinary `.html` library files with a
+few `tds-link-*` meta tags straight after the doctype and an "Open link" button, so older apps list and open
+them as before.

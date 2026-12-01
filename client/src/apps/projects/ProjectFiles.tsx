@@ -16,10 +16,13 @@ import { useSheetHold } from '../../shell/useSheetHold.ts';
 import { useStore } from '../../store.tsx';
 import { DOCUMENTS } from '../documents/kind.tsx';
 import { IMAGES } from '../images/kind.tsx';
+import { LINKS } from '../links/kind.tsx';
+import { isLinkItem } from '../links/words.ts';
 import { useLoaded } from '../shared/data.ts';
 import { type KindSpec, LibraryBrowser, type View } from '../shared/LibraryBrowser.tsx';
 import type { UploadStatus } from '../shared/upload.tsx';
 import { AddArtifactForm } from './AddArtifactForm.tsx';
+import { AddLinkForm } from './AddLinkForm.tsx';
 import { useProjectChange } from './useChange.ts';
 import { useKeepFocus } from './useKeepFocus.ts';
 
@@ -245,10 +248,13 @@ function Picker({
   );
 }
 
-type Kinds = { kind: LibraryKind; word: string; spec: KindSpec };
+/** The Kind switch's choices. "link" is not a library kind: links are document files, split out here. */
+type FilesKind = LibraryKind | 'link';
+type Kinds = { kind: FilesKind; word: string; spec: KindSpec };
 const KINDS: Kinds[] = [
   { kind: 'document', word: 'Documents', spec: DOCUMENTS },
   { kind: 'image', word: 'Images', spec: IMAGES },
+  { kind: 'link', word: 'Links', spec: LINKS },
 ];
 
 /** A number for the card's version text, so one load key can refresh quietly when it changes. */
@@ -258,7 +264,7 @@ function stamp(text: string): number {
   return n;
 }
 
-/** The project's files: Documents or Images (a Seg), with the Documents and Images apps' own filters and layout. */
+/** The project's files: Documents, Images or Links (a Seg), with the Documents and Images apps' own filters and layout. */
 function Files({
   card,
   reloads,
@@ -266,10 +272,13 @@ function Files({
   onView,
   onChanged,
   onUnlinked,
+  reveal,
 }: {
   card: ProjectCard;
   /** Changes when something was added from outside the list, so it reloads. */
   reloads: number;
+  /** A new `n` switches the list to that kind (a link was just added, so Links shows it). */
+  reveal?: { kind: FilesKind; n: number } | null;
   canChange: boolean;
   onView: (item: LibraryItem) => void;
   onChanged: (message: string) => void;
@@ -280,36 +289,60 @@ function Files({
   const [busy, setBusy] = useState(false);
   // Local state: the project page never touches what the Documents and Images apps remember.
   const [view, setView] = useState<View>({ query: '', layout: 'list', format: 'all', sort: 'newest' });
-  const [chosen, setChosen] = useState<LibraryKind | null>(null);
+  const [chosen, setChosen] = useState<FilesKind | null>(null);
+  const revealN = reveal?.n ?? 0;
+  const revealKind = reveal?.kind ?? null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new reveal moves the switch.
+  useEffect(() => {
+    if (revealN > 0 && revealKind) {
+      setChosen(revealKind);
+      // A search left over from another kind would hide what was just added.
+      setView((v) => ({ ...v, query: '', format: 'all' }));
+    }
+  }, [revealN]);
 
   // One load per kind, so the Seg can show both counts. A change to the card or the library refreshes quietly.
   const refresh = stamp(`${card.version}|${libraryVersion}|${reloads}`);
   const docs = useLoaded(`${card.key}|document`, refresh, () => api.projectFiles(card.key, 'document'));
   const images = useLoaded(`${card.key}|image`, refresh, () => api.projectFiles(card.key, 'image'));
-  const loads = { document: docs, image: images };
+  // Links are document files (a saved web link, or a claude.ai link card), so they come out of the document load:
+  // Documents and its count leave them out.
+  const split = useMemo(() => {
+    const all = docs.data?.items ?? [];
+    return { links: all.filter(isLinkItem), documents: all.filter((i) => !isLinkItem(i)) };
+  }, [docs.data]);
+  const loads = {
+    document: { ...docs, data: docs.data ? { ...docs.data, items: split.documents } : docs.data },
+    image: images,
+    link: { ...docs, data: docs.data ? { ...docs.data, items: split.links, hidden: 0 } : docs.data },
+  };
 
-  // Documents first, unless the project has only images.
-  const onlyImages =
-    docs.status === 'ready' &&
-    images.status === 'ready' &&
-    docs.data.items.length === 0 &&
-    images.data.items.length > 0;
-  const kind: LibraryKind = chosen ?? (onlyImages ? 'image' : 'document');
+  // Documents first, unless the project has only images, or only links.
+  const ready = docs.status === 'ready' && images.status === 'ready';
+  const onlyImages = ready && split.documents.length === 0 && (images.data?.items.length ?? 0) > 0;
+  const onlyLinks =
+    ready && split.documents.length === 0 && (images.data?.items.length ?? 0) === 0 && split.links.length > 0;
+  const kind: FilesKind = chosen ?? (onlyImages ? 'image' : onlyLinks ? 'link' : 'document');
   const now = KINDS.find((k) => k.kind === kind) ?? KINDS[0];
   const loaded = loads[kind];
   // The library's folder groups ("Projects", "Reports") say little inside one project, so files are grouped by
   // where they sit in it: the project's own folder, its subfolders, then the files added from the library.
   const inProject = useMemo(
-    () => (loaded.data?.items ?? []).map((item) => ({ ...item, group: placeIn(card, item.path) })),
-    [loaded.data, card],
+    () =>
+      (loaded.data?.items ?? []).map((item) => ({
+        ...item,
+        // A web address isn't kept in a folder, so links share one heading.
+        group: kind === 'link' ? SAVED_LINKS : placeIn(card, item.path),
+      })),
+    [loaded.data, card, kind],
   );
   // A fixed order, whatever the sort: the project folder, its subfolders A to Z, then the library.
   const order = useMemo(() => {
     const sub = [...new Set(inProject.map((i) => i.group))]
       .filter((g) => g !== IN_FOLDER && g !== FROM_LIBRARY)
       .sort((a, b) => a.localeCompare(b));
-    return [IN_FOLDER, ...sub, FROM_LIBRARY];
-  }, [inProject]);
+    return kind === 'link' ? [SAVED_LINKS] : [IN_FOLDER, ...sub, FROM_LIBRARY];
+  }, [inProject, kind]);
   // Actions get the file as the server sent it, never the regrouped copy.
   const original = (item: LibraryItem) => loaded.data?.items.find((i) => i.id === item.id) ?? item;
 
@@ -334,7 +367,7 @@ function Files({
           const l = loads[k.kind];
           return {
             value: k.kind,
-            label: l.status === 'ready' ? `${k.word}, ${l.data.items.length}` : k.word,
+            label: l.status === 'ready' && l.data ? `${k.word}, ${l.data.items.length}` : k.word,
           };
         })}
         onChange={(next) => {
@@ -350,7 +383,8 @@ function Files({
     // No key: the Documents/Images switch lives inside, and remounting it would drop keyboard focus.
     <LibraryBrowser
       spec={now.spec}
-      view={view}
+      // Links have no grid (and no Layout switch), whatever Documents or Images last used.
+      view={kind === 'link' ? { ...view, layout: 'list' } : view}
       onView={(patch) => setView((v) => ({ ...v, ...patch }))}
       data={{
         status: loaded.status,
@@ -359,11 +393,12 @@ function Files({
         items: inProject,
         order,
         truncated: false,
-        hiddenLinks: loaded.data?.hidden ?? 0,
+        hiddenLinks: kind === 'link' ? 0 : (loaded.data?.hidden ?? 0),
       }}
       lead={kindSeg}
       nested
-      bin={false}
+      // Only Links rows get the bin (a link file lives in the project's folder, so it can be deleted like any file).
+      bin={kind === 'link'}
       empty={`No ${now.word.toLowerCase()} in this project yet.`}
       // A file opens in the viewer drawer, which has "Open in Documents/Images"; no row stays selected.
       onChoose={(item) => onView(original(item))}
@@ -381,11 +416,12 @@ function Files({
   );
 }
 
-/** Back on the page's "Add a claude.ai page" button once the form has gone from the page. */
+/** Back on the page's "Add link" (or "Add a claude.ai page") button once the form has gone from the page. */
 const focusAddArtifact = () =>
   requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-focus="addartifact"]')?.focus());
 
 const IN_FOLDER = 'In the project folder';
+const SAVED_LINKS = 'Saved links';
 const FROM_LIBRARY = 'From the library';
 
 /** Where a file sits in a project, as its group heading. */
@@ -408,6 +444,7 @@ export function ProjectFiles({
   onLinking,
   addingArtifact = false,
   onAddingArtifact,
+  webLinks = false,
   upload,
 }: {
   card: ProjectCard;
@@ -418,6 +455,8 @@ export function ProjectFiles({
   /** Whether the "Add a claude.ai page" form is open. The page owns it, like `linking`. */
   addingArtifact?: boolean;
   onAddingArtifact?: (open: boolean) => void;
+  /** True when the server can save web links: the same button then opens "Add link", which takes claude.ai pages too. */
+  webLinks?: boolean;
   /** An upload's progress or result (the page owns the Upload button, which sits in its tabs row). */
   upload?: UploadStatus;
 }) {
@@ -426,6 +465,7 @@ export function ProjectFiles({
   const [done, setDone] = useState('');
   // Bumped when a page is added, so the lists reload to show it.
   const [reloads, setReloads] = useState(0);
+  const [reveal, setReveal] = useState<{ kind: FilesKind; n: number } | null>(null);
   // Opening the picker clears the "Added N files." line.
   useEffect(() => {
     if (linking) setDone('');
@@ -492,19 +532,36 @@ export function ProjectFiles({
       ) : null}
       {addingArtifact && canChange ? (
         <div className="tray lib-tray">
-          <AddArtifactForm
-            card={card}
-            onClose={() => {
-              onAddingArtifact?.(false);
-              focusAddArtifact();
-            }}
-            onAdded={(name) => {
-              onAddingArtifact?.(false);
-              setDone(`Added “${name}” to the project.`);
-              setReloads((n) => n + 1);
-              focusAddArtifact();
-            }}
-          />
+          {webLinks ? (
+            <AddLinkForm
+              card={card}
+              onClose={() => {
+                onAddingArtifact?.(false);
+                focusAddArtifact();
+              }}
+              onAdded={(name) => {
+                onAddingArtifact?.(false);
+                setDone(`Added “${name}” to the project.`);
+                setReloads((n) => n + 1);
+                setReveal((r) => ({ kind: 'link', n: (r?.n ?? 0) + 1 }));
+                focusAddArtifact();
+              }}
+            />
+          ) : (
+            <AddArtifactForm
+              card={card}
+              onClose={() => {
+                onAddingArtifact?.(false);
+                focusAddArtifact();
+              }}
+              onAdded={(name) => {
+                onAddingArtifact?.(false);
+                setDone(`Added “${name}” to the project.`);
+                setReloads((n) => n + 1);
+                focusAddArtifact();
+              }}
+            />
+          )}
         </div>
       ) : null}
       <Files
@@ -514,6 +571,7 @@ export function ProjectFiles({
         onView={(item) => void view(item)}
         onChanged={setMessage}
         onUnlinked={(name) => setDone(`${name} removed from this project.`)}
+        reveal={reveal}
       />
     </>
   );

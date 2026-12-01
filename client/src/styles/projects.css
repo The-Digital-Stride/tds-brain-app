@@ -609,3 +609,23 @@
     }
   }
 }
+
+@layer features {
+  /* Links on a project's Files tab: the row's main action is a real link, so it needs no button styling. */
+  .link-row a.lib-open {
+    text-decoration: none;
+    color: inherit;
+  }
+  .link-row .link-copy {
+    position: relative;
+    z-index: 1;
+    flex: none;
+  }
+  .link-row .link-note {
+    display: block;
+  }
+  /* Web addresses are lower case: the meta line's capital first letter would misspell the domain. */
+  .link-row .line-meta::first-letter {
+    text-transform: none;
+  }
+}

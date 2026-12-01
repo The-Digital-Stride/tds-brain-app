@@ -37,6 +37,12 @@ import {
   PROTECTED_NAMES,
   PURGE_AFTER_DAYS,
 } from '../../../shared/files-contract.ts';
+import {
+  cleanLinkUrl as appCleanLinkUrl,
+  linkMetaBlock as appLinkMetaBlock,
+  linkSource,
+} from '../../../shared/links.ts';
+import { openableLink } from '../../../shared/page-links.ts';
 import { PROJECT_PROTECTED_NAMES } from '../../../shared/projects-contract.ts';
 
 const SCRIPT = fileURLToPath(new URL('./tdsapp-files.cjs', import.meta.url));
@@ -52,6 +58,8 @@ interface FilesModule {
   run(action: string, input: unknown, ctx: Ctx): { exit: number; reply: Reply };
   memberSlug(name: string): string;
   cleanArtifactUrl(input: unknown): string | null;
+  cleanLinkUrl(input: unknown): { ok: boolean; url?: string; insecure?: boolean; reason?: string };
+  linkMetaBlock(meta: { url: string; added: string; type: string; title: string; note: string }): string;
   isNeverListed(rel: string): boolean;
   versionOf(bytes: number, mtimeMs: number): string;
   PURGE_AFTER_DAYS: number;
@@ -897,10 +905,10 @@ describe('command line', () => {
     expect(r.json).toEqual({
       ok: true,
       action: 'capabilities',
-      version: '0.4',
-      features: [FILES_CAPABILITY, 'files-add-v1', 'files-artifact-v1'],
+      version: '0.5',
+      features: [FILES_CAPABILITY, 'files-add-v1', 'files-artifact-v1', 'files-link-v1'],
     });
-    expect(files.SCRIPT_VERSION).toBe('0.4');
+    expect(files.SCRIPT_VERSION).toBe('0.5');
   });
 
   it('deletes with exit 0 and refuses with exit 2', () => {
@@ -1509,5 +1517,204 @@ describe('add-artifact', () => {
 
   it('leaves add alone: the old target rule still applies', () => {
     expectRefused(call('add', { source: source('z.html', '<p>'), path: `${DIR}/z.html` }), 'not-allowed');
+  });
+});
+
+// ---- add-link (v0.5, docs/plans/2026-12-01-project-links.md) ----
+
+describe('add-link', () => {
+  const URL = 'https://app-weightmans-umbraco-prod-slot-staging.azurewebsites.net/umbraco/login';
+  const DIR = 'clients/acme/projects/site/files';
+  const vectors = JSON.parse(
+    readFileSync(
+      fileURLToPath(new globalThis.URL('../../../shared/links-vectors.json', import.meta.url)),
+      'utf8',
+    ),
+  ) as {
+    good: { input: string; url: string; insecure: boolean }[];
+    refused: { input: string; pad?: number; reason: string }[];
+  };
+  function link(path: string, extra: Record<string, unknown> = {}) {
+    return call('add-link', { url: URL, path, title: 'Weightmans: Umbraco staging login', ...extra });
+  }
+  const read = (rel: string) => readFileSync(abs(rel), 'utf8');
+  const today = (d: Date) =>
+    d.getFullYear() +
+    '-' +
+    String(d.getMonth() + 1).padStart(2, '0') +
+    '-' +
+    String(d.getDate()).padStart(2, '0');
+
+  beforeEach(() => {
+    mkdirSync(abs('clients/acme/projects/site'), { recursive: true });
+    put('clients/acme/projects/site/project.md', '# Site');
+    put('clients/acme/profile.md', 'profile');
+  });
+
+  it('cleans addresses exactly as the app does: every vector, same answer', () => {
+    for (const v of vectors.good) {
+      expect(files.cleanLinkUrl(v.input), v.input).toEqual({ ok: true, url: v.url, insecure: v.insecure });
+    }
+    for (const v of vectors.refused) {
+      const input = v.input + 'a'.repeat(v.pad ?? 0);
+      expect(files.cleanLinkUrl(input), v.input).toEqual({ ok: false, reason: v.reason });
+      expect(files.cleanLinkUrl(input)).toEqual(appCleanLinkUrl(input));
+    }
+  });
+
+  it('writes the same block as the app, byte for byte', () => {
+    for (const meta of [
+      { url: URL, added: '2026-12-01', type: 'staging', title: 'Plain', note: '' },
+      {
+        url: 'https://example.com/a?x=1&y=2',
+        added: '2026-12-01',
+        type: 'cms',
+        title: 'A <b>"q"</b> & \'r\'',
+        note: 'It\'s <fine> & "ok"',
+      },
+    ]) {
+      expect(files.linkMetaBlock(meta)).toBe(appLinkMetaBlock(meta));
+    }
+  });
+
+  it('files a script-free card the app can read back, straight after the doctype', () => {
+    const r = link(DIR + '/weightmans.html', {
+      type: 'staging',
+      note: 'Use the shared login',
+      via: 'TDS Cortex',
+      by_name: 'Sam',
+    });
+    expect(r).toEqual({
+      exit: 0,
+      reply: { ok: true, action: 'add-link', path: DIR + '/weightmans.html', url: URL },
+    });
+    const out = read(DIR + '/weightmans.html');
+    const block = appLinkMetaBlock({
+      url: URL,
+      added: today(T0),
+      type: 'staging',
+      title: 'Weightmans: Umbraco staging login',
+      note: 'Use the shared login',
+    });
+    expect(out.startsWith('<!doctype html>' + block)).toBe(true);
+    expect(out.split('tds-link-source').length).toBe(2);
+    expect(linkSource(out)).toEqual({
+      url: URL,
+      title: 'Weightmans: Umbraco staging login',
+      note: 'Use the shared login',
+      added: today(T0),
+      type: 'staging',
+    });
+    expect(out).not.toMatch(/<script/i);
+    expect(out).toContain('Open link<span class="hidden"> (opens in a new tab)</span>');
+    expect(logLines()[0]).toMatchObject({
+      action: 'add',
+      scope: 'client',
+      path: DIR + '/weightmans.html',
+      via: 'TDS Cortex',
+    });
+  });
+
+  it('escapes the title and note everywhere, and its href passes the app opener for every good address', () => {
+    const r = link(DIR + '/e.html', {
+      title: 'Q4 <b>"plan"</b> & more',
+      note: "Notes <script>alert(1)</script> it's",
+    });
+    expect(r.exit).toBe(0);
+    const out = read(DIR + '/e.html');
+    expect(out).toContain('<title>Q4 &lt;b&gt;&quot;plan&quot;&lt;/b&gt; &amp; more</title>');
+    expect(out).not.toMatch(/<script/i);
+    expect(out).not.toContain('<b>');
+    expect(linkSource(out)?.title).toBe('Q4 <b>"plan"</b> & more');
+    for (const [i, v] of vectors.good.entries()) {
+      const ok = call('add-link', { url: v.input, path: DIR + '/g' + i + '.html', title: 'T' });
+      expect(ok.exit, v.input).toBe(0);
+      const html = read(DIR + '/g' + i + '.html');
+      const href = /<a class="button" href="([^"]*)"/.exec(html)?.[1] ?? '';
+      const real = href.replace(/&amp;/g, '&');
+      expect(real).toBe(v.url);
+      expect(openableLink({ type: 'tds-page-open-link', url: real }, 'http://app.test')?.href).toBe(v.url);
+    }
+  });
+
+  it('refuses every address the app refuses', () => {
+    for (const [i, v] of vectors.refused.entries()) {
+      const input = v.input + 'a'.repeat(v.pad ?? 0);
+      expectRefused(
+        call('add-link', { url: input, path: DIR + '/r' + i + '.html', title: 'T' }),
+        'bad-request',
+      );
+    }
+    expect(has(DIR)).toBe(false);
+  });
+
+  it('checks the title, note and type', () => {
+    expectRefused(call('add-link', { url: URL, path: DIR + '/n.html' }), 'bad-request');
+    expectRefused(link(DIR + '/n.html', { title: '' }), 'bad-request');
+    expectRefused(link(DIR + '/n.html', { title: 'x'.repeat(201) }), 'bad-request');
+    expectRefused(link(DIR + '/n.html', { title: 'a\nb' }), 'bad-request');
+    expectRefused(link(DIR + '/n.html', { note: 'x'.repeat(301) }), 'bad-request');
+    expectRefused(link(DIR + '/n.html', { note: 'a\tb' }), 'bad-request');
+    for (const type of ['Staging', '"><script>', 'x'.repeat(40), '1abc', 'a b', 7]) {
+      expectRefused(link(DIR + '/n.html', { type }), 'bad-request');
+    }
+    expect(link(DIR + '/n.html', { type: 'something-new' }).exit).toBe(0);
+    expect(linkSource(read(DIR + '/n.html'))?.type).toBe('other');
+  });
+
+  it('defaults the type to other', () => {
+    expect(link(DIR + '/d.html').exit).toBe(0);
+    expect(read(DIR + '/d.html')).toContain('name="tds-link-type" content="other"');
+  });
+
+  it('allows only the two files/ shapes, and needs the project card', () => {
+    mkdirSync(abs('personal/projects/mine'), { recursive: true });
+    writeFileSync(abs('personal/projects/mine/project.md'), '# Mine');
+    writeFileSync(join(root, '.gitignore'), 'personal/*\n');
+    expect(link('personal/projects/mine/files/p.html').exit).toBe(0);
+    expect(logLines()).toEqual([]);
+    for (const bad of [
+      'clients/acme/files/x.html',
+      'projects/site/files/x.html',
+      'clients/acme/projects/site/x.html',
+      'clients/acme/projects/site/files/deep/x.html',
+      'personal/files/x.html',
+      DIR + '/x.htm',
+      DIR + '/x.pdf',
+      DIR + '/a\x01.html',
+      DIR + '/../x.html',
+    ]) {
+      expect(link(bad).exit, bad).toBe(2);
+    }
+    mkdirSync(abs('clients/acme/projects/bare'), { recursive: true });
+    expectRefused(link('clients/acme/projects/bare/files/p.html'), 'not-found');
+    expectRefused(link('clients/acme/projects/nope/files/x.html'), 'not-found');
+  });
+
+  it('never overwrites, refuses protected names and non-team people', () => {
+    put(DIR + '/page.html', 'mine');
+    expect(link(DIR + '/page.html').reply.path).toBe(DIR + '/page (2).html');
+    expect(read(DIR + '/page.html')).toBe('mine');
+    expectRefused(link(DIR + '/README.md'), 'not-allowed');
+    setEmail('stranger@example.test');
+    expectRefused(link(DIR + '/x.html'), 'not-allowed');
+  });
+
+  it('leaves add-artifact and add alone', () => {
+    const r = call('add-artifact', {
+      url: 'https://claude.ai/artifact/AbC-123',
+      path: DIR + '/a.html',
+      title: 'T',
+    });
+    expect(r.reply).toEqual({ ok: true, action: 'add-artifact', path: DIR + '/a.html', kind: 'link' });
+    expectRefused(call('add-artifact', { url: URL, path: DIR + '/b.html', title: 'T' }), 'bad-request');
+    expect(read(DIR + '/a.html')).toContain('Open on claude.ai');
+    expectRefused(call('add', { source: join(outside, 'z.html'), path: DIR + '/z.html' }), 'not-allowed');
+  });
+
+  it('answers on the command line', () => {
+    const r = cli('add-link', JSON.stringify({ url: URL, path: DIR + '/cli.html', title: 'CLI' }));
+    expect(r.code).toBe(0);
+    expect(r.json).toMatchObject({ ok: true, action: 'add-link', url: URL });
   });
 });

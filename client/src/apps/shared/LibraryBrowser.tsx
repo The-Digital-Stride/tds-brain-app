@@ -52,6 +52,8 @@ export interface ItemProps {
 export interface KindSpec {
   /** Field-id prefix and root class, e.g. "docs". */
   id: string;
+  /** What one item is called on its bin ("Delete link"). Absent: "file". */
+  noun?: string;
   words: {
     searchLabel: string;
     placeholder: string;
@@ -64,6 +66,8 @@ export interface KindSpec {
     /** The selection bar's group name, e.g. "Selected images". */
     selected: string;
   };
+  /** False: the Layout switch is left out (the kind has one layout, the list). */
+  layouts?: false;
   /** A type filter: `value` is matched against `item.format`; the browser adds the counts. */
   formats?: { value: string; label: string }[];
   sorts?: { value: string; label: string }[];
@@ -175,7 +179,10 @@ export function LibraryBrowser({
   const picked = selection && ticked ? items.filter((i) => ticked.has(i.id)) : [];
   const hidden = picked.filter((i) => !shown.includes(i)).length;
   const pickedWords = selectionWords(spec.count(picked.length), hidden);
-  const reserveBin = shown.some((i) => (takeOut ? takeOut(i) !== null : bin && i.canDelete === true));
+  const reserveBin = shown.some((i) => {
+    if (takeOut && takeOut(i) !== null) return true;
+    return bin && i.canDelete === true;
+  });
   const formats = spec.formats?.map((f) => ({
     value: f.value,
     label: `${f.label}, ${f.value === 'all' ? found.length : found.filter((i) => i.format === f.value).length}`,
@@ -198,7 +205,8 @@ export function LibraryBrowser({
 
   const edgeFor = (item: LibraryItem, layout: 'grid' | 'list'): ReactNode => {
     const out = takeOut?.(item);
-    if (takeOut) {
+    // An item with no take-out action falls back to the bin, when the host shows one (and the item can be deleted).
+    if (takeOut && (out || !bin)) {
       if (!out)
         return layout === 'list' && reserveBin ? (
           <span className="lib-delete-gap" aria-hidden="true" />
@@ -230,6 +238,7 @@ export function LibraryBrowser({
         onDelete={() => remove(item)}
         className="lib-delete"
         reserve={layout === 'list' && reserveBin}
+        {...(spec.noun ? { noun: spec.noun } : {})}
       />
     );
   };
@@ -277,12 +286,14 @@ export function LibraryBrowser({
             />
           ) : null}
           {formats ? null : summaryLine}
-          <Seg
-            label="Layout"
-            value={view.layout}
-            options={LAYOUTS}
-            onChange={(layout) => onView({ layout })}
-          />
+          {spec.layouts === false ? null : (
+            <Seg
+              label="Layout"
+              value={view.layout}
+              options={LAYOUTS}
+              onChange={(layout) => onView({ layout })}
+            />
+          )}
           {actions}
         </LibraryTools>
 

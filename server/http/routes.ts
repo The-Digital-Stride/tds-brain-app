@@ -118,6 +118,13 @@ import {
   type LibraryUploadRequest,
   type LibraryUploadResponse,
 } from '../../shared/library-upload-contract.ts';
+import {
+  cleanLinkUrl,
+  guessLinkType,
+  LINK_TYPES,
+  type LinkType,
+  linkRefusalWords,
+} from '../../shared/links.ts';
 import { LINK_SCRIPT_TAG, linkScriptOffset } from '../../shared/page-links.ts';
 import { cleanArtifactUrl } from '../../shared/pages.ts';
 import { PERFORMANCE_VIEWERS } from '../../shared/performance-contract.ts';
@@ -153,6 +160,7 @@ import {
   type ProjectMoveRequest,
   type ProjectRemoveRequest,
   ProjectsError,
+  type ProjectWebLinkRequest,
   type TidyApply,
   type TidySuggestion,
 } from '../../shared/projects-contract.ts';
@@ -182,6 +190,7 @@ import {
   cleanArtifactTitle,
   type ProjectArtifactService,
 } from '../brain/project-artifact.ts';
+import type { ProjectLinkService } from '../brain/project-link.ts';
 import type { ProjectUpdatesService } from '../brain/project-updates.ts';
 import { PROJECTS_SKILL } from '../brain/projects-skill.ts';
 import { SKILL_LEVEL_MESSAGES, SkillLevelError, type SkillLevelsService } from '../brain/skill-levels.ts';
@@ -234,6 +243,8 @@ export interface RouteContext {
     projectSeen?: (key: ProjectKey, token: string, identity: Identity) => Promise<void>;
     /** Claude artifacts in projects (decision 8): "Add a claude.ai page". Absent: the route says it isn't there. */
     projectArtifact?: ProjectArtifactService;
+    /** Project links (plan 2026-12-01-project-links): "Add link". Absent: the route says it isn't there. */
+    projectLink?: ProjectLinkService;
     /** Library uploads (plan 2026-11-26-file-types-and-uploads): absent, no flags and the route refuses. */
     libraryUpload?: LibraryUploadService;
     projectMeetings?: (key: ProjectKey) => Promise<ProjectMeetingsResponse>;
@@ -310,6 +321,7 @@ export class HttpError extends Error {
 
 const STATUS: Record<ApiErrorCode, number> = {
   'bad-request': 400,
+  exists: 409,
   unauthorised: 401,
   forbidden: 403,
   'not-found': 404,
@@ -1423,6 +1435,45 @@ export function parseProjectArtifact(body: unknown): ProjectArtifactRequest {
   return { key: body.key, url, title, ...(description !== undefined ? { description } : {}) };
 }
 
+const WEB_LINK_BAD_TYPE = 'Pick one of the types in the list.';
+const WEB_LINK_BAD_TITLE = 'Give the link a name of up to 200 characters.';
+const WEB_LINK_BAD_NOTE = 'The note can be up to 300 characters.';
+const WEB_LINK_NOT_ALLOWED = "Adding a link isn't available to you in the app yet.";
+const WEB_LINK_REFUSALS = {
+  'no-card': 'This project needs a card before links can be added to it.',
+  archived: "Links can't be added to an archived project.",
+  legacy: "Links can't be added to this older project from the app yet.",
+} as const;
+
+/**
+ * `POST ROUTES.projectWebLink`: exactly `key`, `url` and `title`, with `type` and `note` optional. The address goes
+ * through `cleanLinkUrl` (a claude.ai page is refused here: the client sends it to `projectArtifact`); no path ever
+ * comes from the browser.
+ */
+export function parseProjectWebLink(body: unknown): ProjectWebLinkRequest {
+  if (!isRec(body)) throw projectBad();
+  onlyKeys(body, ['key', 'url', 'title', 'type', 'note'], ['key', 'url', 'title']);
+  if (!isProjectKey(body.key) || typeof body.url !== 'string' || typeof body.title !== 'string')
+    throw projectBad();
+  const clean = cleanLinkUrl(body.url);
+  if (!clean.ok) throw new HttpError(400, 'bad-request', linkRefusalWords(clean.reason));
+  const title = cleanArtifactTitle(body.title);
+  if (title === null) throw new HttpError(400, 'bad-request', WEB_LINK_BAD_TITLE);
+  let type: LinkType = guessLinkType(clean.url);
+  if (body.type !== undefined) {
+    if (typeof body.type !== 'string' || !(LINK_TYPES as readonly string[]).includes(body.type))
+      throw new HttpError(400, 'bad-request', WEB_LINK_BAD_TYPE);
+    type = body.type as LinkType;
+  }
+  let note: string | undefined;
+  if (body.note !== undefined) {
+    const n = cleanArtifactDescription(body.note);
+    if (n === null) throw new HttpError(400, 'bad-request', WEB_LINK_BAD_NOTE);
+    if (n !== '') note = n;
+  }
+  return { key: body.key, url: clean.url, title, type, ...(note !== undefined ? { note } : {}) };
+}
+
 // ---------------------------------------------------------------------------
 // Chat summaries (plan 2026-11-24-chat-summary-updates, decisions 2-4, 10)
 // ---------------------------------------------------------------------------
@@ -1531,21 +1582,24 @@ async function withLastMine(ctx: RouteContext, list: ProjectList, who: Identity)
 }
 
 /**
- * Sets `canAddArtifact` and `canUploadFiles` (each true only; absent otherwise) on a list the route sends: changes
- * allowed, and the files skill can add pages or files for this person.
+ * Sets `canAddArtifact`, `canAddWebLink` and `canUploadFiles` (each true only; absent otherwise) on a list the route
+ * sends: changes allowed, and the files skill can add pages, links or files for this person.
  */
 async function withArtifactFlag(ctx: RouteContext, list: ProjectList, who: Identity): Promise<ProjectList> {
   const artifact = ctx.brain.projectArtifact;
   const upload = ctx.brain.libraryUpload;
-  if ((!artifact && !upload) || !list || list.canChange !== true) return list;
-  const [canAdd, canUpload] = await Promise.all([
+  const webLink = ctx.brain.projectLink;
+  if ((!artifact && !upload && !webLink) || !list || list.canChange !== true) return list;
+  const [canAdd, canUpload, canLink] = await Promise.all([
     artifact ? safe(artifact.canAdd(who), false) : false,
     upload ? safe(upload.canUploadFiles(who), false) : false,
+    webLink ? safe(webLink.canAdd(who), false) : false,
   ]);
-  if (!canAdd && !canUpload) return list;
+  if (!canAdd && !canUpload && !canLink) return list;
   return {
     ...list,
     ...(canAdd ? { canAddArtifact: true } : {}),
+    ...(canLink ? { canAddWebLink: true } : {}),
     ...(canUpload ? { canUploadFiles: true } : {}),
   };
 }
@@ -1644,6 +1698,50 @@ async function projectsRoute(
         throw new HttpError(FILES_CHANGE_STATUS[err.code], code, err.message);
       }
       throw projectsFailure(err, ctx, 'Adding a claude.ai page');
+    }
+    return;
+  }
+
+  if (path === ROUTES.projectWebLink) {
+    if (method !== 'POST') throw methodNotAllowed();
+    const body = await readJson(req);
+    const add = parseProjectWebLink(body);
+    const list = ctx.brain.projects;
+    const service = ctx.brain.projectLink;
+    if (!list || !service) throw missing();
+    // The same roles check as any project change; then the files skill's own (inside `add`).
+    const who = await identity();
+    if ((await safe(ctx.brain.skillAccess(who, PROJECTS_SKILL), 'unknown-skill' as const)) !== 'allowed')
+      throw new HttpError(403, 'not-allowed', PROJECTS_NOT_ALLOWED);
+    try {
+      const projects = await list.call(ctx.brain, who);
+      const card = projects.projects.find((c) => c.key === add.key);
+      if (!card) throw new HttpError(404, 'not-found', PROJECTS_NOT_THERE);
+      const refusal = artifactRefusal(card);
+      if (refusal) throw new HttpError(403, 'not-allowed', WEB_LINK_REFUSALS[refusal]);
+      if (projects.canChange !== true || !(await safe(service.canAdd(who), false)))
+        throw new HttpError(403, 'not-allowed', WEB_LINK_NOT_ALLOWED);
+      // The address is only compared with what is saved here: the app never visits it.
+      const same = await safe(service.duplicateOf(card, add.url), null);
+      if (same !== null) throw new HttpError(409, 'exists', `Already in this project as “${same}”.`);
+      const saved = await service.add(
+        card,
+        {
+          url: add.url,
+          title: add.title,
+          type: add.type ?? 'other',
+          ...(add.note !== undefined ? { note: add.note } : {}),
+        },
+        who,
+      );
+      ctx.log('Added a link to a project.');
+      sendJson(res, 200, saved);
+    } catch (err) {
+      if (err instanceof FilesChangeError) {
+        const code = err.code === 'exists' ? 'changed' : err.code;
+        throw new HttpError(FILES_CHANGE_STATUS[err.code], code, err.message);
+      }
+      throw projectsFailure(err, ctx, 'Adding a link');
     }
     return;
   }
@@ -3206,6 +3304,7 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: R
     path === ROUTES.projectActivity ||
     path === ROUTES.projectSeen ||
     path === ROUTES.projectArtifact ||
+    path === ROUTES.projectWebLink ||
     path === ROUTES.projectMeetings ||
     path === ROUTES.projectBusiness ||
     path === ROUTES.homeMeetings ||

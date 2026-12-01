@@ -15,6 +15,7 @@ export const HELP_TOPIC_IDS: readonly string[] = [
   'project-codes',
   'project-emails',
   'restricted-projects',
+  'project-links',
   'saving-chats-to-projects',
   'drafting-emails',
   'meetings',

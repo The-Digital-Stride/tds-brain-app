@@ -344,4 +344,35 @@ describe('the file viewer', () => {
       expect(screen.queryByText(/claude\.ai/)).toBeNull();
     });
   });
+
+  describe('a saved web link', () => {
+    const link = (over: Record<string, unknown> = {}) =>
+      ({
+        url: 'https://staging.example.com/umbraco/login',
+        title: 'Staging login',
+        note: '',
+        added: '2026-11-30',
+        type: 'staging',
+        ...over,
+      }) as LibraryItem['link'];
+    const open = (value: LibraryItem['link']) =>
+      renderViewer({ ask: { ...request, item: item({ ext: 'html', name: 'page.html', link: value }) } });
+
+    it('says where it goes and offers an Open link button that opens a new tab', () => {
+      open(link());
+      openIt();
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByText(/Link to staging\.example\.com/)).toBeTruthy();
+      const a = within(dialog).getByRole('link', { name: /Open link/ });
+      expect(a.getAttribute('href')).toBe('https://staging.example.com/umbraco/login');
+      expect(a.getAttribute('target')).toBe('_blank');
+      expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+    });
+
+    it('offers no link for an address that fails the check', () => {
+      open(link({ url: 'javascript:alert(1)' }));
+      openIt();
+      expect(screen.queryByRole('link', { name: /Open link/ })).toBeNull();
+    });
+  });
 });

@@ -196,6 +196,21 @@ async function doctorCommand(d: InstallDeps): Promise<number> {
       );
     },
     isOurServer: d.isOurServer,
+    cortexTime: async () => {
+      const { createRealCortexTime } = await import('./cortex-time/index.ts');
+      const t = createRealCortexTime({
+        home: d.home,
+        dataDir,
+        appRoot: d.appRoot,
+        port: d.port,
+        log: () => {},
+      });
+      try {
+        return await t.service.doctorFacts();
+      } finally {
+        t.stop();
+      }
+    },
     readLogTail: (file, n) => {
       try {
         return readFileSync(file, 'utf8').trimEnd().split('\n').slice(-n);

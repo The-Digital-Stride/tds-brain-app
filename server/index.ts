@@ -20,6 +20,7 @@ import { ownLevel } from './brain/skills.ts';
 import { createThumbnailer, QUICK_LOOK_COMMAND, quickLookAvailable } from './brain/thumbs.ts';
 import { createChangelogReader } from './changelog.ts';
 import { APP_ROOT, resolveConfig } from './config.ts';
+import { createRealCortexTime } from './cortex-time/index.ts';
 import { createDemoEngine } from './engine/demo-engine.ts';
 import {
   checkDemoBrain,
@@ -293,6 +294,11 @@ const performanceService = demoMode
     });
 const engineHealth = createEngineHealth(brainPath, config.claudePath, home, resolvePermissionMode);
 
+// Cortex Time, the menu bar app (plan 2026-12-01-cortex-time-app): never in demo mode, which starts no program.
+const cortexTime = demoMode
+  ? null
+  : createRealCortexTime({ home, dataDir: config.dataDir, appRoot: config.appRoot, port: config.port, log });
+
 const setup = createSetupService({
   env: process.env,
   home,
@@ -354,6 +360,7 @@ const app = createAppServer({
   clientPickTally: createClientPickTally(config.dataDir),
   savings,
   ...(time ? { time } : {}),
+  ...(cortexTime ? { cortexTime: cortexTime.service } : {}),
 });
 
 app.server.on('error', (err: NodeJS.ErrnoException) => {
@@ -388,6 +395,8 @@ app.server.listen(config.port, APP_HOST, () => {
   // Chats not yet handed to the brain (decision 10): in the background, never holding up start-up.
   void kitTracker?.flushPending();
   updater.startTimer();
+  // Cortex Time rebuilds in the background when its version changed; the service only, never blocking start-up.
+  if (config.underService) void cortexTime?.service.rebuildIfStale();
   // Deleted library files held for 30 days are erased once now and then daily; never in setup mode.
   startPurgeTimer({
     purge: () => brain.purgeDeletedFiles?.() ?? Promise.resolve(0),
@@ -486,6 +495,7 @@ async function shutdown(): Promise<void> {
   await updater.abort().catch(() => {});
   runner.killAll();
   performanceTimer?.stop();
+  cortexTime?.stop();
   app.stop();
   uploads.close();
   app.server.close();

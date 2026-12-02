@@ -249,3 +249,25 @@ Plain: the app ships first, and the one-button install follows.
 - **Scan and fixture tests:** `server/cortex-time/*.test.ts`.
 
 Nothing in C1 is on the hard list.
+
+## C2 (2 Dec 2026): the signing test result and the builders
+
+**Signing test** (1 Dec 2026, with Ian, run as a launchd job in the Aqua session, throw-away identity, removed afterwards):
+
+| Step | Result |
+|---|---|
+| `security import ... -T /usr/bin/codesign` | Silent |
+| The first `codesign` | One keychain prompt ("codesign wants to access key"), with a password; Ian clicked Always Allow. It waited about 6 minutes for him without timing out. |
+| Signing and verifying with an **untrusted** self-signed identity | Worked |
+| `add-trusted-cert` | A second password prompt |
+| Re-signing afterwards | Silent |
+
+**Decision C2-1:**
+- Drop the trust step. The identity is found by its SHA-1 hash from `security find-identity -p codesigning`, without `-v`.
+- Install allows up to 15 minutes for the signing step, then fails with a retry.
+
+Plain: one prompt per Mac, once, and silent rebuilds after that.
+
+**Builders (Sonnet, disjoint):**
+- **Server:** `server/cortex-time/**` (not the existing tests), the route registration, the start-up hook, the doctor check, and `cortex-time/make-signing-identity.sh` / `build.sh` for the signing changes.
+- **UI:** the Settings section, the client store and API calls, the help page, the picture and the What's new note.

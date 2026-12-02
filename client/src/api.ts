@@ -65,6 +65,12 @@ import type {
   UploadResponse,
 } from '../../shared/contract.ts';
 import { ROUTES, UPLOAD_NAME_HEADER } from '../../shared/contract.ts';
+import {
+  CORTEX_TIME_ROUTES,
+  type CortexTimeInstallRequest,
+  type CortexTimeInstallResponse,
+  type CortexTimeStatus,
+} from '../../shared/cortex-time-contract.ts';
 import type { HomeMeetingsResponse } from '../../shared/home-meetings-contract.ts';
 import {
   SETUP_ROUTES,
@@ -456,6 +462,14 @@ export const api = {
   updateStart: () =>
     request<UpdateStatus>('POST', UPDATE_ROUTES.start, { confirm: true } satisfies StartUpdateRequest),
   // My day (plan 2026-11-28-time-my-day): owners and scouts only; anyone else gets a 404.
+  // Cortex Time, the menu bar app: owners and scouts on a Mac; anyone else gets a 404. The POST body is always `{}`.
+  cortexTimeStatus: () => request<CortexTimeStatus>('GET', CORTEX_TIME_ROUTES.status),
+  cortexTimeInstall: () =>
+    request<CortexTimeInstallResponse>(
+      'POST',
+      CORTEX_TIME_ROUTES.install,
+      {} satisfies CortexTimeInstallRequest,
+    ),
   timeStatus: () => request<TimeStatus>('GET', TIME_ROUTES.status),
   timeConnect: () => request<ConnectAnswer>('POST', TIME_ROUTES.connect),
   timeDisconnect: () => request<TimeStatus>('POST', TIME_ROUTES.disconnect),

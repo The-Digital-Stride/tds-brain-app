@@ -148,3 +148,73 @@ describe('runDoctor', () => {
     for (const x of r.results) expect(x.message.split(/(?<=\.)\s/).length).toBe(1);
   });
 });
+
+describe('runDoctor, the Cortex Time check (not required)', () => {
+  const facts = (over: Partial<Awaited<ReturnType<NonNullable<DoctorDeps['cortexTime']>>>> = {}) => ({
+    cortexTime: async () => ({ installed: true, loginItem: 'on' as const, lastError: null, ...over }),
+  });
+  const result = (r: Awaited<ReturnType<typeof runDoctor>>) =>
+    r.results.find((x) => x.check === 'cortex-time');
+
+  it('is left out when the caller gives no probe', async () => {
+    expect(result(await runDoctor(healthy()))).toBeUndefined();
+  });
+
+  it('installed with the login item on is ok', async () => {
+    const r = await runDoctor(healthy(facts()));
+    expect(result(r)).toMatchObject({
+      ok: true,
+      message: 'Cortex Time is installed and starts when you log in.',
+    });
+    expect(r.ok).toBe(true);
+  });
+
+  it('not installed is information, never a failure', async () => {
+    const r = await runDoctor(healthy(facts({ installed: false, loginItem: 'off' })));
+    expect(result(r)).toMatchObject({ ok: true });
+    expect(result(r)?.message).toContain('not installed');
+    expect(r.ok).toBe(true);
+  });
+
+  it('a failed build is a warning with the reason, and does not fail the report', async () => {
+    const r = await runDoctor(
+      healthy(facts({ lastError: 'Cortex Time could not be built. Press Install to try again.' })),
+    );
+    expect(result(r)?.ok).toBe(false);
+    expect(result(r)?.message).toContain('could not be built');
+    expect(r.ok).toBe(true);
+    expect(r.logTail).toEqual([]);
+  });
+
+  it('a build error is shown even when nothing is installed yet', async () => {
+    const r = await runDoctor(
+      healthy(facts({ installed: false, loginItem: 'off', lastError: 'It failed.' })),
+    );
+    expect(result(r)?.ok).toBe(false);
+  });
+
+  it('installed but not starting at login is a warning for both "off" and "disabled"', async () => {
+    for (const loginItem of ['off', 'disabled'] as const) {
+      const r = await runDoctor(healthy(facts({ loginItem })));
+      expect(result(r)?.ok, loginItem).toBe(false);
+      expect(r.ok).toBe(true);
+    }
+  });
+
+  it('a probe that throws leaves the check out and never breaks doctor', async () => {
+    const r = await runDoctor(
+      healthy({
+        cortexTime: async () => {
+          throw new Error('launchctl missing');
+        },
+      }),
+    );
+    expect(result(r)).toBeUndefined();
+    expect(r.ok).toBe(true);
+  });
+
+  it('still fails the report for a required check, alongside it', async () => {
+    const r = await runDoctor(healthy({ ...facts({ lastError: 'x.' }), claudePath: null }));
+    expect(r.ok).toBe(false);
+  });
+});

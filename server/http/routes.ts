@@ -196,6 +196,8 @@ import { PROJECTS_SKILL } from '../brain/projects-skill.ts';
 import { SKILL_LEVEL_MESSAGES, SkillLevelError, type SkillLevelsService } from '../brain/skill-levels.ts';
 import { TODO_CHANGE_MESSAGES } from '../brain/todo-skill.ts';
 import { TODO_FILES_MESSAGES } from '../brain/todos.ts';
+import { cortexTimeRoute } from '../cortex-time/routes.ts';
+import type { CortexTimeService } from '../cortex-time/service.ts';
 import { ChatDraftError } from '../engine/chat-summary.ts';
 import {
   CLIENT_GUESS_MAX_CHARS,
@@ -306,6 +308,8 @@ export interface RouteContext {
   savings?: Pick<SavingsService, 'summary'>;
   /** My day (plan 2026-11-28-time-my-day): the `/api/time/*` routes. Absent: those routes answer 404. */
   time?: TimeService;
+  /** Cortex Time, the menu bar app (plan 2026-12-01-cortex-time-app): the `/api/cortex-time` routes. Absent: those routes answer 404. */
+  cortexTime?: CortexTimeService;
 }
 
 export class HttpError extends Error {
@@ -3241,6 +3245,8 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: R
   if (await routeAds(req, res, url, ctx)) return;
 
   if (path.startsWith('/api/time/') && (await timeRoute(req, res, url, ctx))) return;
+
+  if (path.startsWith('/api/cortex-time') && (await cortexTimeRoute(req, res, url, ctx))) return;
 
   if (path === '/api/bootstrap') {
     if (method !== 'GET') throw methodNotAllowed();

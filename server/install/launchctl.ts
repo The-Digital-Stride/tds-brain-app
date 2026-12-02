@@ -18,6 +18,8 @@ export interface Launchctl {
   enable(): Promise<void>;
   bootstrap(plistPath: string): Promise<void>;
   kickstart(): Promise<void>;
+  /** Starts the agent only if it is not already running (`kickstart` without -k). */
+  start(): Promise<void>;
   isLoaded(): Promise<boolean>;
   /** True when the person switched the login item off in System Settings. */
   isDisabled(): Promise<boolean>;
@@ -42,6 +44,7 @@ export function createLaunchctl(
     enable: () => must(['enable', target], 'Enabling the service'),
     bootstrap: (plistPath) => must(['bootstrap', domain, plistPath], 'Loading the service'),
     kickstart: () => must(['kickstart', '-k', target], 'Restarting the service'),
+    start: () => must(['kickstart', target], 'Starting the service'),
     async isLoaded() {
       return (await run(['print', target])).code === 0;
     },

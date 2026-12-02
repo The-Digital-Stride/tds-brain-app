@@ -18,6 +18,7 @@ import type { CallbackOutcome, TimeService } from '../../shared/time-contract.ts
 import type { Updater } from '../../shared/update-contract.ts';
 import type { AdsService } from '../brain/ads-skill.ts';
 import type { SkillLevelsService } from '../brain/skill-levels.ts';
+import type { CortexTimeService } from '../cortex-time/service.ts';
 import type { SessionManager } from '../engine/session-manager.ts';
 import type { PerformanceService } from '../performance/refresh.ts';
 import type { ClientPickTally } from '../store/client-pick-tally.ts';
@@ -304,6 +305,8 @@ export interface ServerDeps {
    * callback answers 404 and the time routes say they aren't there.
    */
   time?: TimeService;
+  /** Cortex Time, the menu bar app (plan 2026-12-01-cortex-time-app). Absent: its routes answer 404. */
+  cortexTime?: CortexTimeService;
   log?: (line: string) => void;
 }
 
@@ -356,6 +359,7 @@ export function createAppServer(deps: ServerDeps): AppServer {
     clientPickTally: deps.clientPickTally,
     savings: deps.savings,
     time: deps.time,
+    cortexTime: deps.cortexTime,
   };
 
   const server = createServer((req, res) => {

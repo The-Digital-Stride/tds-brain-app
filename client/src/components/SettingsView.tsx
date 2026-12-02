@@ -35,6 +35,7 @@ import type { HealthCheck } from '../state/health.ts';
 import { useUpdate } from '../state/update.ts';
 import { useStore } from '../store.tsx';
 import { useDockApp } from '../useDockApp.ts';
+import { CortexTimeSetting } from './CortexTimeSetting.tsx';
 import { HealthPanel } from './HealthPanel.tsx';
 import { ToolboxAddress } from './ToolboxAddress.tsx';
 import { VersionHistory } from './VersionHistory.tsx';
@@ -224,6 +225,7 @@ export function SettingsView({ tab, checks }: SettingsViewProps) {
               </div>
             </div>
             {identity.role === 'owner' || identity.role === 'scout' ? <ToolboxAddress /> : null}
+            {identity.role === 'owner' || identity.role === 'scout' ? <CortexTimeSetting /> : null}
           </div>
         </section>
       ) : null}

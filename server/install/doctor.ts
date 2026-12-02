@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import type { CortexTimeLoginItem } from '../../shared/cortex-time-contract.ts';
 import {
   BRAIN_REFUSAL_TEXT,
   type BrainCheck,
@@ -35,7 +36,15 @@ export interface DoctorDeps {
   portOwner(port: number): Promise<string | null>;
   isOurServer(port: number, token: string): Promise<boolean>;
   readLogTail(file: string, lines: number): string[];
+  /**
+   * Cortex Time, the menu bar app (plan 2026-12-01-cortex-time-app): what is installed and whether its last build
+   * failed. Absent: the check is left out (older callers). Never builds anything.
+   */
+  cortexTime?(): Promise<{ installed: boolean; loginItem: CortexTimeLoginItem; lastError: string | null }>;
 }
+
+/** Checks that may be not-ok without failing the report: Cortex Time is optional. */
+export const NOT_REQUIRED_CHECKS: readonly DoctorCheck[] = ['cortex-time'];
 
 export const SERVICE_TOOLS = ['node', 'bash', 'git', 'jq', 'python3'] as const;
 
@@ -138,6 +147,31 @@ export async function runDoctor(d: DoctorDeps): Promise<DoctorReport> {
     'The Sign-in app is missing or damaged, so run "tds-brain install --brain <folder>" again.',
   );
 
-  const ok = results.every((r) => r.ok);
+  if (d.cortexTime) {
+    const t = await d.cortexTime().catch(() => null);
+    if (t) {
+      if (t.lastError !== null) {
+        add('cortex-time', false, '', `The last Cortex Time build failed: ${t.lastError}`);
+      } else if (!t.installed) {
+        add(
+          'cortex-time',
+          true,
+          'Cortex Time is not installed. Install it from Settings if you want the timer in the menu bar.',
+          '',
+        );
+      } else if (t.loginItem !== 'on') {
+        add(
+          'cortex-time',
+          false,
+          '',
+          'Cortex Time is installed but does not start when you log in, so press Install in Settings, or switch it on in System Settings, General, Login Items.',
+        );
+      } else {
+        add('cortex-time', true, 'Cortex Time is installed and starts when you log in.', '');
+      }
+    }
+  }
+
+  const ok = results.every((r) => r.ok || NOT_REQUIRED_CHECKS.includes(r.check));
   return { ok, results, logTail: ok ? [] : d.readLogTail(d.logFile, 20) };
 }

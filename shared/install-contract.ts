@@ -279,10 +279,12 @@ export type DoctorCheck =
   | 'port'
   | 'answering'
   | 'login-item' // switched off in System Settings
-  | 'signin-app';
+  | 'signin-app'
+  | 'cortex-time'; // not required: a warning never fails the report (plan 2026-12-01-cortex-time-app)
 
 export interface DoctorResult {
   check: DoctorCheck;
+  /** False means something to fix. The `cortex-time` check is not required, so its false does not fail the report. */
   ok: boolean;
   /** One plain sentence, UK English: what is wrong and what to do. */
   message: string;

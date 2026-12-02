@@ -39,8 +39,20 @@ export const CORTEX_TIME_VERSION_FILE = 'cortex-time/VERSION';
 export const CORTEX_TIME_PLIST_VERSION_KEY = 'CFBundleShortVersionString';
 /** The `doctor` check id. The server builder adds it to `DoctorCheck` in `install-contract.ts`. */
 export const CORTEX_TIME_DOCTOR_CHECK = 'cortex-time';
-/** The most the install route waits for the build, in ms. The route answers at once and the build runs on. */
-export const CORTEX_TIME_BUILD_TIMEOUT_MS = 10 * 60_000;
+/**
+ * The most one build step may run, in ms: 15 minutes, because the person answers a keychain prompt (the first
+ * `codesign` asks once per Mac, C2-1). The route answers at once and the build runs on.
+ */
+export const CORTEX_TIME_BUILD_TIMEOUT_MS = 15 * 60_000;
+/** `<dataDir>/cortex-time/state.json`: the last result (version tried, last error, finished at). Atomic writes. */
+export const CORTEX_TIME_STATE_FILE = 'cortex-time/state.json';
+/** The argument the LaunchAgent passes the app: `--timer-file <dataDir>/time/timer.json`. */
+export const CORTEX_TIME_TIMER_ARG = '--timer-file';
+/** `build.sh --require-identity` exit codes: no signing identity (it never signs ad hoc then), and `codesign` failed. */
+export const CORTEX_TIME_EXIT_NO_IDENTITY = 64;
+export const CORTEX_TIME_EXIT_SIGN_FAILED = 65;
+/** `build.sh` prints this line just before `codesign`, so a timeout can be told apart from a slow compile. */
+export const CORTEX_TIME_STAGE_SIGNING = 'CT-STAGE signing';
 /** The slow poll the app falls back on when its file watch misses a change, in seconds. */
 export const CORTEX_TIME_POLL_SECONDS = 5;
 
@@ -52,7 +64,8 @@ export type CortexTimeFailure =
   | 'signing-cancelled' // the person cancelled the signing-identity prompt
   | 'signing-failed' // the identity could not be made or trusted
   | 'copy-failed' // the app could not be put in ~/Applications
-  | 'login-item-failed'; // the LaunchAgent could not be loaded
+  | 'login-item-failed' // the LaunchAgent could not be loaded
+  | 'interrupted'; // a start-up rebuild was cut short (restart, shutdown) and never finished
 
 /** What the login item looks like to launchd. */
 export type CortexTimeLoginItem =
@@ -91,7 +104,7 @@ export type CortexTimeInstallRequest = Record<string, never>;
  */
 export interface CortexTimeInstallResponse {
   /** What this call did. */
-  outcome: 'started' | 'already-installed' | 'already-building';
+  outcome: 'started' | 'already-installed' | 'already-building' | 'launched';
   status: CortexTimeStatus;
 }
 

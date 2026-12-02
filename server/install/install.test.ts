@@ -52,6 +52,7 @@ function deps(over: Partial<InstallDeps> = {}): InstallDeps {
       enable: async () => void calls.push('enable'),
       bootstrap: async (p) => void calls.push(`bootstrap:${p}`),
       kickstart: async () => void calls.push('kickstart'),
+      start: async () => void calls.push('start'),
       isLoaded: async () => true,
       isDisabled: async () => false,
     },

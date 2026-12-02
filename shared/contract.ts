@@ -2292,6 +2292,8 @@ export const ROUTES = {
   projectArtifact: '/api/projects/artifact',
   /** Project links (plan 2026-12-01-project-links). `POST` JSON ProjectWebLinkRequest → ProjectWebLinkResponse (shared/projects-contract.ts). */
   projectWebLink: '/api/projects/web-link',
+  /** Edit project links (plan 2026-12-02-edit-project-links). `POST` JSON ProjectLinkEditRequest → ProjectLinkEditResponse. */
+  projectLinkEdit: '/api/projects/link-edit',
   /** R2 phase 4. `GET ?key=<ProjectKey>` → ProjectMeetingsResponse (shared/project-meetings-contract.ts). This Mac's own calendar only. */
   projectMeetings: '/api/projects/meetings',
   /** Client background on a project's Overview. `GET ?key=<ProjectKey>` → ProjectBusinessResponse (shared/project-business-contract.ts). Read only. */

@@ -9,16 +9,18 @@
 // decision 27). Other files there delete as before. v0.4 adds `add-artifact`, which files a claude.ai
 // artifact in a project's files/ folder, as a copy of its page or a link card
 // (docs/plans/2026-11-23-claude-artifacts-in-projects.md, decisions 2, 6 and 7). v0.5 adds `add-link`, which files a web address in a
-// project's files/ folder as a small link page (docs/plans/2026-12-01-project-links.md).
+// project's files/ folder as a small link page (docs/plans/2026-12-01-project-links.md). v0.6 adds `edit-link`, which
+// changes a saved web link or claude.ai link card in place (docs/plans/2026-12-02-edit-project-links.md).
 //
 // Usage:
 //   echo '<json>' | node .claude/skills/tdsapp-files/scripts/tdsapp-files.cjs <action>
 //
-//   <action>  delete | restore | purge | list-deleted | add | add-artifact | add-link | capabilities
+//   <action>  delete | restore | purge | list-deleted | add | add-artifact | add-link | edit-link | capabilities
 //   stdin     one JSON object (at most 64 KB): delete {path, expect?, via?, by_name?},
 //             restore {holding, via?, by_name?}, purge {via?}, list-deleted {}, capabilities {},
 //             add {source, path, via?, by_name?}, add-artifact {url, path, source?, title?, description?,
-//             partial?, copied?, via?, by_name?}, add-link {url, path, title, type?, note?, via?, by_name?}.
+//             partial?, copied?, via?, by_name?}, add-link {url, path, title, type?, note?, via?, by_name?},
+//             edit-link {path, expect, url, title, type?, note?, description?, via?, by_name?}.
 //   stdout    one JSON line: {ok: true, action, ...} or {ok: false, code, error}.
 //   exit 0    ok; exit 2 refused (bad-request, not-found, not-allowed, changed, exists);
 //             exit 1 internal.
@@ -69,7 +71,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const SCRIPT_VERSION = '0.5';
+const SCRIPT_VERSION = '0.6';
 
 // Mirrors shared/files-contract.ts (a test checks they match).
 const PURGE_AFTER_DAYS = 30;
@@ -102,6 +104,9 @@ const LINK_URL_MAX = 2048;
 const LINK_TITLE_MAX = 200;
 const LINK_NOTE_MAX = 300;
 const LINK_TYPE_SLUG = /^[a-z][a-z0-9-]{0,31}$/;
+// v0.6: `edit-link`.
+const LINK_EDIT_CAPABILITY = 'files-link-edit-v1';
+const EDIT_LINK_MAX_BYTES = 64 * 1024;
 
 // Mirrors CLASSES in the app's server/brain/library-rules.ts (a test checks they match).
 const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'avif', 'svg'];
@@ -1331,13 +1336,139 @@ function addLink(input, ctx) {
   return reply;
 }
 
+// ---- edit-link (v0.6) --------------------------------------------------------------------------
+
+// Changes a saved web link or a claude.ai link card in place (docs/plans/2026-12-02-edit-project-links.md).
+// Same target rule as add-link. The file must be exactly what add-link or add-artifact (link card) would write
+// for its fields: they are read back, the page is rebuilt, and the rebuild must equal the file byte for byte.
+// Anything else (a copied page, a hand-made page, a card changed by hand) is refused, never overwritten.
+
+const LINK_ATTR_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
+function attrText(s) {
+  return s.replace(/&(amp|lt|gt|quot|#39);/g, (m, e) => LINK_ATTR_ENTITIES[e] || m);
+}
+const linkTagRe = (name) => '<meta name="' + name + '" content="([^"<>]*)">\\n';
+const WEB_LINK_BLOCK = new RegExp(
+  '^' + linkTagRe('tds-link-source') + linkTagRe('tds-link-added') + linkTagRe('tds-link-type') + linkTagRe('tds-link-title') +
+  '(?:' + linkTagRe('tds-link-note') + ')?',
+);
+const CARD_BLOCK = /^\n<meta name="tds-artifact-source" content="([^"<>]*)">\n<meta name="tds-artifact-copied" content="([^"<>]*)">\n<meta name="tds-artifact-kind" content="link">\n/;
+// The same pattern as linkCardFields in the app's shared/pages.ts (vectors: shared/link-card-vectors.json).
+const CARD_BODY = /\n<main>\n<h1>([^<>]*)<\/h1>\n(?:<p>([^<>]*)<\/p>\n)?<p class="muted">/;
+
+// The saved fields of a link file, or null when the file isn't exactly one the skill wrote.
+function readLinkFile(text) {
+  const at = metaOffset(text);
+  const web = WEB_LINK_BLOCK.exec(text.slice(at));
+  if (web) {
+    const fields = {
+      kind: 'web',
+      url: attrText(web[1]),
+      added: attrText(web[2]),
+      type: attrText(web[3]),
+      title: attrText(web[4]),
+      note: web[5] === undefined ? '' : attrText(web[5]),
+    };
+    if (!isRealDate(fields.added) || fields.title === '') return null;
+    return webLinkCard({ url: fields.url, added: fields.added, type: fields.type }, fields.title, fields.note) === text ? fields : null;
+  }
+  const card = CARD_BLOCK.exec(text.slice(at));
+  const body = CARD_BODY.exec(text);
+  if (card && body) {
+    const fields = { kind: 'card', url: card[1], copied: card[2], title: attrText(body[1]), description: body[2] === undefined ? '' : attrText(body[2]) };
+    if (cleanArtifactUrl(fields.url) !== fields.url || !isRealDate(fields.copied) || fields.title === '') return null;
+    return linkCard({ url: fields.url, copied: fields.copied }, fields.title, fields.description) === text ? fields : null;
+  }
+  return null;
+}
+
+function editLink(input, ctx) {
+  const rel = input.path;
+  const target = artifactTargetOf(rel, 'a link');
+  const expect = expectOf(input);
+  if (expect === null) throw refuse('bad-request', 'expect is required: the version the link was listed at');
+  const title = plainText(input.title, LINK_TITLE_MAX, 'title', true);
+  const via = displayText(input.via, VIA_MAX) || DEFAULT_VIA;
+  const who = whoFor(ctx, input);
+  if (target.scope === 'client' && !ROLE_CAN.client.has(who.role)) {
+    throw refuse('not-allowed', 'only people on the team in .team-config/roles.json can change client files');
+  }
+  if (syncBusy(ctx)) throw refuse('changed', 'the brain is syncing; try again in a moment');
+  existingFolder(ctx, target.home);
+  const projectCard = lstatOrNull(path.join(ctx.root, ...target.home, 'project.md'));
+  if (!projectCard || !projectCard.isFile()) throw refuse('not-found', `${target.home.join('/')} has no project card (project.md)`);
+  const gitRule = target.scope === 'client' ? requireNotIgnored : requireIgnored;
+  gitRule(ctx, [rel]);
+  const dir = plainFolder(path.join(ctx.root, ...target.home), target.folder.slice(target.home.length), 'not-allowed');
+  requireRealPath(ctx.root, dir, target.folder.join('/'));
+  const abs = path.join(dir, target.name);
+  const st = lstatOrNull(abs);
+  if (!st) throw refuse('not-found', `${rel} isn't there`);
+  if (st.isSymbolicLink()) throw refuse('not-allowed', `${rel} is a link`);
+  if (!st.isFile()) throw refuse('not-allowed', `${rel} isn't a file`);
+  requireRealPath(ctx.root, abs, rel);
+  if (expect !== versionOf(st.size, st.mtimeMs)) throw refuse('changed', `${rel} has changed since it was listed`);
+  if (st.size > EDIT_LINK_MAX_BYTES) throw refuse('not-allowed', `${rel} isn't a link the app saved`);
+  const current = readLinkFile(fs.readFileSync(abs).toString('utf8'));
+  if (!current) throw refuse('not-allowed', `${rel} isn't a link the app saved, or was changed outside the app; bin it and add it again`);
+
+  let page;
+  let url;
+  if (current.kind === 'web') {
+    const clean = cleanLinkUrl(input.url);
+    if (!clean.ok) {
+      throw refuse('bad-request', clean.reason === 'artifact' ? 'a web link stays a web link: url is a claude.ai artifact address' : LINK_REASONS[clean.reason]);
+    }
+    const note = plainText(input.note, LINK_NOTE_MAX, 'note', false);
+    let type = current.type;
+    if (input.type !== undefined && input.type !== null && input.type !== '') {
+      if (typeof input.type !== 'string' || !LINK_TYPE_SLUG.test(input.type)) {
+        throw refuse('bad-request', 'type must be a short lower-case word, such as staging');
+      }
+      type = input.type;
+    }
+    url = clean.url;
+    page = webLinkCard({ url, added: current.added, type }, title, note);
+  } else {
+    url = cleanArtifactUrl(input.url);
+    if (!url) throw refuse('bad-request', 'a claude.ai link card stays a claude.ai page: url must be a claude.ai artifact address');
+    const description = plainText(input.description, ARTIFACT_DESCRIPTION_MAX, 'description', false);
+    page = linkCard({ url, copied: current.copied }, title, description);
+  }
+  const data = Buffer.from(page, 'utf8');
+  const logFile = target.scope === 'client' ? logFileFor(ctx, who) : null;
+  const tmp = path.join(dir, `.tdsapp-files-${process.pid}-${crypto.randomBytes(6).toString('hex')}.tmp~`);
+  try {
+    const fd = fs.openSync(tmp, 'wx', 0o644);
+    try {
+      fs.writeFileSync(fd, data);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    // Checked again just before the swap: a change in between is refused, not overwritten.
+    const again = lstatOrNull(abs);
+    if (!again || again.isSymbolicLink() || !again.isFile() || versionOf(again.size, again.mtimeMs) !== expect) {
+      throw refuse('changed', `${rel} has changed since it was listed`);
+    }
+    fs.renameSync(tmp, abs);
+  } finally {
+    try { fs.unlinkSync(tmp); } catch { /* renamed, or never made */ }
+  }
+  const reply = { ok: true, action: 'edit-link', path: rel, url, kind: current.kind };
+  if (logFile && !appendLog(logFile, logLine(ctx.now, 'edit', who, via, 'client', rel, data.length, ''))) {
+    reply.logged = false;
+  }
+  return reply;
+}
+
 function capabilities() {
-  return { ok: true, action: 'capabilities', version: SCRIPT_VERSION, features: [FILES_CAPABILITY, ADD_CAPABILITY, ARTIFACT_CAPABILITY, LINK_CAPABILITY] };
+  return { ok: true, action: 'capabilities', version: SCRIPT_VERSION, features: [FILES_CAPABILITY, ADD_CAPABILITY, ARTIFACT_CAPABILITY, LINK_CAPABILITY, LINK_EDIT_CAPABILITY] };
 }
 
 // ---- command line ------------------------------------------------------------------------------
 
-const ACTIONS = { delete: deleteFile, restore, purge, 'list-deleted': listDeleted, add: addFile, 'add-artifact': addArtifact, 'add-link': addLink, capabilities };
+const ACTIONS = { delete: deleteFile, restore, purge, 'list-deleted': listDeleted, add: addFile, 'add-artifact': addArtifact, 'add-link': addLink, 'edit-link': editLink, capabilities };
 
 function defaultCtx() {
   return {
@@ -1411,6 +1542,10 @@ module.exports = {
   addFile,
   addArtifact,
   addLink,
+  editLink,
+  readLinkFile,
+  linkCard,
+  webLinkCard,
   cleanArtifactUrl,
   cleanLinkUrl,
   artifactMetaBlock,
@@ -1432,6 +1567,7 @@ module.exports = {
   ADD_CAPABILITY,
   ARTIFACT_CAPABILITY,
   LINK_CAPABILITY,
+  LINK_EDIT_CAPABILITY,
   ARTIFACT_MAX_BYTES,
   ADD_MAX_BYTES,
   ADD_IMAGE_EXTENSIONS,

@@ -105,6 +105,8 @@ import type {
   ProjectArtifactResponse,
   ProjectFilesResponse,
   ProjectKey,
+  ProjectLinkEditRequest,
+  ProjectLinkEditResponse,
   ProjectList,
   ProjectMoveCheckResponse,
   ProjectMoveRequest,
@@ -341,6 +343,9 @@ export const api = {
   /** Save a web address in a project under a name (the server never visits it). */
   projectWebLink: (req: ProjectWebLinkRequest) =>
     request<ProjectWebLinkResponse>('POST', ROUTES.projectWebLink, req),
+  /** Change a saved link (web link or claude.ai card) in place (the server never visits it). */
+  projectLinkEdit: (req: ProjectLinkEditRequest) =>
+    request<ProjectLinkEditResponse>('POST', ROUTES.projectLinkEdit, req),
   projectUpdates: (key: ProjectKey, before?: string) =>
     request<ProjectUpdatesResponse>(
       'GET',

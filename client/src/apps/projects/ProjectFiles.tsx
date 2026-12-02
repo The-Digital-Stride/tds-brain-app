@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useId, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   LIBRARY_SEARCH_QUERY,
   type LibraryItem,
@@ -17,7 +17,7 @@ import { useStore } from '../../store.tsx';
 import { DOCUMENTS } from '../documents/kind.tsx';
 import { IMAGES } from '../images/kind.tsx';
 import { LINKS } from '../links/kind.tsx';
-import { isLinkItem } from '../links/words.ts';
+import { isLinkItem, type LinkEdit, linkEditSeed } from '../links/words.ts';
 import { useLoaded } from '../shared/data.ts';
 import { type KindSpec, LibraryBrowser, type View } from '../shared/LibraryBrowser.tsx';
 import type { UploadStatus } from '../shared/upload.tsx';
@@ -273,6 +273,8 @@ function Files({
   onChanged,
   onUnlinked,
   reveal,
+  editBlocked = false,
+  onEditLink,
 }: {
   card: ProjectCard;
   /** Changes when something was added from outside the list, so it reloads. */
@@ -283,6 +285,10 @@ function Files({
   onView: (item: LibraryItem) => void;
   onChanged: (message: string) => void;
   onUnlinked: (name: string) => void;
+  /** True while a form is open in the tray: the Edit buttons wait (one tray form at a time). */
+  editBlocked?: boolean;
+  /** Present when links may be edited here: pressing Edit hands over the link's starting values. */
+  onEditLink?: (edit: LinkEdit) => void;
 }) {
   const { libraryVersion } = useStore();
   const change = useProjectChange({ reloadOnChanged: true });
@@ -402,6 +408,25 @@ function Files({
       empty={`No ${now.word.toLowerCase()} in this project yet.`}
       // A file opens in the viewer drawer, which has "Open in Documents/Images"; no row stays selected.
       onChoose={(item) => onView(original(item))}
+      rowEdit={(item) => {
+        const seed = kind === 'link' && onEditLink ? linkEditSeed(original(item), card) : null;
+        if (!seed || !onEditLink) return null;
+        return (
+          <button
+            type="button"
+            className="icon-btn link-copy link-edit"
+            aria-label={`Edit link: ${item.title}`}
+            aria-disabled={editBlocked || undefined}
+            data-tip="Edit link"
+            data-edit-path={item.path}
+            onClick={() => {
+              if (!editBlocked) onEditLink(seed);
+            }}
+          >
+            <Icon name="edit" size={16} />
+          </button>
+        );
+      }}
       takeOut={(item) =>
         canChange && card.links.includes(item.path)
           ? {
@@ -415,6 +440,16 @@ function Files({
     />
   );
 }
+
+/** Back on a link row's Edit button, or on the "Add link" button when the row has gone. */
+const focusEditButton = (path: string) =>
+  requestAnimationFrame(() => {
+    const row = [...document.querySelectorAll<HTMLElement>('[data-edit-path]')].find(
+      (el) => el.dataset.editPath === path,
+    );
+    if (row) row.focus();
+    else focusAddArtifact();
+  });
 
 /** Back on the page's "Add link" (or "Add a claude.ai page") button once the form has gone from the page. */
 const focusAddArtifact = () =>
@@ -445,6 +480,8 @@ export function ProjectFiles({
   addingArtifact = false,
   onAddingArtifact,
   webLinks = false,
+  canEditLink = false,
+  onEditingLink,
   upload,
 }: {
   card: ProjectCard;
@@ -457,6 +494,10 @@ export function ProjectFiles({
   onAddingArtifact?: (open: boolean) => void;
   /** True when the server can save web links: the same button then opens "Add link", which takes claude.ai pages too. */
   webLinks?: boolean;
+  /** True when links here may be edited: the server says so and the project can be changed. */
+  canEditLink?: boolean;
+  /** Told whether an Edit link form is open, so the page can hold its Add files and Add link buttons meanwhile. */
+  onEditingLink?: (open: boolean) => void;
   /** An upload's progress or result (the page owns the Upload button, which sits in its tabs row). */
   upload?: UploadStatus;
 }) {
@@ -466,6 +507,23 @@ export function ProjectFiles({
   // Bumped when a page is added, so the lists reload to show it.
   const [reloads, setReloads] = useState(0);
   const [reveal, setReveal] = useState<{ kind: FilesKind; n: number } | null>(null);
+  // The link being edited: its form opens in the tray, keyed by its file.
+  const [editing, setEditing] = useState<LinkEdit | null>(null);
+  const editTray = useRef<HTMLDivElement>(null);
+  const editPath = editing?.path ?? null;
+  useEffect(() => {
+    if (editPath) editTray.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [editPath]);
+  // Only one tray form at a time. The page holds Add files and Add link while an edit form is open (so its changes
+  // are never dropped without asking); this only clears an edit left open if one of them opens anyway.
+  useEffect(() => {
+    if (linking || addingArtifact) setEditing(null);
+  }, [linking, addingArtifact]);
+  const editOpen = editing !== null;
+  useEffect(() => {
+    onEditingLink?.(editOpen);
+  }, [editOpen, onEditingLink]);
+  useEffect(() => () => onEditingLink?.(false), [onEditingLink]);
   // Opening the picker clears the "Added N files." line.
   useEffect(() => {
     if (linking) setDone('');
@@ -530,6 +588,27 @@ export function ProjectFiles({
           />
         </div>
       ) : null}
+      {editing && canChange && canEditLink ? (
+        <div className="tray lib-tray" ref={editTray}>
+          <AddLinkForm
+            key={editing.path}
+            card={card}
+            editing={editing}
+            onClose={() => {
+              setEditing(null);
+              focusEditButton(editing.path);
+            }}
+            onAdded={() => undefined}
+            onSaved={(name) => {
+              setEditing(null);
+              setDone(`Saved “${name}”.`);
+              setReloads((n) => n + 1);
+              focusEditButton(editing.path);
+            }}
+            onStale={() => setReloads((n) => n + 1)}
+          />
+        </div>
+      ) : null}
       {addingArtifact && canChange ? (
         <div className="tray lib-tray">
           {webLinks ? (
@@ -572,6 +651,8 @@ export function ProjectFiles({
         onChanged={setMessage}
         onUnlinked={(name) => setDone(`${name} removed from this project.`)}
         reveal={reveal}
+        editBlocked={editing !== null || linking || addingArtifact}
+        onEditLink={canChange && canEditLink ? setEditing : undefined}
       />
     </>
   );

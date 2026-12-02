@@ -38,6 +38,7 @@ import {
   type ArtifactSource,
   artifactSource,
   isArtifactUrl,
+  linkCardFields,
 } from '../../shared/pages.ts';
 import {
   LEGACY_PROJECTS_SCOPE,
@@ -247,6 +248,8 @@ interface MetaEntry {
   artifact?: ArtifactSource | null;
   /** A project's html link file only (plan 2026-12-01-project-links): the link it says it holds. Null when it says none. */
   link?: LinkSource | null;
+  /** A claude.ai link card only (plan 2026-12-02-edit-project-links, B1): its name and description. Null when unreadable. */
+  card?: { title: string; description: string } | null;
 }
 
 /** An `.html`/`.htm` file small enough to open as a page: its head is read for the artifact tags. */
@@ -261,6 +264,15 @@ function cleanArtifact(raw: unknown): ArtifactSource | null {
   if (typeof a.url !== 'string' || !isArtifactUrl(a.url)) return null;
   const copied = typeof a.copied === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.copied) ? a.copied : null;
   return { url: a.url, copied, kind: a.kind === 'link' ? 'link' : 'copy', partial: a.partial === true };
+}
+
+/** A stored card name and description, checked again on load, or null. */
+function cleanCard(raw: unknown): { title: string; description: string } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = raw as Record<string, unknown>;
+  if (typeof c.title !== 'string' || c.title.trim() === '' || c.title.length > 200) return null;
+  if (typeof c.description !== 'string' || c.description.length > 300) return null;
+  return { title: c.title, description: c.description };
 }
 
 /** A stored link value, checked again on load: the same rules as `linkSource` (its address through `cleanLinkUrl`), or null. */
@@ -609,6 +621,7 @@ function cleanMeta(raw: unknown): Map<string, MetaEntry> {
       title: typeof e.title === 'string' ? e.title.slice(0, 200) : null,
       ...(e.artifact !== undefined ? { artifact: cleanArtifact(e.artifact) } : {}),
       ...(e.link !== undefined ? { link: cleanLink(e.link) } : {}),
+      ...(e.card !== undefined ? { card: cleanCard(e.card) } : {}),
     });
   }
   return out;
@@ -863,7 +876,10 @@ export function createLibrary(root: string, opts: LibraryOptions): Library {
     // The same for a project link file's `link`, which older versions never read.
     const unread =
       readsArtifact(f.ext, f.bytes) &&
-      (known?.artifact === undefined || (isLinkFilePath(f.rel) && known.link === undefined));
+      (known?.artifact === undefined ||
+        (isLinkFilePath(f.rel) && known.link === undefined) ||
+        // A link card cached before its name and description were read (edit-project-links, B2).
+        (known.artifact?.kind === 'link' && known.card === undefined));
     if (known && known.version === version && !unread) return false;
     const abs = join(root, ...f.rel.split('/'));
     const entry: MetaEntry = { version, width: null, height: null, title: null };
@@ -879,6 +895,7 @@ export function createLibrary(root: string, opts: LibraryOptions): Library {
       const head = read ? read.data.toString('utf8') : null;
       entry.artifact = head === null ? null : artifactSource(head);
       if (isLinkFilePath(f.rel)) entry.link = head === null ? null : linkSource(head);
+      if (entry.artifact?.kind === 'link') entry.card = head === null ? null : linkCardFields(head);
     }
     store.set(f.rel, entry);
     return true;
@@ -901,6 +918,7 @@ export function createLibrary(root: string, opts: LibraryOptions): Library {
       title:
         (f.ext === 'md' ? m?.title : null) ||
         (m?.link && readsArtifact(f.ext, f.bytes) && isLinkFilePath(f.rel) ? m.link.title : null) ||
+        (m?.artifact?.kind === 'link' && m.card && readsArtifact(f.ext, f.bytes) ? m.card.title : null) ||
         tidyFileName(f.name),
       path: f.rel,
       bytes: f.bytes,
@@ -910,7 +928,9 @@ export function createLibrary(root: string, opts: LibraryOptions): Library {
       thumb,
       view: viewFor(f.cls, f.ext, f.bytes),
       version: versionOf(f.bytes, f.mtimeMs),
-      ...(m?.artifact && readsArtifact(f.ext, f.bytes) ? { artifact: m.artifact } : {}),
+      ...(m?.artifact && readsArtifact(f.ext, f.bytes)
+        ? { artifact: m.artifact.kind === 'link' && m.card ? { ...m.artifact, ...m.card } : m.artifact }
+        : {}),
       ...(m?.link && readsArtifact(f.ext, f.bytes) && isLinkFilePath(f.rel) ? { link: m.link } : {}),
     };
   }

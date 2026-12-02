@@ -1576,6 +1576,34 @@ describe('project links in the library (plan 2026-12-01-project-links)', () => {
     }
   });
 
+  it('gives a claude.ai link card its own name and description (edit-project-links B1)', async () => {
+    const root = setup();
+    const v = JSON.parse(readFileSync(join(process.cwd(), 'shared/link-card-vectors.json'), 'utf8')).cards[1];
+    const rel = 'clients/acme/projects/site/files/brand-plan-file.html';
+    put(root, rel, v.html);
+    const got = byPath(await items(root)).get(rel);
+    expect(got?.title).toBe('Brand plan');
+    expect(got?.artifact).toMatchObject({
+      kind: 'link',
+      title: 'Brand plan',
+      description: 'The March draft',
+    });
+  });
+
+  it('reads a card again when its saved entry has no name (saved by an older version, B2)', async () => {
+    const root = setup();
+    const dataDir = tempDir();
+    const v = JSON.parse(readFileSync(join(process.cwd(), 'shared/link-card-vectors.json'), 'utf8')).cards[1];
+    const rel = 'clients/acme/projects/site/files/brand.html';
+    put(root, rel, v.html);
+    await items(root, { dataDir });
+    await new Promise((r) => setTimeout(r, 50));
+    const { file, json } = metaOf(dataDir);
+    delete json.entries[rel].card;
+    writeFileSync(file, JSON.stringify(json));
+    expect(byPath(await items(root, { dataDir })).get(rel)?.artifact?.description).toBe('The March draft');
+  });
+
   it('reads an unknown stored type as other', async () => {
     const root = setup();
     put(root, REL, linkPage({ type: 'brand-new-kind' }));

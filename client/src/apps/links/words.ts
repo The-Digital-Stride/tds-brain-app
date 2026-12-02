@@ -3,6 +3,7 @@ import {
   isLoginLink,
   LINK_TYPE_LABELS,
   type LinkSource,
+  type LinkType,
   linkDomain,
   validLink,
 } from '../../../../shared/links.ts';
@@ -40,6 +41,45 @@ export function linkMeta(item: LibraryItem): string[] {
     if (isLoginLink(link.url)) parts.push('Login page');
   } else parts.push('claude.ai page');
   return parts.filter(Boolean);
+}
+
+/** What the edit form starts from: a web link (has `type`) or a claude.ai link card (no `type`). */
+export interface LinkEdit {
+  path: string;
+  version: string;
+  url: string;
+  title: string;
+  type?: LinkType;
+  note: string;
+}
+
+/**
+ * The starting values for editing a link row, or null when it can't be edited: no version, not a file the project
+ * itself holds at `<folder>/files/<name>.html` (a linked-in library file is never editable), or a claude.ai page whose
+ * server didn't send its name. Nothing here asks the server; it only reads what the list already says.
+ */
+export function linkEditSeed(item: LibraryItem, card: { folder: string; links: string[] }): LinkEdit | null {
+  const { version, path } = item;
+  if (typeof version !== 'string' || version === '') return null;
+  const prefix = `${card.folder}/files/`;
+  if (!path.startsWith(prefix) || !path.endsWith('.html')) return null;
+  const name = path.slice(prefix.length);
+  if (name === '.html' || name.includes('/') || card.links.includes(path)) return null;
+  const link = validLink(item.link);
+  if (link)
+    return {
+      path,
+      version,
+      url: link.url,
+      title: link.title || item.title,
+      type: link.type,
+      note: link.note,
+    };
+  const artifact = validArtifact(item.artifact);
+  if (artifact?.kind === 'link' && typeof artifact.title === 'string') {
+    return { path, version, url: artifact.url, title: artifact.title, note: artifact.description ?? '' };
+  }
+  return null;
 }
 
 /** "Link to example.com", for a link file in Documents and the viewer. */

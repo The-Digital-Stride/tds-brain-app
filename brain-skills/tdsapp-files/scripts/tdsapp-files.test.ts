@@ -905,10 +905,16 @@ describe('command line', () => {
     expect(r.json).toEqual({
       ok: true,
       action: 'capabilities',
-      version: '0.5',
-      features: [FILES_CAPABILITY, 'files-add-v1', 'files-artifact-v1', 'files-link-v1'],
+      version: '0.6',
+      features: [
+        FILES_CAPABILITY,
+        'files-add-v1',
+        'files-artifact-v1',
+        'files-link-v1',
+        'files-link-edit-v1',
+      ],
     });
-    expect(files.SCRIPT_VERSION).toBe('0.5');
+    expect(files.SCRIPT_VERSION).toBe('0.6');
   });
 
   it('deletes with exit 0 and refuses with exit 2', () => {
@@ -1716,5 +1722,209 @@ describe('add-link', () => {
     const r = cli('add-link', JSON.stringify({ url: URL, path: DIR + '/cli.html', title: 'CLI' }));
     expect(r.code).toBe(0);
     expect(r.json).toMatchObject({ ok: true, action: 'add-link', url: URL });
+  });
+});
+
+// ---- edit-link (v0.6, docs/plans/2026-12-02-edit-project-links.md) ----
+
+describe('edit-link', () => {
+  const WEB = 'https://staging.example.com/umbraco/login';
+  const ART = 'https://claude.ai/artifact/AbC-123';
+  const DIR = 'clients/acme/projects/site/files';
+  const read = (rel: string) => readFileSync(abs(rel), 'utf8');
+  const version = (rel: string) => {
+    const st = lstatSync(abs(rel));
+    return files.versionOf(st.size, st.mtimeMs);
+  };
+  const cardVectors = JSON.parse(
+    readFileSync(
+      fileURLToPath(new globalThis.URL('../../../shared/link-card-vectors.json', import.meta.url)),
+      'utf8',
+    ),
+  ) as {
+    cards: { name: string; html: string; fields: { title: string; description: string } }[];
+    refused: { name: string; html: string }[];
+  };
+  const mod = files as unknown as {
+    readLinkFile(text: string): Record<string, string> | null;
+    LINK_EDIT_CAPABILITY: string;
+  };
+  function addWeb(name = 'web.html', extra: Record<string, unknown> = {}) {
+    const r = call('add-link', {
+      url: WEB,
+      path: `${DIR}/${name}`,
+      title: 'Staging login',
+      type: 'staging',
+      note: 'Shared',
+      ...extra,
+    });
+    expect(r.reply.ok, JSON.stringify(r.reply)).toBe(true);
+    return `${DIR}/${name}`;
+  }
+  function addCard(name = 'card.html', description = 'The March draft') {
+    const r = call('add-artifact', {
+      url: ART,
+      path: `${DIR}/${name}`,
+      title: 'Brand plan',
+      description,
+      copied: '2026-11-20',
+    });
+    expect(r.reply.ok, JSON.stringify(r.reply)).toBe(true);
+    return `${DIR}/${name}`;
+  }
+  const editIt = (rel: string, extra: Record<string, unknown>, now: Date = at(3)) =>
+    call('edit-link', { path: rel, expect: version(rel), ...extra }, now);
+
+  beforeEach(() => {
+    mkdirSync(abs('clients/acme/projects/site'), { recursive: true });
+    put('clients/acme/projects/site/project.md', '# Site');
+  });
+
+  it('lists the capability and the version', () => {
+    const r = call('capabilities');
+    expect(r.reply.features).toContain('files-link-edit-v1');
+    expect(mod.LINK_EDIT_CAPABILITY).toBe('files-link-edit-v1');
+    expect(r.reply.version).toBe('0.6');
+  });
+
+  it('rewrites a web link in place: new fields, same path, same added date, the app reads it back', () => {
+    const rel = addWeb();
+    const before = linkSource(read(rel));
+    const r = editIt(rel, { url: 'https://live.example.com/', title: 'Live site', type: 'live', note: '' });
+    expect(r).toEqual({
+      exit: 0,
+      reply: { ok: true, action: 'edit-link', path: rel, url: 'https://live.example.com/', kind: 'web' },
+    });
+    const after = linkSource(read(rel));
+    expect(after).toEqual({
+      url: 'https://live.example.com/',
+      title: 'Live site',
+      note: '',
+      added: before?.added,
+      type: 'live',
+    });
+    expect(read(rel)).toBe(
+      (files as unknown as { webLinkCard: (m: unknown, t: string, n: string) => string }).webLinkCard(
+        { url: 'https://live.example.com/', added: before?.added, type: 'live' },
+        'Live site',
+        '',
+      ),
+    );
+    expect(readdirSync(abs(DIR)).sort()).toEqual(['web.html']);
+    expect(logLines().at(-1)).toMatchObject({ action: 'edit', scope: 'client', path: rel });
+  });
+
+  it('keeps the saved type when none is sent (an unknown slug survives)', () => {
+    const rel = addWeb('odd.html', { type: 'crm' });
+    expect(editIt(rel, { url: WEB, title: 'Renamed' }).reply.ok).toBe(true);
+    expect(read(rel)).toContain('<meta name="tds-link-type" content="crm">');
+  });
+
+  it('rewrites a claude.ai card: name, description and address', () => {
+    const rel = addCard();
+    const r = editIt(rel, {
+      url: 'https://claude.ai/artifact/New-9',
+      title: 'Brand plan v2',
+      description: '',
+    });
+    expect(r.reply).toEqual({
+      ok: true,
+      action: 'edit-link',
+      path: rel,
+      url: 'https://claude.ai/artifact/New-9',
+      kind: 'card',
+    });
+    expect(mod.readLinkFile(read(rel))).toEqual({
+      kind: 'card',
+      url: 'https://claude.ai/artifact/New-9',
+      copied: '2026-11-20',
+      title: 'Brand plan v2',
+      description: '',
+    });
+  });
+
+  it('reads every card vector the app reads', () => {
+    for (const v of cardVectors.cards.slice(0, 3)) {
+      expect(mod.readLinkFile(v.html), v.name).toMatchObject({ kind: 'card', ...v.fields });
+    }
+    for (const v of cardVectors.refused) expect(mod.readLinkFile(v.html), v.name).toBeNull();
+  });
+
+  it('refuses to swap the kind', () => {
+    expectRefused(editIt(addWeb(), { url: ART, title: 'T' }), 'bad-request');
+    expectRefused(editIt(addCard(), { url: WEB, title: 'T' }), 'bad-request');
+  });
+
+  it('refuses without expect, or when the file changed since it was listed', () => {
+    const rel = addWeb();
+    expectRefused(call('edit-link', { path: rel, url: WEB, title: 'T' }), 'bad-request');
+    expectRefused(call('edit-link', { path: rel, url: WEB, title: 'T', expect: '1-1' }), 'changed');
+    expect(linkSource(read(rel))?.title).toBe('Staging login');
+  });
+
+  it('never overwrites a page it did not write: a copy, a hand-made page, a hand-changed link', () => {
+    const copy = join(outside, 'copy.html');
+    writeFileSync(copy, '<!doctype html><html></html>');
+    expect(call('add-artifact', { url: ART, path: `${DIR}/copy.html`, source: copy }).reply.ok).toBe(true);
+    put(`${DIR}/hand.html`, '<!doctype html><html><body>mine</body></html>');
+    const web = addWeb();
+    writeFileSync(abs(web), read(web).replace('</main>', '<p>extra</p></main>'));
+    for (const rel of [`${DIR}/copy.html`, `${DIR}/hand.html`, web]) {
+      const was = read(rel);
+      expectRefused(editIt(rel, { url: WEB, title: 'T' }), 'not-allowed');
+      expect(read(rel)).toBe(was);
+    }
+  });
+
+  it('refuses a link that is not there, a symlink, a path outside a project files folder, and a missing card', () => {
+    expectRefused(
+      call('edit-link', { path: `${DIR}/none.html`, url: WEB, title: 'T', expect: '1-1' }),
+      'not-found',
+    );
+    const rel = addWeb();
+    symlinkSync(abs(rel), abs(`${DIR}/sym.html`));
+    expectRefused(
+      call('edit-link', { path: `${DIR}/sym.html`, url: WEB, title: 'T', expect: version(rel) }),
+      'not-allowed',
+    );
+    expectRefused(
+      call('edit-link', { path: 'clients/acme/files/x.html', url: WEB, title: 'T', expect: '1-1' }),
+      'not-allowed',
+    );
+    expectRefused(
+      call('edit-link', { path: `${DIR}/../../site/project.md`, url: WEB, title: 'T', expect: '1-1' }),
+      'not-allowed',
+    );
+    rmSync(abs('clients/acme/projects/site/project.md'));
+    expectRefused(editIt(rel, { url: WEB, title: 'T' }), 'not-found');
+  });
+
+  it('refuses a bad title, note, type or secret address, and leaves the file alone', () => {
+    const rel = addWeb();
+    const was = read(rel);
+    expectRefused(editIt(rel, { url: WEB, title: '' }), 'bad-request');
+    expectRefused(editIt(rel, { url: WEB, title: 'T', note: 'n'.repeat(301) }), 'bad-request');
+    expectRefused(editIt(rel, { url: WEB, title: 'T', type: 'Bad Type' }), 'bad-request');
+    expectRefused(editIt(rel, { url: 'https://example.com/?token=abc', title: 'T' }), 'bad-request');
+    expect(read(rel)).toBe(was);
+  });
+
+  it('refuses while the brain is syncing', () => {
+    const rel = addWeb();
+    mkdirSync(abs('.claude/sync.lockdir'), { recursive: true });
+    expectRefused(editIt(rel, { url: WEB, title: 'T' }), 'changed');
+  });
+
+  it('leaves no temp file behind', () => {
+    const rel = addWeb();
+    editIt(rel, { url: WEB, title: 'Renamed' });
+    expect(readdirSync(abs(DIR)).filter((n) => n.includes('.tmp'))).toEqual([]);
+  });
+
+  it('runs from the command line', () => {
+    const rel = addWeb();
+    const r = cli('edit-link', JSON.stringify({ path: rel, expect: version(rel), url: WEB, title: 'CLI' }));
+    expect(r.code).toBe(0);
+    expect(r.json).toMatchObject({ ok: true, action: 'edit-link', path: rel, kind: 'web' });
   });
 });

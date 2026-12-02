@@ -608,6 +608,8 @@ export function ProjectPage({
   // And Add link (which takes claude.ai pages too), offered only where the server says so (live project with a
   // card, not legacy). The old "Add a claude.ai page" button stays only when the server can't save web links.
   const [addingArtifact, setAddingArtifact] = useState(false);
+  // An Edit link form is open on the Files tab: Add files and Add link wait, so its changes are never dropped.
+  const [editingLink, setEditingLink] = useState(false);
   const canAddWebLink = list.canAddWebLink === true && editable && card.space !== 'legacy';
   const canAddArtifact =
     (list.canAddArtifact === true || canAddWebLink) && editable && card.space !== 'legacy';
@@ -840,8 +842,10 @@ export function ProjectPage({
             data-variant="primary"
             data-size="small"
             data-focus="linkfiles"
-            onClick={() => setLinking(true)}
-            aria-disabled={linking || undefined}
+            onClick={() => {
+              if (!editingLink) setLinking(true);
+            }}
+            aria-disabled={linking || editingLink || undefined}
           >
             <Icon name="plus" size={14} />
             Add files
@@ -861,8 +865,10 @@ export function ProjectPage({
             className="btn"
             data-size="small"
             data-focus="addartifact"
-            onClick={() => setAddingArtifact(true)}
-            aria-disabled={addingArtifact || undefined}
+            onClick={() => {
+              if (!editingLink) setAddingArtifact(true);
+            }}
+            aria-disabled={addingArtifact || editingLink || undefined}
           >
             <Icon name="plus" size={14} />
             {canAddWebLink ? 'Add link' : 'Add a claude.ai page'}
@@ -921,6 +927,8 @@ export function ProjectPage({
             addingArtifact={addingArtifact && canAddArtifact}
             onAddingArtifact={setAddingArtifact}
             webLinks={canAddWebLink}
+            canEditLink={list.canEditLink === true && editable && card.space !== 'legacy'}
+            onEditingLink={setEditingLink}
             upload={uploading.status}
           />
         ) : null}

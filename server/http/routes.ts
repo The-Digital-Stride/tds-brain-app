@@ -121,9 +121,11 @@ import {
 import {
   cleanLinkUrl,
   guessLinkType,
+  isLinkFilePath,
   LINK_TYPES,
   type LinkType,
   linkRefusalWords,
+  validLink,
 } from '../../shared/links.ts';
 import { LINK_SCRIPT_TAG, linkScriptOffset } from '../../shared/page-links.ts';
 import { cleanArtifactUrl } from '../../shared/pages.ts';
@@ -156,6 +158,7 @@ import {
   type ProjectCard,
   type ProjectFields,
   type ProjectKey,
+  type ProjectLinkEditRequest,
   type ProjectList,
   type ProjectMoveRequest,
   type ProjectRemoveRequest,
@@ -1439,6 +1442,66 @@ export function parseProjectArtifact(body: unknown): ProjectArtifactRequest {
   return { key: body.key, url, title, ...(description !== undefined ? { description } : {}) };
 }
 
+const LINK_EDIT_NOT_HERE = "That link isn't in this project any more. Close the form and reload the list.";
+const LINK_EDIT_NOT_ALLOWED = "Changing a link isn't available to you in the app yet.";
+const LINK_EDIT_CHANGED = 'This link changed since you opened it. Close the form and try again.';
+const LINK_EDIT_SWAP =
+  "A claude.ai page and a web link can't be swapped. Add the new address as a new link instead.";
+const LINK_EDIT_NOT_SAVED_BY_APP =
+  "This link can't be changed from the app. If it was changed by hand, delete it and add it again.";
+const LINK_EDIT_REFUSALS = {
+  'no-card': 'This project needs a card before its links can be changed.',
+  archived: "Links can't be changed in an archived project.",
+  legacy: "Links can't be changed in this older project from the app yet.",
+} as const;
+const LINK_VERSION = /^\d{1,20}-\d{1,20}$/;
+
+/**
+ * `POST ROUTES.projectLinkEdit` (plan 2026-12-02-edit-project-links): exactly `key`, `path`, `expect`, `url` and
+ * `title`, with `type` and `note` optional. The address is checked later, once the link's kind is known.
+ */
+export function parseProjectLinkEdit(body: unknown): ProjectLinkEditRequest {
+  if (!isRec(body)) throw projectBad();
+  onlyKeys(
+    body,
+    ['key', 'path', 'expect', 'url', 'title', 'type', 'note'],
+    ['key', 'path', 'expect', 'url', 'title'],
+  );
+  if (
+    !isProjectKey(body.key) ||
+    typeof body.path !== 'string' ||
+    body.path.length > 1024 ||
+    typeof body.expect !== 'string' ||
+    !LINK_VERSION.test(body.expect) ||
+    typeof body.url !== 'string' ||
+    typeof body.title !== 'string'
+  )
+    throw projectBad();
+  const title = cleanArtifactTitle(body.title);
+  if (title === null) throw new HttpError(400, 'bad-request', WEB_LINK_BAD_TITLE);
+  let type: LinkType | undefined;
+  if (body.type !== undefined) {
+    if (typeof body.type !== 'string' || !(LINK_TYPES as readonly string[]).includes(body.type))
+      throw new HttpError(400, 'bad-request', WEB_LINK_BAD_TYPE);
+    type = body.type as LinkType;
+  }
+  let note = '';
+  if (body.note !== undefined) {
+    const n = cleanArtifactDescription(body.note);
+    if (n === null) throw new HttpError(400, 'bad-request', WEB_LINK_BAD_NOTE);
+    note = n;
+  }
+  return {
+    key: body.key,
+    path: body.path,
+    expect: body.expect,
+    url: body.url,
+    title,
+    ...(type !== undefined ? { type } : {}),
+    note,
+  };
+}
+
 const WEB_LINK_BAD_TYPE = 'Pick one of the types in the list.';
 const WEB_LINK_BAD_TITLE = 'Give the link a name of up to 200 characters.';
 const WEB_LINK_BAD_NOTE = 'The note can be up to 300 characters.';
@@ -1594,16 +1657,18 @@ async function withArtifactFlag(ctx: RouteContext, list: ProjectList, who: Ident
   const upload = ctx.brain.libraryUpload;
   const webLink = ctx.brain.projectLink;
   if ((!artifact && !upload && !webLink) || !list || list.canChange !== true) return list;
-  const [canAdd, canUpload, canLink] = await Promise.all([
+  const [canAdd, canUpload, canLink, canEdit] = await Promise.all([
     artifact ? safe(artifact.canAdd(who), false) : false,
     upload ? safe(upload.canUploadFiles(who), false) : false,
     webLink ? safe(webLink.canAdd(who), false) : false,
+    webLink ? safe(webLink.canEdit(who), false) : false,
   ]);
-  if (!canAdd && !canUpload && !canLink) return list;
+  if (!canAdd && !canUpload && !canLink && !canEdit) return list;
   return {
     ...list,
     ...(canAdd ? { canAddArtifact: true } : {}),
     ...(canLink ? { canAddWebLink: true } : {}),
+    ...(canEdit ? { canEditLink: true } : {}),
     ...(canUpload ? { canUploadFiles: true } : {}),
   };
 }
@@ -1746,6 +1811,83 @@ async function projectsRoute(
         throw new HttpError(FILES_CHANGE_STATUS[err.code], code, err.message);
       }
       throw projectsFailure(err, ctx, 'Adding a link');
+    }
+    return;
+  }
+
+  if (path === ROUTES.projectLinkEdit) {
+    if (method !== 'POST') throw methodNotAllowed();
+    const body = await readJson(req);
+    const change = parseProjectLinkEdit(body);
+    const list = ctx.brain.projects;
+    const service = ctx.brain.projectLink;
+    if (!list || !service) throw missing();
+    const who = await identity();
+    try {
+      const projects = await list.call(ctx.brain, who);
+      const card = projects.projects.find((c) => c.key === change.key);
+      if (!card) throw new HttpError(404, 'not-found', PROJECTS_NOT_THERE);
+      const refusal = artifactRefusal(card);
+      if (refusal) throw new HttpError(403, 'not-allowed', LINK_EDIT_REFUSALS[refusal]);
+      if (projects.canChange !== true || !(await safe(service.canEdit(who), false)))
+        throw new HttpError(403, 'not-allowed', LINK_EDIT_NOT_ALLOWED);
+      // Only a file in this project's own files/ folder: never one linked in from elsewhere, never a path the
+      // browser made up. Then it must be one of the project's listed links.
+      const folder = `${card.folder}/files/`;
+      const name = change.path.startsWith(folder) ? change.path.slice(folder.length) : '';
+      if (name === '' || name.includes('/') || !isLinkFilePath(change.path))
+        throw new HttpError(404, 'not-found', LINK_EDIT_NOT_HERE);
+      const item = await service.find(card, change.path);
+      if (!item) throw new HttpError(404, 'not-found', LINK_EDIT_NOT_HERE);
+      const web = validLink(item.link);
+      const kind: 'web' | 'card' = web ? 'web' : 'card';
+      let url: string;
+      if (kind === 'web') {
+        const clean = cleanLinkUrl(change.url);
+        if (!clean.ok)
+          throw new HttpError(
+            400,
+            'bad-request',
+            clean.reason === 'artifact' ? LINK_EDIT_SWAP : linkRefusalWords(clean.reason),
+          );
+        url = clean.url;
+      } else {
+        const clean = cleanArtifactUrl(change.url);
+        if (clean === null)
+          throw new HttpError(
+            400,
+            'bad-request',
+            cleanLinkUrl(change.url).ok ? LINK_EDIT_SWAP : ARTIFACT_BAD_ADDRESS,
+          );
+        url = clean;
+      }
+      if (url !== (web ? web.url : item.artifact?.url)) {
+        // The address is only compared with what is saved here: the app never visits it.
+        const same = await safe(service.duplicateOf(card, url, change.path), null);
+        if (same !== null) throw new HttpError(409, 'exists', `Already in this project as “${same}”.`);
+      }
+      const saved = await service.edit(
+        {
+          path: change.path,
+          expect: change.expect,
+          url,
+          title: change.title,
+          kind,
+          ...(kind === 'web' && change.type !== undefined ? { type: change.type } : {}),
+          note: change.note ?? '',
+        },
+        who,
+      );
+      ctx.log('Changed a link in a project.');
+      sendJson(res, 200, saved);
+    } catch (err) {
+      if (err instanceof FilesChangeError) {
+        if (err.code === 'changed') throw new HttpError(409, 'changed', LINK_EDIT_CHANGED);
+        if (err.code === 'not-found') throw new HttpError(404, 'not-found', LINK_EDIT_NOT_HERE);
+        if (err.code === 'not-allowed') throw new HttpError(403, 'not-allowed', LINK_EDIT_NOT_SAVED_BY_APP);
+        throw new HttpError(FILES_CHANGE_STATUS[err.code], err.code, err.message);
+      }
+      throw projectsFailure(err, ctx, 'Changing a link');
     }
     return;
   }
@@ -3311,6 +3453,7 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: R
     path === ROUTES.projectSeen ||
     path === ROUTES.projectArtifact ||
     path === ROUTES.projectWebLink ||
+    path === ROUTES.projectLinkEdit ||
     path === ROUTES.projectMeetings ||
     path === ROUTES.projectBusiness ||
     path === ROUTES.homeMeetings ||

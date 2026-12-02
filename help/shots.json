@@ -108,10 +108,10 @@
       },
       {
         "n": 2,
-        "target": ".link-row .link-copy"
+        "target": ".link-row .link-edit"
       }
     ],
-    "alt": "A project's Files tab showing Links, with a staging login and a design file."
+    "alt": "A project's Files tab showing Links, with a staging login and a design file, each with Edit and Copy link."
   },
   {
     "id": "chat-reply",

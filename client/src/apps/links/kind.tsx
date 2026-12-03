@@ -7,8 +7,8 @@ import type { ItemProps, KindSpec } from '../shared/LibraryBrowser.tsx';
 import { dateWords, matchesWords, plural } from '../shared/words.ts';
 import { isLinkItem, linkMeta, linkTarget, targetDomain } from './words.ts';
 
-/** One link: the row's main action opens the address in a new tab; Copy link and the bin sit at its edge. */
-function Row({ item, current, edge }: ItemProps) {
+/** One link: the row's main action opens the address in a new tab; Edit, Copy link and the bin sit at its edge. */
+function Row({ item, current, edge, edit }: ItemProps) {
   const { said, copy } = useCopy();
   const href = linkTarget(item);
   if (!href) return null;
@@ -36,6 +36,7 @@ function Row({ item, current, edge }: ItemProps) {
         ) : null}
         <span className="visually-hidden"> (opens in a new tab)</span>
       </a>
+      {edit}
       <button
         type="button"
         className="icon-btn link-copy"

@@ -257,6 +257,11 @@ export interface ProjectList {
    */
   canAddWebLink?: boolean;
   /**
+   * Edit project links (plan 2026-12-02-edit-project-links): Edit on a Links row. True only when changes would be
+   * allowed (`canChange`), `tdsapp-files` reports 'files-link-edit-v1' and this person may add files. Absent = false.
+   */
+  canEditLink?: boolean;
+  /**
    * File uploads (plan 2026-11-26-file-types-and-uploads): "Upload" is offered on a project's Files tab. True only
    * when changes would be allowed (`canChange`), `tdsapp-files` reports 'files-add-v1' and this person may add
    * files. Absent = false. Per card the client also needs it not archived, `card === 'ok'` and `space !== 'legacy'`.
@@ -313,6 +318,33 @@ export interface ProjectWebLinkResponse {
   path: string;
   /** The cleaned address that was saved. */
   url: string;
+}
+
+/**
+ * `POST ROUTES.projectLinkEdit` (plan 2026-12-02-edit-project-links). Changes a saved web link or a claude.ai link
+ * card in place, through `tdsapp-files edit-link`. The kind can't change: a web link keeps an ordinary address,
+ * a card a claude.ai one.
+ */
+export interface ProjectLinkEditRequest {
+  key: ProjectKey;
+  /** The link file, exactly `<card folder>/files/<name>.html` (the item's `path`). */
+  path: string;
+  /** The item's `version`: a file changed since it was listed is refused (409 `changed`). */
+  expect: string;
+  url: string;
+  /** 1-200 characters, no control characters. */
+  title: string;
+  /** Web links only. Absent keeps the saved type. */
+  type?: LinkType;
+  /** A web link's note or a card's description, at most 300 characters. Absent or '' clears it. */
+  note?: string;
+}
+
+export interface ProjectLinkEditResponse {
+  /** The same path: the file name never changes. */
+  path: string;
+  url: string;
+  kind: 'web' | 'card';
 }
 
 export interface ProjectArtifactResponse {

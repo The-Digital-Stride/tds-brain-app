@@ -46,6 +46,8 @@ export interface ItemProps {
   note?: string;
   /** The bin, or the take-out button, or nothing. Place it where a bin goes in this layout. */
   edge: ReactNode;
+  /** An extra button a kind may draw before its others (Links: Edit). Absent for every other kind. */
+  edit?: ReactNode;
 }
 
 /** Everything one kind of file (documents, images) adds to the shared browser. */
@@ -118,6 +120,8 @@ export interface LibraryBrowserProps {
   /** A remove action in the bin's place (for example "remove from this project"); null for items without one. */
   takeOut?(item: LibraryItem): TakeOut | null;
   note?(item: LibraryItem): string | undefined;
+  /** An extra button for an item's row (Links: Edit); the kind decides where it sits. */
+  rowEdit?(item: LibraryItem): ReactNode;
   /** Ticks, and the bar for ticked items. */
   selection?: { onAsk(items: LibraryItem[]): void };
   /** Replaces the "nothing here" words. */
@@ -151,6 +155,7 @@ export function LibraryBrowser({
   onDeleted,
   takeOut,
   note,
+  rowEdit,
   selection,
   empty,
   actions,
@@ -358,6 +363,7 @@ export function LibraryBrowser({
                     }
                     note={note?.(item)}
                     edge={edgeFor(item, view.layout)}
+                    edit={rowEdit?.(item)}
                   />
                 )}
               />

@@ -52,6 +52,12 @@ export const FILES_ARTIFACT_CAPABILITY = 'files-artifact-v1';
  */
 export const FILES_LINK_CAPABILITY = 'files-link-v1';
 
+/**
+ * The script's `capabilities` feature for `edit-link` (tdsapp-files v0.6, plan 2026-12-02-edit-project-links). The
+ * app offers Edit on a project's links only when it is listed.
+ */
+export const FILES_LINK_EDIT_CAPABILITY = 'files-link-edit-v1';
+
 export type FilesSkillOptions = ScriptOptions;
 
 /** The skill's name (for the roles check) and its script's real path, null if unusable; null when the folder is missing. */
@@ -71,6 +77,7 @@ const COMMAND = {
   add: 'add',
   addArtifact: 'add-artifact',
   addLink: 'add-link',
+  editLink: 'edit-link',
 } as const;
 
 /** What a person's delete says, with the tool name and who it is for. `path` is relative to the brain root. */
@@ -115,7 +122,27 @@ export interface FilesAddLinkRequest {
   by?: { slug: string; name: string };
 }
 
+/**
+ * What Edit on a project link asks the script to change (`edit-link`). `path` is the link file's brain-relative path,
+ * checked by the server; `expect` its listed version. `note` goes to a web link, `description` to a claude.ai card.
+ */
+export interface FilesEditLinkRequest {
+  path: string;
+  expect: string;
+  url: string;
+  title: string;
+  type?: string;
+  note?: string;
+  description?: string;
+  by?: { slug: string; name: string };
+}
+
 export interface FilesSkillRunner {
+  /**
+   * Changes a saved web link or claude.ai link card in place (v0.6 `edit-link`). Resolves to the path, the address
+   * kept and the kind; rejects with FilesChangeError (`internal` for a reply without them, or another path).
+   */
+  editLink(request: FilesEditLinkRequest): Promise<{ path: string; url: string; kind: 'web' | 'card' }>;
   /**
    * Files a web address as a link page (v0.5 `add-link`). Resolves to the path the script saved it at and the
    * address it kept; rejects with FilesChangeError (`internal` for a reply without both).
@@ -254,6 +281,31 @@ export function createFilesSkillRunner(root: string, options: FilesSkillOptions 
           throw new FilesChangeError('internal');
         return { path: reply.path, url: reply.url };
       }),
+    editLink: (request) =>
+      queue(async () => {
+        const input = {
+          path: request.path,
+          expect: request.expect,
+          url: request.url,
+          title: request.title,
+          ...(request.type !== undefined ? { type: request.type } : {}),
+          ...(request.note !== undefined && request.note !== '' ? { note: request.note } : {}),
+          ...(request.description !== undefined && request.description !== ''
+            ? { description: request.description }
+            : {}),
+          via: APP_VIA,
+          ...(request.by ? { by_name: request.by.name } : {}),
+        };
+        const reply = await run(COMMAND.editLink, input, options.timeoutMs ?? ADD_TIMEOUT_MS);
+        if (
+          reply.path !== request.path ||
+          typeof reply.url !== 'string' ||
+          reply.url === '' ||
+          (reply.kind !== 'web' && reply.kind !== 'card')
+        )
+          throw new FilesChangeError('internal');
+        return { path: reply.path, url: reply.url, kind: reply.kind };
+      }),
     purge: () =>
       queue(async () => {
         const input: FilesPurgeInput = { via: APP_VIA };
@@ -299,6 +351,13 @@ export async function hasArtifactCapability(
   runner: Pick<FilesSkillRunner, 'capabilities'>,
 ): Promise<boolean> {
   return (await runner.capabilities()).includes(FILES_ARTIFACT_CAPABILITY);
+}
+
+/** True when the script is there and reports `edit-link`. The caller checks the skill's `roles:`. */
+export async function hasLinkEditCapability(
+  runner: Pick<FilesSkillRunner, 'capabilities'>,
+): Promise<boolean> {
+  return (await runner.capabilities()).includes(FILES_LINK_EDIT_CAPABILITY);
 }
 
 /** True when the script is there and reports `add-link`. The caller checks the skill's `roles:`. */

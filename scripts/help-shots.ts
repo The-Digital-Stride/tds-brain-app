@@ -230,6 +230,12 @@ const SEEDERS: Record<string, () => Promise<void>> = {
   // Two links in the demo project, saved by the repo's own files skill (as Sam), so the Links switch has rows.
   async 'project-links'() {
     copyFilesSkill();
+    // The repo's own projects skill, so the project can be changed and its links show Edit.
+    cpSync(
+      join(ROOT, 'brain-skills', 'tdsapp-projects'),
+      inDemo(join(BRAIN, '.claude', 'skills', 'tdsapp-projects')),
+      { recursive: true },
+    );
     execFileSync('git', ['config', 'user.email', 'sam@example.test'], { cwd: BRAIN, stdio: 'ignore' });
     const script = join(BRAIN, '.claude', 'skills', 'tdsapp-files', 'scripts', 'tdsapp-files.cjs');
     const folder = 'clients/acme-heating/projects/boiler-quote-pack/files';

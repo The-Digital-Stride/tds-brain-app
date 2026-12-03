@@ -40,6 +40,12 @@ export interface ArtifactSource {
   kind: 'copy' | 'link';
   /** True when `tds-artifact-live` is `partial`: some parts only work on claude.ai. */
   partial: boolean;
+  /**
+   * A link card only (plan 2026-12-02-edit-project-links, B1/B2): the name and description read from the card's own
+   * template by `linkCardFields`. Absent from older servers, on copies, and when the card doesn't match the template.
+   */
+  title?: string;
+  description?: string;
 }
 
 function metaTag(name: string, content: string): string {
@@ -103,6 +109,31 @@ export function artifactSource(head: string): ArtifactSource | null {
     partial: rest?.[3] === 'partial',
   };
 }
+
+const CARD_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
+const unescapeCard = (s: string) =>
+  s.replace(/&(amp|lt|gt|quot|#39);/g, (m, e: string) => CARD_ENTITIES[e] ?? m);
+// The `tdsapp-files` link card body: the name, then the description paragraph when there is one, then the muted line.
+// Anchored on the tags, not the muted sentence, which has changed before. Every value in it is escaped by the skill.
+const CARD_BODY = /\n<main>\n<h1>([^<>]*)<\/h1>\n(?:<p>([^<>]*)<\/p>\n)?<p class="muted">/;
+
+/**
+ * Pure. The name and description of a `tdsapp-files` claude.ai link card (`kind: 'link'`), read from its body;
+ * null when the page isn't shaped like the skill's card or the name is empty, too long or has control characters.
+ * Vectors: shared/link-card-vectors.json (the skill's tests use them too).
+ */
+export function linkCardFields(html: string): { title: string; description: string } | null {
+  if (typeof html !== 'string') return null;
+  const m = CARD_BODY.exec(html.slice(0, ARTIFACT_HEAD_BYTES));
+  if (!m) return null;
+  const title = unescapeCard(m[1] ?? '').trim();
+  const description = unescapeCard(m[2] ?? '').trim();
+  if (title.length < 1 || title.length > PAGE_CARD_TITLE_MAX || hasControl(title)) return null;
+  if (description.length > PAGE_CARD_DESCRIPTION_MAX || hasControl(description)) return null;
+  return { title, description };
+}
+const PAGE_CARD_TITLE_MAX = 200;
+const PAGE_CARD_DESCRIPTION_MAX = 300;
 
 function hasControl(s: string): boolean {
   for (let i = 0; i < s.length; i++) {

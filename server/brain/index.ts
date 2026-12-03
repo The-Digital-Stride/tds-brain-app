@@ -304,6 +304,7 @@ export function createBrainReaders(
       files: filesSkill,
       links: async (card) =>
         (await library.projectFiles(card, 'document')).items.flatMap((i) => (i.link ? [i.link] : [])),
+      items: async (card) => (await library.projectFiles(card, 'document')).items,
       onSaved: onFileSaved,
     }),
     // Saved by `tdsapp-files add`, then linked through the same `changeProject` as "Add files".

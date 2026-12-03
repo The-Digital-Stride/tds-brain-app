@@ -16,6 +16,7 @@ import type { ProjectCard } from '../../../../shared/projects-contract.ts';
 import { ApiFailure, api } from '../../api.ts';
 import { Confirm } from '../../shell/Confirm.tsx';
 import { useSheetHold } from '../../shell/useSheetHold.ts';
+import type { LinkEdit } from '../links/words.ts';
 import { useKeepFocus } from './useKeepFocus.ts';
 
 /** What the address box holds, checked: nothing yet, a good link, a claude.ai page, or the words to show. */
@@ -27,24 +28,35 @@ function check(address: string): CleanLink | null {
 /**
  * "Add link": a web address saved in the project under a name. A claude.ai page address goes to the existing
  * claude.ai route, so one button covers both. The server never visits the address; it only saves what was typed.
+ * With `editing` it is "Edit link": the same form, filled in, saving over that link's own file.
  */
 export function AddLinkForm({
   card,
   onClose,
   onAdded,
+  editing,
+  onSaved,
+  onStale,
 }: {
   card: ProjectCard;
   /** Closed without adding (Cancel). */
   onClose: () => void;
   /** Added: the name it was filed under. */
   onAdded: (name: string) => void;
+  /** Edit mode: the link as listed. A card has no `type`, and its address must stay a claude.ai one. */
+  editing?: LinkEdit;
+  /** Edit mode: saved, with the name it now has. */
+  onSaved?: (name: string) => void;
+  /** Edit mode: the file changed since it was listed, so the page should reload its list. */
+  onStale?: () => void;
 }) {
-  const [address, setAddress] = useState('');
-  const [name, setName] = useState('');
-  const [note, setNote] = useState('');
-  const [type, setType] = useState<LinkType>('other');
-  // Until the person picks a type themselves, it follows the address.
-  const [typeChosen, setTypeChosen] = useState(false);
+  const isCard = editing !== undefined && editing.type === undefined;
+  const [address, setAddress] = useState(editing?.url ?? '');
+  const [name, setName] = useState(editing?.title ?? '');
+  const [note, setNote] = useState(editing?.note ?? '');
+  const [type, setType] = useState<LinkType>(editing?.type ?? 'other');
+  // Until the person picks a type themselves, it follows the address. An edited link keeps the type it has.
+  const [typeChosen, setTypeChosen] = useState(editing !== undefined);
   const [addressError, setAddressError] = useState('');
   const [nameError, setNameError] = useState('');
   const [message, setMessage] = useState('');
@@ -56,7 +68,12 @@ export function AddLinkForm({
   const noteId = useId();
   const addressRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
-  const dirty = address.trim() !== '' || name.trim() !== '' || note.trim() !== '';
+  const dirty = editing
+    ? address.trim() !== editing.url ||
+      name.trim() !== editing.title ||
+      note.trim() !== editing.note ||
+      (!isCard && type !== editing.type)
+    : address.trim() !== '' || name.trim() !== '' || note.trim() !== '';
   const leave = useSheetHold(dirty);
   const keepFocus = useKeepFocus();
 
@@ -82,8 +99,16 @@ export function AddLinkForm({
 
   // The refusal for a typed address, or '' when it is fine (or is a claude.ai page, which the other route takes).
   const refusal = (result: CleanLink | null): string => {
-    if (result === null || result.ok) return '';
-    return result.reason === 'artifact' ? '' : linkRefusalWords(result.reason);
+    if (result === null) return '';
+    const artifact = !result.ok && result.reason === 'artifact';
+    // An edited link keeps its kind: a web link can't become a claude.ai page, or the other way round.
+    if (editing && artifact !== isCard && (result.ok || artifact)) {
+      return isCard
+        ? "A claude.ai page link can't become a web link. Add the new address as a new link instead."
+        : "A web link can't become a claude.ai page link. Add the new address as a new link instead.";
+    }
+    if (result.ok || artifact) return '';
+    return linkRefusalWords(result.reason);
   };
 
   const submit = async (e: FormEvent) => {
@@ -114,6 +139,21 @@ export function AddLinkForm({
     const extra = note.trim();
     setBusy(true);
     try {
+      if (editing) {
+        await api.projectLinkEdit({
+          key: card.key,
+          path: editing.path,
+          expect: editing.version,
+          url: checked.ok ? checked.url : address.trim(),
+          title,
+          note: extra,
+          ...(!isCard && type !== editing.type ? { type } : {}),
+        });
+        setBusy(false);
+        leave.discard();
+        onSaved?.(title);
+        return;
+      }
       if (checked.ok) {
         await api.projectWebLink({
           key: card.key,
@@ -137,7 +177,15 @@ export function AddLinkForm({
     } catch (err) {
       setBusy(false);
       const said = err instanceof ApiFailure ? err.message : 'Something went wrong. Please try again.';
-      if (err instanceof ApiFailure && (err.status === 400 || err.status === 409)) {
+      if (editing && err instanceof ApiFailure) {
+        if (err.code === 'changed') {
+          setMessage('This link changed since you opened it. Close the form and try again.');
+          onStale?.();
+        } else if (err.code === 'exists') {
+          setAddressError(said);
+          addressRef.current?.focus();
+        } else setMessage(said);
+      } else if (err instanceof ApiFailure && (err.status === 400 || err.status === 409)) {
         setAddressError(said);
         addressRef.current?.focus();
       } else setMessage(said);
@@ -151,7 +199,7 @@ export function AddLinkForm({
   return (
     <form
       className="card proj-card proj-form"
-      aria-label="Add link"
+      aria-label={editing ? 'Edit link' : 'Add link'}
       noValidate
       onSubmit={(e) => void submit(e)}
       onFocus={keepFocus.track}
@@ -168,6 +216,7 @@ export function AddLinkForm({
         } else cancel();
       }}
     >
+      {editing ? <h3 className="proj-title">Edit link</h3> : null}
       {asking || leave.asking ? (
         <Confirm
           label="Discard your changes"
@@ -203,7 +252,7 @@ export function AddLinkForm({
           aria-describedby={addressHints || undefined}
           onChange={(e) => changeAddress(e.target.value)}
           onBlur={() => setAddressError(refusal(checked))}
-          // biome-ignore lint/a11y/noAutofocus: the person just pressed Add link.
+          // biome-ignore lint/a11y/noAutofocus: the person just pressed Add link (or Edit).
           autoFocus
         />
         {addressError ? (
@@ -248,7 +297,7 @@ export function AddLinkForm({
           </p>
         ) : null}
       </div>
-      {isArtifact ? null : (
+      {isArtifact || isCard ? null : (
         <div className="form-field">
           <label htmlFor={typeId}>Type</label>
           <select
@@ -291,7 +340,7 @@ export function AddLinkForm({
       ) : null}
       <div className="proj-buttons">
         <button type="submit" className="btn" data-variant="primary" aria-disabled={busy || undefined}>
-          Add link
+          {editing ? 'Save changes' : 'Add link'}
         </button>
         <button type="button" className="btn" aria-disabled={busy || undefined} onClick={cancel}>
           Cancel

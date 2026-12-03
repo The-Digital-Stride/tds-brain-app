@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LibraryItem } from '../../../../shared/contract.ts';
 import { card, projectList } from './testing.ts';
 
 const store = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ const api = vi.hoisted(() => ({
   projectTodos: vi.fn(),
   projectArtifact: vi.fn(),
   projectWebLink: vi.fn(),
+  projectLinkEdit: vi.fn(),
 }));
 vi.mock('../../api.ts', () => ({
   api,
@@ -251,3 +253,264 @@ describe('the Add link form', () => {
     expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Again');
   });
 });
+
+describe('editing a link', () => {
+  const FOLDER = 'clients/skyseal/projects/site';
+  const item = (name: string, over: Partial<LibraryItem> = {}) =>
+    ({
+      id: `tds.${name}`,
+      kind: 'document',
+      format: 'doc',
+      ext: 'html',
+      group: 'Projects',
+      name,
+      title: name,
+      path: `${FOLDER}/files/${name}`,
+      bytes: 1000,
+      modified: '2026-11-01T10:00:00Z',
+      width: null,
+      height: null,
+      thumb: false,
+      view: 'html',
+      version: 'ver1',
+      canDelete: true,
+      ...over,
+    }) as LibraryItem;
+  const WEB = item('Staging login.html', {
+    link: {
+      url: 'https://staging.example.com/login',
+      title: 'Staging login',
+      note: 'Ask Sam',
+      added: '2026-11-30',
+      type: 'staging',
+    },
+  });
+  const CARD = item('Q4 plan.html', {
+    artifact: {
+      url: 'https://claude.ai/artifact/AbC123',
+      kind: 'link',
+      copied: '2026-11-20',
+      partial: false,
+      title: 'Q4 plan',
+      description: 'Draft',
+    },
+  } as Partial<LibraryItem>);
+  const EDIT = 'Edit link';
+  // Documents come back for the document load; images stay empty so the page opens on Links.
+  const answerFiles = (items: LibraryItem[]) =>
+    api.projectFiles.mockImplementation(async (_k: string, kind: string) => ({
+      items: kind === 'document' ? items : [],
+      hidden: 0,
+    }));
+
+  async function openLinks(
+    items: LibraryItem[],
+    over: Parameters<typeof projectList>[1] = {},
+    project = SKY,
+  ) {
+    answerFiles(items);
+    await openFiles(project, { canAddWebLink: true, canEditLink: true, ...over });
+    await screen.findByRole('radio', { name: /^Links/ });
+    await waitFor(() => expect(document.querySelector('a[data-open-id]')).toBeTruthy());
+  }
+  const editButton = (name: string) => screen.queryByRole('button', { name: `Edit link: ${name}` });
+  const form = () => within(screen.getByRole('form', { name: EDIT }));
+
+  it('shows Edit before Copy and the bin, only when the server says so and the link is editable', async () => {
+    await openLinks([WEB]);
+    const edit = editButton('Staging login.html');
+    const copy = screen.getByRole('button', { name: 'Copy link: Staging login.html' });
+    expect(edit?.getAttribute('data-tip')).toBe('Edit link');
+    expect(edit?.compareDocumentPosition(copy)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('hides Edit when the flag is off, the file is linked in, the card has no name or there is no version', async () => {
+    const hidden: [string, LibraryItem[], Parameters<typeof projectList>[1]][] = [
+      ['flag off', [WEB], { canEditLink: false }],
+      ['no version', [{ ...WEB, version: undefined }], {}],
+      ['outside files/', [{ ...WEB, path: `${FOLDER}/Staging login.html` }], {}],
+      ['in a subfolder', [{ ...WEB, path: `${FOLDER}/files/sub/Staging login.html` }], {}],
+      [
+        'card without title',
+        [item('Q4 plan.html', { artifact: { ...CARD.artifact, title: undefined } } as Partial<LibraryItem>)],
+        {},
+      ],
+      [
+        'copied page',
+        [item('Copy.html', { artifact: { ...CARD.artifact, kind: 'copy' } } as Partial<LibraryItem>)],
+        {},
+      ],
+    ];
+    for (const [, items, over] of hidden) {
+      answerFiles(items);
+      await openFiles(SKY, { canAddWebLink: true, ...over });
+      await waitFor(() => expect(api.projectFiles).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 0));
+      expect(screen.queryByRole('button', { name: /^Edit link:/ })).toBeNull();
+      cleanup();
+      projectsStore.reset();
+      vi.clearAllMocks();
+    }
+  });
+
+  it('hides Edit for a file the project only links in', async () => {
+    await openLinks([WEB], {}, card({ slug: 'site', title: 'Sky site', owner: 'me', links: [WEB.path] }));
+    expect(screen.queryByRole('button', { name: /^Edit link:/ })).toBeNull();
+  });
+
+  it('opens a filled-in form for a web link, keeping its type', async () => {
+    await openLinks([WEB]);
+    fireEvent.click(editButton('Staging login.html') as HTMLElement);
+    expect((screen.getByLabelText('Address') as HTMLInputElement).value).toBe(
+      'https://staging.example.com/login',
+    );
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Staging login');
+    expect((screen.getByLabelText('Note (optional)') as HTMLInputElement).value).toBe('Ask Sam');
+    expect(typeSelectFor().value).toBe('staging');
+    expect(screen.getByRole('heading', { name: EDIT })).toBeTruthy();
+    expect(form().getByRole('button', { name: 'Save changes' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByLabelText('Address'));
+    // Changing the address does not re-guess the type.
+    fireEvent.change(screen.getByLabelText('Address'), {
+      target: { value: 'https://www.figma.com/file/abc' },
+    });
+    expect(typeSelectFor().value).toBe('staging');
+    // Other Edit buttons wait while the form is open.
+    expect(editButton('Staging login.html')?.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('opens a card with its description, no Type, and keeps it a claude.ai address', async () => {
+    await openLinks([CARD]);
+    fireEvent.click(editButton('Q4 plan.html') as HTMLElement);
+    expect((screen.getByLabelText('Address') as HTMLInputElement).value).toBe(
+      'https://claude.ai/artifact/AbC123',
+    );
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('Q4 plan');
+    expect((screen.getByLabelText('Note (optional)') as HTMLInputElement).value).toBe('Draft');
+    expect(form().queryByLabelText('Type')).toBeNull();
+    typeAddress('https://example.com/');
+    fireEvent.click(form().getByRole('button', { name: 'Save changes' }));
+    await screen.findByText(/can't become a web link/);
+    expect(api.projectLinkEdit).not.toHaveBeenCalled();
+  });
+
+  it('saves a web link without a type unless it changed, then says so and reloads', async () => {
+    api.projectLinkEdit.mockResolvedValue({
+      path: WEB.path,
+      url: 'https://staging.example.com/new',
+      kind: 'web',
+    });
+    await openLinks([WEB]);
+    fireEvent.click(editButton('Staging login.html') as HTMLElement);
+    typeAddress(' https://staging.example.com/new ');
+    typeName('Staging login v2');
+    const loads = api.projectFiles.mock.calls.length;
+    fireEvent.click(form().getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Saved “Staging login v2”.');
+    expect(api.projectLinkEdit).toHaveBeenCalledWith({
+      key: SKY.key,
+      path: WEB.path,
+      expect: 'ver1',
+      url: 'https://staging.example.com/new',
+      title: 'Staging login v2',
+      note: 'Ask Sam',
+    });
+    expect(screen.queryByRole('form', { name: EDIT })).toBeNull();
+    await waitFor(() => expect(api.projectFiles.mock.calls.length).toBeGreaterThan(loads));
+    await waitFor(() => expect(document.activeElement).toBe(editButton('Staging login.html')));
+  });
+
+  it('sends the type when it was changed', async () => {
+    api.projectLinkEdit.mockResolvedValue({ path: WEB.path, url: 'x', kind: 'web' });
+    await openLinks([WEB]);
+    fireEvent.click(editButton('Staging login.html') as HTMLElement);
+    fireEvent.change(typeSelectFor(), { target: { value: 'cms' } });
+    fireEvent.click(form().getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Saved “Staging login”.');
+    expect(api.projectLinkEdit).toHaveBeenCalledWith(expect.objectContaining({ type: 'cms' }));
+  });
+
+  it('saves a card with the address and description', async () => {
+    api.projectLinkEdit.mockResolvedValue({ path: CARD.path, url: 'x', kind: 'card' });
+    await openLinks([CARD]);
+    fireEvent.click(editButton('Q4 plan.html') as HTMLElement);
+    typeInto(screen.getByLabelText('Note (optional)'), 'Final');
+    fireEvent.click(form().getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Saved “Q4 plan”.');
+    const sent = api.projectLinkEdit.mock.calls[0]?.[0];
+    expect(sent).toEqual({
+      key: SKY.key,
+      path: CARD.path,
+      expect: 'ver1',
+      url: 'https://claude.ai/artifact/AbC123',
+      title: 'Q4 plan',
+      note: 'Final',
+    });
+  });
+
+  it('says the link changed, away from the Address, and reloads the list', async () => {
+    api.projectLinkEdit.mockRejectedValue(new ApiFailure('changed', 'changed', 409));
+    await openLinks([WEB]);
+    fireEvent.click(editButton('Staging login.html') as HTMLElement);
+    typeName('Another');
+    const loads = api.projectFiles.mock.calls.length;
+    fireEvent.click(form().getByRole('button', { name: 'Save changes' }));
+    const said = await screen.findByText(
+      'This link changed since you opened it. Close the form and try again.',
+    );
+    expect(said.id).toBe('');
+    expect(screen.getByLabelText('Address').getAttribute('aria-invalid')).toBeNull();
+    await waitFor(() => expect(api.projectFiles.mock.calls.length).toBeGreaterThan(loads));
+  });
+
+  it('shows a duplicate address under Address', async () => {
+    api.projectLinkEdit.mockRejectedValue(
+      new ApiFailure('exists', 'Already in this project as “Other”.', 409),
+    );
+    await openLinks([WEB]);
+    fireEvent.click(editButton('Staging login.html') as HTMLElement);
+    typeAddress('https://example.com/');
+    fireEvent.click(form().getByRole('button', { name: 'Save changes' }));
+    const said = await screen.findByText('Already in this project as “Other”.');
+    expect(screen.getByLabelText('Address').getAttribute('aria-describedby')).toContain(said.id);
+  });
+
+  it('asks to discard only when something changed, and returns focus to Edit', async () => {
+    await openLinks([WEB]);
+    fireEvent.click(editButton('Staging login.html') as HTMLElement);
+    fireEvent.click(form().getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('form', { name: EDIT })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(editButton('Staging login.html')));
+    fireEvent.click(editButton('Staging login.html') as HTMLElement);
+    typeName('Changed');
+    fireEvent.click(form().getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('Discard your changes?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    typeName('Staging login');
+    fireEvent.click(form().getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('form', { name: EDIT })).toBeNull();
+  });
+
+  it('holds Add files and Add link while an edit form is open, so its changes are never dropped (review fix)', async () => {
+    await openLinks([WEB]);
+    fireEvent.click(editButton('Staging login.html') as HTMLElement);
+    typeName('Changed');
+    const addLink = screen.getByRole('button', { name: 'Add link' });
+    const addFiles = screen.getByRole('button', { name: 'Add files' });
+    expect(addLink.getAttribute('aria-disabled')).toBe('true');
+    expect(addFiles.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(addLink);
+    fireEvent.click(addFiles);
+    expect(screen.getByRole('form', { name: EDIT })).toBeTruthy();
+    expect((form().getByLabelText('Name') as HTMLInputElement).value).toBe('Changed');
+    fireEvent.click(form().getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Add link' }).getAttribute('aria-disabled')).toBeNull(),
+    );
+  });
+});
+
+function typeSelectFor() {
+  return within(screen.getByRole('form', { name: 'Edit link' })).getByLabelText('Type') as HTMLSelectElement;
+}

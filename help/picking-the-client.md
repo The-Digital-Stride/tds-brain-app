@@ -13,7 +13,7 @@ reviewed: 2026-12-04
 
 ## What it does
 
-Each new chat can be about one client. The **Chat for** picker, inside the message box, tells Claude which one. Claude then reads that client's notes. The list holds each client, then its projects as "Client · Project". A chat for a project is filed under that project. The chat shows the same "Client · Project" before and after you press **Send**.
+Each new chat can be about one client. The **Chat for** picker, inside the message box, tells Claude which one. Claude then reads that client's notes. The list has a heading for each client, with **No project** first and then its open projects. Finished projects are left out. A chat for a project is filed under that project. The chat shows the same "Client · Project" before and after you press **Send**.
 
 Chat for starts from **Working on**, the chip in the top bar. A chat opened from a project or task starts on that project. Change Chat for and only that chat changes. **Working on** stays as it was.
 
@@ -27,7 +27,7 @@ Chat for starts from **Working on**, the chip in the top bar. A chat opened from
 
 1. Click the **Chat for** picker on Home.
 2. Leave it on **Auto** to let Cortex guess from your first message.
-3. Or pick a client or a "Client · Project" by name. You can type to search the list.
+3. Or pick a client (**No project** under its name) or a project. Type to search by client or project name.
 4. Choose **No client** if the job isn't about one.
 5. Type your message and press **Send**.
 

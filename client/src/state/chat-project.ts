@@ -4,6 +4,7 @@ import type { ProjectCard, ProjectKey } from '../../../shared/projects-contract.
 import type { PickOption } from '../shell/search-select.ts';
 import { placeName } from '../shell/words.ts';
 import { clientSlugOf, NO_CLIENT } from './client-choice.ts';
+import { chipLabel } from './projects.ts';
 import type { WorkingOn } from './working-on.ts';
 
 /**
@@ -131,26 +132,33 @@ export function decodePlace(value: string, cards: Cards, clients: Clients): Scop
 const PERSONAL_GROUP = 'My projects';
 
 /**
- * Every place a new chat can be filed: Auto, No client, then each client followed by "Client · Project" for each of
- * its live projects; personal projects as "My projects · X" (they file under No client). A project whose client isn't
- * in the list is offered by its own name. Archived projects are left out.
+ * Every place a new chat can be filed: Auto, No client, then one heading per client (its name): first "No project"
+ * (the client alone; the box shows the client's name), then each open project by its title (the box shows
+ * "Client · Project"). Personal projects sit under "My projects", a project whose client isn't in the list under
+ * "Other projects". Archived and finished projects are left out, except `current` (the project already chosen), so
+ * it still shows.
  */
 export function chatPlaceOptions(
   cards: readonly (Pick<ProjectCard, 'key' | 'client' | 'space' | 'archived' | 'title' | 'slug'> & {
     visibility?: ProjectCard['visibility'];
+    status?: ProjectCard['status'];
   })[] = [],
   clients: readonly { slug: string; name: string; aliases?: readonly string[] }[] = [],
+  current?: ProjectKey | '' | null,
 ): PickOption[] {
-  const live = cards.filter((c) => !c.archived);
+  const live = cards.filter(
+    (c) => (!c.archived && c.status !== 'done') || (current && c.key === current && !c.archived),
+  );
   const out: PickOption[] = [
     { value: AUTO, label: 'Auto' },
     { value: NONE, label: 'No client' },
   ];
-  const projectOption = (card: (typeof live)[number], label: string, group: string): PickOption => {
+  const projectOption = (card: (typeof live)[number], display: string, group: string): PickOption => {
     const client = clients.find((c) => c.slug === card.client);
     return {
       value: encodePlace({ project: card.key, client: ownChoice(card, clients) }),
-      label,
+      label: card.title || card.slug,
+      display,
       group,
       ...(isRestricted(card) ? { restricted: true } : {}),
       // Typing the client's name (or an alias) finds its projects too.
@@ -166,13 +174,15 @@ export function chatPlaceOptions(
   for (const c of clients) {
     out.push({
       value: encodePlace({ project: NO_PROJECT, client: c.slug }),
-      label: c.name,
-      terms: [c.slug, ...(c.aliases ?? [])],
-      group: 'Clients',
+      label: 'No project',
+      labelUnsearched: true,
+      display: c.name,
+      terms: [c.slug, c.name, ...(c.aliases ?? [])],
+      group: c.name,
     });
     for (const card of live) {
       if (card.space === 'personal' || card.client !== c.slug) continue;
-      out.push(projectOption(card, chatPlaceWords(c.slug, card.key, clients, live), 'Clients'));
+      out.push(projectOption(card, chipLabel(c.name, card.title || card.slug), c.name));
     }
   }
   for (const card of live) {

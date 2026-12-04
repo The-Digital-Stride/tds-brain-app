@@ -144,16 +144,21 @@ describe('the one Chat for picker', () => {
     expect(pickerText('Chat for')).toBe('Auto');
   });
 
-  it('offers Auto, No client, each client with its "Client · Project", and "My projects · X"', async () => {
+  it('offers Auto, No client, then a heading per client: "No project", then its projects by title', async () => {
     await open();
     openPicker('Chat for');
     expect(optionTexts()).toEqual([
       'Auto',
       'No client',
+      'No project, Acme Heating',
+      'Site rebuild, Acme Heating',
+      'No project, Northwind',
+      'Diary, My projects',
+    ]);
+    expect(Array.from(document.querySelectorAll('.ss-grp')).map((g) => g.textContent)).toEqual([
       'Acme Heating',
-      'Acme Heating · Site rebuild',
       'Northwind',
-      'My projects · Diary',
+      'My projects',
     ]);
   });
 });
@@ -169,6 +174,30 @@ describe('starting from Working on', () => {
     working('client:acme', 'acme/site');
     await open();
     expect(pickerText('Chat for')).toBe('Acme Heating · Site rebuild');
+  });
+
+  it('a finished project that is already chosen stays in the list and reads "Client · Project"', async () => {
+    api.projects.mockResolvedValue({
+      projects: [
+        { ...card('acme/old', 'acme', 'Old job'), status: 'done' },
+        card('acme/site', 'acme', 'Site rebuild'),
+      ],
+      duplicates: [],
+    });
+    working('client:acme', 'acme/old');
+    await open();
+    expect(pickerText('Chat for')).toBe('Acme Heating · Old job');
+    openPicker('Chat for');
+    expect(screen.getAllByRole('option').some((o) => (o.textContent ?? '').startsWith('Old job'))).toBe(true);
+  });
+
+  it('typing "no" finds No client first, not every client by "No project"', async () => {
+    await open();
+    const input = openPicker('Chat for');
+    fireEvent.change(input, { target: { value: 'no' } });
+    const names = screen.getAllByRole('option').map((o) => o.textContent ?? '');
+    expect(names[0]).toBe('No client');
+    expect(names.some((n) => n.startsWith('No project'))).toBe(false);
   });
 
   it('follows Working on while it is open, and goes back to Auto when it is cleared', async () => {

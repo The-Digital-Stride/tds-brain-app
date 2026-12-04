@@ -9,6 +9,13 @@ export interface PickOption {
   value: string;
   /** What the person sees, and what the box shows once it is chosen. */
   label: string;
+  /**
+   * What the box, its tooltip and a "Recent" or search-match row show instead of `label` ("Acme · Site" for a row
+   * that sits under the heading "Acme" as "Site"). Falls back to `label`. Searchable too.
+   */
+  display?: string;
+  /** The label is a placeholder ("No project", "Whole client") that searching must never match; `display` is searched. */
+  labelUnsearched?: boolean;
   /** Other words that find it but are never shown: client codes and other names ("UC", "Air Con"). */
   terms?: readonly string[];
   /**
@@ -120,8 +127,17 @@ const startsAWord = (hay: string, needle: string) => hay.startsWith(needle) || h
 export function matchRank(option: PickOption, query: string): number | null {
   const q = normalise(query);
   if (q === '') return null;
-  const label = normalise(option.label);
   const terms = (option.terms ?? []).map(normalise).filter((t) => t !== '');
+  // Ranked by the better of what the row shows (`label`) and what the box shows (`display`), so typing a project's
+  // exact title still puts it first. A placeholder label ("No project") is never searched: it would match every client.
+  const texts = [option.display, option.labelUnsearched ? undefined : option.label].filter(
+    (t): t is string => t !== undefined,
+  );
+  const ranks = texts.map((t) => rankIn(normalise(t), terms, q)).filter((r): r is number => r !== null);
+  return ranks.length > 0 ? Math.min(...ranks) : null;
+}
+
+function rankIn(label: string, terms: readonly string[], q: string): number | null {
   if (label.startsWith(q)) return 0;
   if (terms.includes(q)) return 1;
   if (startsAWord(label, q)) return 2;
@@ -192,7 +208,7 @@ export function shownGroups(
       .map((option) => ({
         key: `matches:${option.value}`,
         option,
-        ranges: matchRanges(option.label, query),
+        ranges: matchRanges(option.display ?? option.label, query),
       }));
     return rows.length > 0 ? [{ id: 'matches', title: null, rows }] : [];
   }

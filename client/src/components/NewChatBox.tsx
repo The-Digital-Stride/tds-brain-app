@@ -73,7 +73,10 @@ export function NewChatBox({
   });
   const choice = view.client;
   const projectFor = view.projectFor;
-  const options = useMemo(() => chatPlaceOptions(cards, clients), [cards, clients]);
+  const options = useMemo(
+    () => chatPlaceOptions(cards, clients, view.project),
+    [cards, clients, view.project],
+  );
   // The pair as shown, handed up so Open full screen and "Save for later" carry it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the shown pair changes
   useEffect(() => {

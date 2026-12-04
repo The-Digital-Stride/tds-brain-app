@@ -26,7 +26,7 @@ Home is the first screen you see in TDS Cortex. It has a message box for startin
 1. Click the message box (1).
 2. Type what you need.
 3. Leave **Chat for** (2) on **Auto**. Cortex then works out which client you mean. If it isn't sure, it asks you.
-4. Or pick a client or a project yourself. Choose **No client** if the job isn't about one. The list shows each client, then its projects as "Client · Project". See [Picking the client](help:picking-the-client).
+4. Or pick a client or a project yourself. Choose **No client** if the job isn't about one. Each client has a heading, with **No project** first. See [Picking the client](help:picking-the-client).
 5. Press **Send**.
 
 ![The message box on Home, with Chat for set to Auto.](images/home-start.webp)
@@ -43,7 +43,7 @@ At the top of every screen, the **Working on** chip shows what you are busy on. 
 - With **Working on** set, the task and file cards say "{name} only" and have a **Clear** button.
 - **Chat for** starts from **Working on**. Changing it for one chat never changes **Working on**.
 - The **Recent** cards list your own newest things. Personal ones stay off.
-- Your chat opens as soon as you send. Follow it in the [Chats drawer](help:chats-drawer).
+- Follow your chat in the [Chats drawer](help:chats-drawer).
 - To move a card, drag the grip beside its heading. **Reset card order** puts them back.
 - After an update, a What's new card may show above the box. See [Updates and what's new](help:updates).
 

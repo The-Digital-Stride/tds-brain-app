@@ -10,7 +10,7 @@ import type {
 import { ApiFailure, api } from '../../api.ts';
 import { Icon } from '../../shell/Icon.tsx';
 import { StateNote } from '../../shell/StateNote.tsx';
-import { projectText, useProjects } from '../../state/projects.ts';
+import { isOpenProject, projectText, useProjects } from '../../state/projects.ts';
 import { errorWords, joinWords, personName, slugFromTitle } from './logic.ts';
 
 type Clients = readonly { slug: string; name: string }[];
@@ -85,7 +85,11 @@ function Row({
   const selectId = useId();
   const clientId = useId();
   const newSlug = row.suggestion.do === 'new-project' ? row.suggestion.slug : slugFromTitle(row.label);
-  const options = useMemo(() => list.projects.filter((p) => !p.archived), [list]);
+  // Open projects only, as in every project picker (plan 2026-12-04-project-pickers-one-rule).
+  const options = useMemo(
+    () => list.projects.filter((p) => isOpenProject(p) || p.key === choice),
+    [list, choice],
+  );
 
   const picked = (): TidySuggestion | null => {
     if (choice === '__clear') return { do: 'clear', why: 'placeholder' };

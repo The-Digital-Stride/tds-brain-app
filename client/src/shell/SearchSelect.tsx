@@ -73,6 +73,14 @@ export function place(box: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'width'>): 
     : { left, width, top: box.bottom + GAP, maxHeight };
 }
 
+/**
+ * The words a row draws. Under its own heading a row shows its `label`; in "Recent" and in search matches there is no
+ * client heading above it, so it shows its `display` ("Client · Project") when it has one.
+ */
+function shownText(groupId: string, option: PickOption): string {
+  return groupId === 'recent' || groupId === 'matches' ? (option.display ?? option.label) : option.label;
+}
+
 /** The label with the matching runs in <mark>. */
 function marked(label: string, ranges: readonly MatchRange[]): ReactNode {
   if (ranges.length === 0) return label;
@@ -274,9 +282,9 @@ export function SearchSelect({
         spellCheck={false}
         disabled={disabled}
         placeholder={placeholder}
-        value={text ?? chosen?.label ?? ''}
+        value={text ?? chosen?.display ?? chosen?.label ?? ''}
         // The box cuts a long name short; hovering shows all of it.
-        title={text === null ? chosen?.label : undefined}
+        title={text === null ? (chosen?.display ?? chosen?.label) : undefined}
         onChange={(e) => {
           cancelAnimationFrame(reselect.current);
           setText(e.target.value);
@@ -346,7 +354,11 @@ export function SearchSelect({
                         data-active={isActive ? 'true' : undefined}
                         onClick={() => pick(r.option)}
                       >
-                        <span className="ss-opt-label">{marked(r.option.label, r.ranges)}</span>
+                        <span className="ss-opt-label">{marked(shownText(g.id, r.option), r.ranges)}</span>
+                        {g.title !== null && g.id !== 'recent' && r.option.display ? (
+                          // "No project, Acme Heating": the heading is not read with the row, so say it.
+                          <span className="visually-hidden">, {g.title}</span>
+                        ) : null}
                         {r.option.restricted ? <RestrictedBadge /> : null}
                         {current ? (
                           <>

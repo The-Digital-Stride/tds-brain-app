@@ -34,9 +34,12 @@ export function WorkingOnChip() {
     () => [
       { value: ALL, label: 'All work' },
       // The same list, in the same order, as Chat for: each client, then "Client · Project" for its projects.
-      ...chatPlaceOptions(list?.projects ?? [], clients).filter((o) => o.value !== AUTO && o.value !== NONE),
+      ...chatPlaceOptions(list?.projects ?? [], clients, w.on.project)
+        .filter((o) => o.value !== AUTO && o.value !== NONE)
+        // The client alone: "No project" in Chat for, "Whole client" here (the box still shows the client's name).
+        .map((o) => (o.value.startsWith('client:') ? { ...o, label: 'Whole client' } : o)),
     ],
-    [clients, list],
+    [clients, list, w.on.project],
   );
 
   // The announcement fades from the page after a few seconds so it is not read again on a re-render.

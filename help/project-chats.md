@@ -24,7 +24,7 @@ A chat you start from a project opens beside the project's page. You stay in the
 ## How to use it
 
 1. Open a project and press **New chat for this project**.
-2. Check **Chat for** (1). It is filled in with this project, as "Client · Project".
+2. Check **Chat for** (1). It is filled in with this project, and reads "Client · Project".
 3. Type your message and press **Send**. The reply appears above, in the same place.
 4. Press **Open full screen** (2) for more room. Your message and **Chat for** go with you.
 5. Press **Hide chat** (3) to close it. A chat you have sent keeps running. The project's [**Chats** tab](help:project-chat-list) lists it.

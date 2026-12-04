@@ -276,8 +276,8 @@ describe('Home', () => {
     expect(screen.getAllByRole('option').map((o) => o.textContent?.replace(/, chosen$/, ''))).toEqual([
       'Auto',
       'No client',
-      'Acme Heating',
-      'Northwind',
+      'No project, Acme Heating',
+      'No project, Northwind',
     ]);
   });
 

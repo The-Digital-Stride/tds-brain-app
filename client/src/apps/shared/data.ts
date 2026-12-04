@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LibraryItem, LibraryKind, LibraryScope } from '../../../../shared/contract.ts';
 import { api } from '../../api.ts';
-import { useProjectChoice } from '../../state/client-choice.ts';
+import { useWorkingOn } from '../../state/working-on.ts';
 import { useStore } from '../../store.tsx';
 import { pickScope } from './library.ts';
 import { type LibraryState, type LibraryStore, useLibrary } from './store.ts';
@@ -79,7 +79,7 @@ export interface LibraryData {
   order: string[];
   truncated: boolean;
   /**
-   * The project the list is narrowed to (the picker's, else the app's own filter), '' for none. While
+   * The project the list is narrowed to (Working on's, while the library is on its client), '' for none. While
    * one is set the items come from `api.projectFiles`: a project's files span library scopes.
    */
   project: string;
@@ -104,8 +104,9 @@ export function useLibraryData<S extends LibraryState>(
   const scopesLoad = useLoaded('scopes', libraryVersion, () => api.libraryScopes());
   const scopes = scopesLoad.data ?? [];
   const scope = pickScope(scopes, boot?.prefs.lastClient ?? null, s.scope);
-  const pickerProject = useProjectChoice();
-  const project = pickerProject || s.project || '';
+  // Working on's project narrows the library only while the library is on Working on's client.
+  const working = useWorkingOn(boot?.clients ?? []);
+  const project = working.on.project && scope === working.on.client ? working.on.project : '';
   const listing = useLoaded(
     !project && scopesLoad.status === 'ready' && scope ? scope : null,
     libraryVersion,

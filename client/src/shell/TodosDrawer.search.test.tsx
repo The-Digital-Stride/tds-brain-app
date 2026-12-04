@@ -122,7 +122,13 @@ beforeEach(() => {
   fns.changeTodos.mockResolvedValue({ done: 1 });
   setStore([todo('a.md', 'Renew contract')]);
 });
-afterEach(cleanup);
+afterEach(async () => {
+  cleanup();
+  // Working on lives outside React: a test that sets it must not leave it on for the next.
+  const { projectChoice, clientChoice } = await import('../state/client-choice.ts');
+  act(() => projectChoice.set(''));
+  clientChoice.set('');
+});
 beforeEach(() => fakeShell.reset());
 
 describe('adding a task', () => {
@@ -242,20 +248,17 @@ describe('filters', () => {
     render(<TodosDrawer />);
     // Nothing is in that project: the list is empty and the reason is on screen.
     expect(screen.getByText('No tasks match.')).toBeTruthy();
-    expect(screen.getByText(/Set by Working on \(Home\)/)).toBeTruthy();
-    const select = screen.getByRole('combobox', { name: 'Project' });
-    expect(select.hasAttribute('disabled')).toBe(true);
-    // The locked select says why.
-    expect(select.getAttribute('aria-describedby')).toBe('todo-project-why');
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(projectChoice.get().project).toBe('');
-    expect(clientChoice.get()).toBe('client:acme');
-    expect(screen.getByText('Renew contract', { exact: false })).toBeTruthy();
+    expect(screen.getByText(/ only/)).toBeTruthy();
+    // Working on is the only project filter: the drawer has no Project select of its own.
+    expect(screen.queryByRole('combobox', { name: 'Project' })).toBeNull();
     expect(screen.queryByText(/Set by Working on/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(projectChoice.get()).toEqual({ client: '', project: '' });
+    expect(screen.getByText('Renew contract', { exact: false })).toBeTruthy();
+    expect(screen.queryByText(/ only/)).toBeNull();
     act(() => projectChoice.set('acme/site'));
-    const chip = screen.getByText(/Set by Working on/);
-    fireEvent.click(within(chip).getByRole('button', { name: 'Clear' }));
-    expect(projectChoice.get().project).toBe('');
+    fireEvent.click(within(screen.getByText(/ only/)).getByRole('button', { name: /^Clear / }));
+    expect(projectChoice.get()).toEqual({ client: '', project: '' });
     clientChoice.set('');
   });
 
@@ -473,8 +476,8 @@ describe('revealTodo (from the global search)', () => {
     // The task shows although the project filter would hide it, with a note above the list.
     expect(screen.getByText(/Showing a task outside/)).toBeTruthy();
     expect(screen.getAllByText('Outside', { exact: false }).length).toBeGreaterThan(0);
-    // The existing Clear button lifts the filter, and the note goes with it.
-    fireEvent.click(within(screen.getByText(/Set by Working on/)).getByRole('button', { name: 'Clear' }));
+    // The line's Clear button lifts the filter, and the note goes with it.
+    fireEvent.click(within(screen.getByText(/ only/)).getByRole('button', { name: /^Clear / }));
     expect(projectChoice.get().project).toBe('');
     expect(screen.queryByText(/Showing a task outside/)).toBeNull();
     projectChoice.set('');
@@ -489,9 +492,9 @@ describe('revealTodo (from the global search)', () => {
     ask(outside, 1);
     const { rerender } = render(<TodosDrawer />);
     expect(screen.getByText(/Showing a task outside/)).toBeTruthy();
-    // The note sits in the filter row, next to "Set by Working on", and the row points at it.
+    // The note sits in the filter row, next to the "… only" line, and the row points at it.
     expect(screen.getByText(/Showing a task outside/).parentElement).toBe(
-      screen.getByText(/Set by Working on/).parentElement,
+      screen.getByText(/ only/).parentElement,
     );
     expect(document.getElementById('todo-outside-note')).toBeTruthy();
     expect(document.querySelector('[data-panel-for="out.md"]')?.getAttribute('aria-describedby')).toContain(

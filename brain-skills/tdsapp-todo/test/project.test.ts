@@ -227,10 +227,10 @@ describe('links to personal files', () => {
 });
 
 describe('capabilities', () => {
-  it(`reports ${TODO_PROJECT_CAPABILITY} (v0.7 adds the updates and links features)`, () => {
+  it(`reports ${TODO_PROJECT_CAPABILITY} (v0.7 adds the updates and links features, v0.8 urgent)`, () => {
     expect(b.run('capabilities').json).toEqual({
-      version: '0.7',
-      features: ['handover', 'attach', TODO_PROJECT_CAPABILITY, 'updates-v1', 'links-v1', 'scope'],
+      version: '0.8',
+      features: ['handover', 'attach', TODO_PROJECT_CAPABILITY, 'updates-v1', 'links-v1', 'urgent', 'scope'],
     });
   });
 });

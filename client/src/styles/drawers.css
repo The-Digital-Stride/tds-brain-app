@@ -143,6 +143,10 @@
     flex: 0 1 auto;
     min-width: 0;
   }
+  /* The Urgent badge leads a task row's bottom line. */
+  .todo-urgent {
+    flex: none;
+  }
   .todo-meta-item {
     white-space: nowrap;
   }

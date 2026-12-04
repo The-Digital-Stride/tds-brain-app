@@ -234,6 +234,11 @@ export interface TodoItem extends TodoTimelineFields {
    */
   stage?: string | null;
   /**
+   * Project picking R2 (decision 3): frontmatter `urgent: true` (exactly "true", any case, quotes allowed; the
+   * last copy of a doubled key). Anything else, or no line, is false. Absent from older servers = false.
+   */
+  urgent?: boolean;
+  /**
    * Projects R1 (decision 5): how `project` resolves, by `resolveTodoProject` (shared/projects.ts).
    * Absent from older servers: the client treats absent as `{ how: 'none' }`.
    */
@@ -355,6 +360,12 @@ export interface TodoList extends TodoListUpdateFields {
    */
   canProject?: boolean;
   /**
+   * Project picking R2 (decision 3): the to-do script answers `capabilities` with TODO_URGENT_CAPABILITY
+   * ('urgent', tdsapp-todo 0.8+), so the `urgent` action and `add` with `urgent: true` are understood. False
+   * hides the Urgent toggle. Absent from older servers = false.
+   */
+  canUrgent?: boolean;
+  /**
    * Only in the reply to a `move` change: the to-do's `key` before and after (a name clash at the
    * destination changes the id). Lets a multi-step save address the next step to the new place.
    */
@@ -451,6 +462,8 @@ export interface AskedTodo extends TodoTimelineFields, AskedTodoUpdateFields {
   client?: string | null;
   project?: string | null;
   projectMatch?: TodoProjectMatch;
+  /** Release 2 of project picking: as TodoItem.urgent (frontmatter `urgent: true`). Absent from older servers = false. */
+  urgent?: boolean;
   /**
    * True when the newest pass-on of a waiting task was a hand back (`assigned_back: true`) made by this person:
    * they were given it and returned it. The row then says "Handed back to <name>". Absent otherwise.
@@ -639,6 +652,8 @@ export type TodoAction =
       assignee: string | null;
       scope?: TodoScope;
       details?: string;
+      /** Project picking R2: the new task is marked urgent. Only when TodoList.canUrgent (else `not-allowed`). */
+      urgent?: true;
     } & TodoAddProjectFields)
   /**
    * Release 3: when TodoList.canAttach, `details` is the body WITHOUT its `## Files` section (the client
@@ -682,7 +697,26 @@ export type TodoAction =
   /** Projects R1 (decisions 5, 6): set client, project and stage together. Only when TodoList.canProject. */
   | TodoProjectAction
   /** Task updates (shared/todo-updates-contract.ts): `update`, `link`, `unlink`. */
-  | TodoUpdateAction;
+  | TodoUpdateAction
+  /** Project picking R2 (decision 3): set or clear the Urgent flag. Only when TodoList.canUrgent. */
+  | TodoUrgentAction;
+
+/** The script's `capabilities` feature for the Urgent flag (tdsapp-todo 0.8): TodoList.canUrgent. */
+export const TODO_URGENT_CAPABILITY = 'urgent';
+
+/**
+ * Project picking R2 (decision 3; overseer B1): `urgent: true` writes the frontmatter line `urgent: true`,
+ * `false` removes every copy of it; nothing else in the file changes apart from one `## Updates` entry
+ * ("marked it urgent" / "removed the urgent mark"). No change in state writes nothing. `expect` as for
+ * every change (BCR-01); a personal task needs it.
+ */
+export interface TodoUrgentAction {
+  kind: 'urgent';
+  id: string;
+  urgent: boolean;
+  expect?: string;
+  scope?: TodoScope;
+}
 /*
  * v0.4 rules for `scope` (plan 2026-11-13-todo-handover-search-scope, decisions 2 and 4):
  * - Absent means 'tds', so every v0.3 action shape is unchanged. The server matches the listed to-do

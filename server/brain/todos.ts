@@ -13,6 +13,7 @@ import {
   TODO_SKILL,
   TODO_TITLE_MAX,
   TODO_UPLOAD_TYPES,
+  TODO_URGENT_CAPABILITY,
   TODO_VERSION_PATTERN,
   type TodoAction,
   type TodoAttachment,
@@ -113,6 +114,13 @@ export async function isRealDir(path: string): Promise<boolean> {
 
 /** A frontmatter value as trimmed lower case ('' when missing). */
 export const lower = (v: string | string[] | undefined) => asString(v).trim().toLowerCase();
+
+/**
+ * Project picking R2 (decision 3): frontmatter `urgent` is exactly "true" (any case; the reader has taken off
+ * quotes and kept the last copy of a doubled key). A list or anything else is not urgent.
+ */
+export const isUrgent = (v: string | string[] | undefined): boolean =>
+  typeof v === 'string' && v.trim().toLowerCase() === 'true';
 
 /**
  * The handover recorded in the file's `assigned_*` lines. Only trusted when `assigned_to` is the
@@ -355,6 +363,7 @@ async function readFolder(
       project: asString(data.project).trim() || null,
       client: asString(data.client).trim() || null,
       stage: asString(data.stage).trim() || null,
+      urgent: isUrgent(data.urgent),
       ...(projects
         ? {
             projectMatch: projects.resolve(
@@ -591,6 +600,7 @@ async function buildTodoList(
     canAttach,
     canUpload,
     canProject: features.includes(TODO_PROJECT_CAPABILITY),
+    canUrgent: features.includes(TODO_URGENT_CAPABILITY),
     canUpdate,
     canLink,
   };
@@ -696,6 +706,7 @@ function validAction(a: TodoAction | TodoTickAction, canAddOpen: boolean): boole
         okDue(a.due) &&
         (a.assignee === null ? canAddOpen : okAssignee(a.assignee)) &&
         okDetails(a.details) &&
+        (a.urgent === undefined || a.urgent === true) &&
         (a.client === undefined || okClientField(a.client)) &&
         (a.project === undefined || okProjectField(a.project)) &&
         (a.stage === undefined || okStageField(a.stage))
@@ -729,6 +740,8 @@ function validAction(a: TodoAction | TodoTickAction, canAddOpen: boolean): boole
       return okId(a.id) && okLinkUrl(a.url) && okLinkName(a.name);
     case 'unlink':
       return okId(a.id) && okLinkUrl(a.url);
+    case 'urgent':
+      return okId(a.id) && typeof a.urgent === 'boolean';
     case 'move':
       return (
         okId(a.id) &&
@@ -873,6 +886,9 @@ export async function changeTodo(
   if (usesProjectFields(action) && !list.canProject) throw todoChangeError('not-allowed');
   if (action.kind === 'update' && !list.canUpdate) throw todoChangeError('not-allowed');
   if ((action.kind === 'link' || action.kind === 'unlink') && !list.canLink)
+    throw todoChangeError('not-allowed');
+  // R2 (overseer B2): an older script has no `urgent` command and would ignore `urgent` on add.
+  if ((action.kind === 'urgent' || (action.kind === 'add' && action.urgent !== undefined)) && !list.canUrgent)
     throw todoChangeError('not-allowed');
   if (!validAction(action, list.canAddOpen)) throw todoChangeError('bad-request');
   const updateText =

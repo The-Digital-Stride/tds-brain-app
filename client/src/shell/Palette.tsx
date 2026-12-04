@@ -1,7 +1,6 @@
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { openLibraryItem, warmLibrarySearch } from '../apps/shared/search.ts';
 import { helpVisible, skillsMenuVisible } from '../help/visibility.ts';
-import { projectChoice } from '../state/client-choice.ts';
 import {
   asyncLooking,
   asyncPending,
@@ -15,6 +14,7 @@ import {
 } from '../state/palette.ts';
 import { useProjects } from '../state/projects.ts';
 import { useDoneTodos } from '../state/todo-done.ts';
+import { workOnProject } from '../state/working-on.ts';
 import { useStore } from '../store.tsx';
 import type { SearchActions, SearchContext, SearchHit } from './contract.ts';
 import { Icon } from './Icon.tsx';
@@ -217,8 +217,8 @@ function PaletteDialog() {
     },
     goHome: () => newChat(),
     filterToProject: (key) => {
-      // Home shows the narrowed lists; the chat box there takes the keyboard.
-      projectChoice.set(key);
+      // Sets Working on; Home shows the narrowed lists and the chat box there takes the keyboard.
+      workOnProject(key);
       newChat();
     },
     openHelp: (id) => {

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { clientChoice, droppedProject, NO_CLIENT, projectChoice } from '../../state/client-choice.ts';
+import { clientChoice, NO_CLIENT, projectChoice } from '../../state/client-choice.ts';
 import { groupItems, pickScope, pictureWords } from './library.ts';
-import { createLibraryStore, type LibraryState } from './store.ts';
+import { createLibraryStore, type LibraryState, libraryScope } from './store.ts';
 import { doc, item, SCOPES } from './testing.ts';
 import { dateWords, matchesWords, plural, selectionWords, sizeWords } from './words.ts';
 
@@ -107,7 +107,7 @@ describe('createLibraryStore', () => {
   beforeEach(() => {
     projectChoice.set('');
     clientChoice.set('');
-    droppedProject.dismiss();
+    libraryScope.set('');
   });
 
   const make = () =>
@@ -149,7 +149,7 @@ describe('createLibraryStore', () => {
       expect(heard).toHaveBeenCalledTimes(1);
       expect(store.get()).toMatchObject({ scope: 'b', current: picture, query: '' });
       expect('viewing' in store.get()).toBe(false);
-      expect(clientChoice.get()).toBe('b');
+      expect(libraryScope.get()).toBe('b');
     });
 
     it('selects an item the viewer cannot show too', () => {
@@ -184,57 +184,26 @@ describe('createLibraryStore', () => {
       expect(store.get()).toMatchObject({ format: 'all', query: '' });
     });
 
-    it("drops the app's project filter when the item isn't in that project, and keeps it when it is", () => {
-      const store = make();
-      store.set({ project: 'clients/acme/projects/site' });
-      store.openItem('a', doc({ projects: ['clients/acme/projects/other'] as never }));
-      expect(store.get().project).toBe('');
-      store.set({ project: 'clients/acme/projects/site' });
-      store.openItem('a', doc({ projects: ['clients/acme/projects/site'] as never }));
-      expect(store.get().project).toBe('clients/acme/projects/site');
-    });
-
-    it("never clears Home's Working on when the item isn't in it", () => {
+    it('never changes Working on, whatever library the file is in', () => {
       const store = make();
       projectChoice.set('acme/site' as never);
-      store.openItem('client:acme', doc({ projects: ['acme/site'] as never }));
-      expect(projectChoice.get().project).toBe('acme/site');
       store.openItem('client:acme', doc({ projects: ['acme/other'] as never }));
-      expect(projectChoice.get().project).toBe('acme/site');
-      expect(droppedProject.get()).toBeNull();
-    });
-
-    it("opening a file in another client's library drops Working on with an Undo that restores both", () => {
-      const store = make();
-      projectChoice.set('acme/site' as never);
-      store.openItem('client:northwind', doc({ projects: [] }));
-      expect(projectChoice.get()).toEqual({ client: 'client:northwind', project: '' });
-      expect(droppedProject.get()).toEqual({ client: 'client:acme', project: 'acme/site' });
-      droppedProject.undo();
       expect(projectChoice.get()).toEqual({ client: 'client:acme', project: 'acme/site' });
-      expect(droppedProject.get()).toBeNull();
+      store.openItem('client:northwind', doc({ projects: [] }));
+      expect(projectChoice.get()).toEqual({ client: 'client:acme', project: 'acme/site' });
+      expect(store.get().scope).toBe('client:northwind');
     });
   });
 
-  it('changing library to another client clears the project and offers Undo; the same client does not', () => {
+  it('choosing a library never writes Working on', () => {
     const store = make();
-    store.set({ scope: 'client:acme' });
     projectChoice.set('acme/site' as never);
-    store.set({ scope: 'client:acme' });
-    expect(droppedProject.get()).toBeNull();
     store.set({ scope: 'client:northwind' });
-    expect(projectChoice.get().project).toBe('');
-    expect(droppedProject.get()).toEqual({ client: 'client:acme', project: 'acme/site' });
-    // Choosing a project again retires the old Undo.
-    projectChoice.set('northwind/site' as never);
-    expect(droppedProject.get()).toBeNull();
-  });
-
-  it("the app's own project filter goes when the library moves to another client", () => {
-    const store = make();
-    store.set({ scope: 'client:acme', project: 'acme/site' });
-    store.set({ scope: 'client:northwind' });
-    expect(store.get().project).toBe('');
+    expect(projectChoice.get()).toEqual({ client: 'client:acme', project: 'acme/site' });
+    expect(clientChoice.get()).toBe('client:acme');
+    const other = make();
+    other.set({ scope: 'client:beta' });
+    expect(clientChoice.get()).toBe('client:acme');
   });
 
   it('reset goes back to the start', () => {
@@ -266,26 +235,58 @@ describe('createLibraryStore', () => {
     expect(heard).toHaveBeenCalledTimes(1);
   });
 
-  it('a client chosen outside the apps (on Home) moves them too', () => {
-    const docs = make();
-    clientChoice.set('client:northwind');
-    expect(docs.get().scope).toBe('client:northwind');
-  });
+  describe('following Working on', () => {
+    it('moves the apps when Working on gets a client or changes it', () => {
+      const docs = make();
+      clientChoice.set('client:northwind');
+      expect(docs.get().scope).toBe('client:northwind');
+      projectChoice.set('acme/site' as never);
+      expect(docs.get().scope).toBe('client:acme');
+    });
 
-  it('choosing the client already on screen keeps what is picked', () => {
-    const docs = createLibraryStore<S>(() => ({
-      scope: '',
-      query: '',
-      current: null,
-      ticked: new Set(),
-    }));
-    // Nothing chosen yet: the screen fell back to the last client and says so.
-    docs.settle('client:northwind');
-    docs.set({ current: item() });
-    docs.toggleTick('x');
-    clientChoice.set('client:northwind');
-    expect(docs.get().current).not.toBeNull();
-    expect([...docs.get().ticked]).toEqual(['x']);
+    it('starts an app opened later on Working on', () => {
+      projectChoice.set('acme/site' as never);
+      expect(make().get().scope).toBe('client:acme');
+    });
+
+    it('leaves the library where it is when Working on is cleared', () => {
+      const docs = make();
+      projectChoice.set('acme/site' as never);
+      docs.set({ current: item() });
+      projectChoice.set('');
+      clientChoice.set('');
+      expect(docs.get().scope).toBe('client:acme');
+      expect(docs.get().current).not.toBeNull();
+    });
+
+    it('does not move the apps when only the project changes, so a library browsed elsewhere stays', () => {
+      const docs = make();
+      projectChoice.set('acme/site' as never);
+      docs.set({ scope: 'client:northwind' });
+      projectChoice.set('acme/other' as never);
+      expect(docs.get().scope).toBe('client:northwind');
+    });
+
+    it('follows again when Working on comes back on after being cleared', () => {
+      const docs = make();
+      projectChoice.set('acme/site' as never);
+      docs.set({ scope: 'client:northwind' });
+      projectChoice.set('');
+      clientChoice.set('');
+      projectChoice.set('acme/site' as never);
+      expect(docs.get().scope).toBe('client:acme');
+    });
+
+    it('"No client" on Home leaves the apps where they are', () => {
+      const docs = make();
+      docs.set({ scope: 'client:acme' });
+      docs.set({ current: item() });
+      docs.toggleTick('x');
+      clientChoice.set(NO_CLIENT);
+      expect(docs.get().scope).toBe('client:acme');
+      expect(docs.get().current).not.toBeNull();
+      expect(docs.get().ticked.size).toBe(1);
+    });
   });
 
   it('settling on the library the screen fell back to tells nobody and drops nothing', () => {
@@ -299,19 +300,8 @@ describe('createLibraryStore', () => {
     expect(docs.get()).toMatchObject({ scope: 'client:acme' });
     expect(docs.get().current).not.toBeNull();
     expect(docs.get().ticked.size).toBe(1);
-    expect(clientChoice.get()).toBe('');
+    expect(libraryScope.get()).toBe('');
     expect(images.get().scope).toBe('a');
     expect(heard).not.toHaveBeenCalled();
-  });
-
-  it('"No client" on Home leaves the apps where they are', () => {
-    const docs = make();
-    docs.set({ scope: 'client:acme' });
-    docs.set({ current: item() });
-    docs.toggleTick('x');
-    clientChoice.set(NO_CLIENT);
-    expect(docs.get().scope).toBe('client:acme');
-    expect(docs.get().current).not.toBeNull();
-    expect(docs.get().ticked.size).toBe(1);
   });
 });

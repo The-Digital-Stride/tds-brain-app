@@ -17,6 +17,7 @@ import { projectChatPlace } from '../../state/chat-project.ts';
 import { keptDraftKey, useKeptDraft } from '../../state/kept-drafts.ts';
 import { useProjects } from '../../state/projects.ts';
 import { saveChatRequest, savingChat, takeSaveChatRequest } from '../../state/save-chat-request.ts';
+import { useWorkingOn } from '../../state/working-on.ts';
 import { useStore } from '../../store.tsx';
 import { LogTimeForm, TimeButtons, TimeLogged } from '../../time/LogTime.tsx';
 import { canUploadToProject, UploadButton, useFilePicker, useLibraryUpload } from '../shared/upload.tsx';
@@ -287,6 +288,8 @@ function Overview({
   onMove: () => void;
 }) {
   const { newChat } = useStore();
+  const working = useWorkingOn(clients);
+  const workingHere = working.on.project === card.key;
   const checklistWaiting =
     useKeptDraft(
       card.archived ? null : keptDraftKey({ todoId: null, project: card.key, slot: CHECKLIST_SLOT }),
@@ -372,6 +375,23 @@ function Overview({
         </div>
       ) : null}
 
+      {card.archived ? null : (
+        <p className="proj-work">
+          {workingHere ? (
+            <>
+              <span>Working on this project</span>
+              <span aria-hidden="true"> · </span>
+              <button type="button" className="link-btn" onClick={() => working.clear()}>
+                Stop
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn" data-size="small" onClick={() => working.workOn(card.key)}>
+              Work on this project
+            </button>
+          )}
+        </p>
+      )}
       <ProjectRef
         card={card}
         list={list}

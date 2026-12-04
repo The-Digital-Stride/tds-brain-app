@@ -36,8 +36,6 @@ export function DocumentsSheet() {
         scopes: data.scopes,
         scope: data.scope,
         onScope: (scope) => docsStore.set({ scope }),
-        project: s.project ?? '',
-        onProject: (project) => docsStore.set({ project }),
       }}
       onChoose={open}
       onOpen={view}

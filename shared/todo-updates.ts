@@ -194,6 +194,7 @@ function autoAction(text: string): TodoEntryAction | null {
   if (/^(?:added|removed) a file(?:: .+)?$/.test(text)) return 'files';
   if (/^(?:added|removed) a link(?:: .+)?$/.test(text)) return 'links';
   if (text === 'changed the project') return 'project';
+  if (text === 'marked it urgent' || text === 'removed the urgent mark') return 'urgent';
   return null;
 }
 

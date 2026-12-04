@@ -32,6 +32,7 @@ import { todoChatProject } from '../state/chat-project.ts';
 import { todoChatClient } from '../state/client-choice.ts';
 import { keptDraftKey, keptDrafts, useKeptDraft } from '../state/kept-drafts.ts';
 import { useProjects } from '../state/projects.ts';
+import { isUrgent } from '../state/todo-filter.ts';
 import { type ChangeTodosResult, useStore } from '../store.tsx';
 import { TodoTime } from '../time/TodoTime.tsx';
 import { isFaithful, setTask } from '../todo-doc/index.ts';
@@ -57,11 +58,13 @@ import {
   ProjectFields,
   type TypedDrafts,
   todoProjectValue,
+  UrgentField,
   useAssignGate,
   useTypedDrafts,
 } from './TodoForms.tsx';
 import { TodoHistory } from './TodoHistory.tsx';
 import { type TodoUpdateCompose, TodoUpdates } from './TodoUpdates.tsx';
+import { UrgentBadge } from './UrgentBadge.tsx';
 import {
   askedStatusLine,
   doneStatusLine,
@@ -126,7 +129,7 @@ export interface TodoPanelProps {
   onStatus: (text: string, isError?: boolean) => void;
   /** Add form: start personal (the Personal filter is showing). */
   startPersonal: boolean;
-  /** Add form: start in this project (the drawer's project filter). */
+  /** Add form: start in this project (the project Working on holds). */
   startProject?: string;
   onEdit: (todo: TodoItem) => void;
   /** Back to reading, dropping the draft. The panel asks first when anything changed. */
@@ -170,6 +173,8 @@ export default function TodoPanel(props: TodoPanelProps) {
   // Older servers send no `canProject`: the Project and Stage fields stay hidden.
   const { todos: todoData, boot, toggleFavouriteTodo } = useStore();
   const canProject = todoData?.canProject === true;
+  // Older servers send no `canUrgent`: the Urgent box stays hidden.
+  const canUrgent = todoData?.canUrgent === true;
   const favouriteTodos = boot?.prefs.favouriteTodos ?? NO_FAVOURITES;
 
   const draft = props.draft;
@@ -181,7 +186,7 @@ export default function TodoPanel(props: TodoPanelProps) {
   const detailsEditable = faithful;
   const actions =
     todo !== null && mode === 'edit'
-      ? buildEditActions(todo, draft, detailsEditable, props.canAttach, canProject, canUpdate)
+      ? buildEditActions(todo, draft, detailsEditable, props.canAttach, canProject, canUpdate, canUrgent)
       : [];
   // Typed but not sent. One text per task: the update box and the hand back note show the same words, so a note
   // kept from an earlier try can never go out in place of what the person typed last (browser check: it did).
@@ -346,6 +351,7 @@ export default function TodoPanel(props: TodoPanelProps) {
               canUsePersonal={props.canUsePersonal}
               canAttach={props.canAttach}
               canProject={canProject}
+              canUrgent={canUrgent}
               startPersonal={addStart ? addStart.personal : props.startPersonal}
               startProject={addStart ? addStart.project : props.startProject}
               onAdd={props.onAdd}
@@ -373,6 +379,7 @@ export default function TodoPanel(props: TodoPanelProps) {
             todo={todo}
             actions={actions}
             canProject={canProject}
+            canUrgent={canUrgent}
             dirty={dirty}
             detailsEditable={detailsEditable}
             tooLong={tooLong}
@@ -476,6 +483,7 @@ function Facts({
       ),
     },
     { label: 'Assigned to', value: who },
+    ...(isUrgent(todo) ? [{ label: 'Priority', value: <UrgentBadge outside={null} /> }] : []),
     ...(canUsePersonal || todo.scope === 'personal'
       ? [
           {
@@ -1058,6 +1066,7 @@ function EditView({
   tooLong: boolean;
   overLimit: boolean;
   canProject: boolean;
+  canUrgent: boolean;
   titleInput: React.RefObject<HTMLInputElement | null>;
 }) {
   const uid = useId();
@@ -1264,6 +1273,13 @@ function EditView({
               This task is in a restricted project that isn't shown here. Choosing a project above moves it
               out of that project.
             </p>
+          ) : null}
+          {p.canUrgent ? (
+            <UrgentField
+              id={`${uid}-urgent`}
+              checked={draft.urgent ?? isUrgent(todo)}
+              onChange={(urgent) => set({ urgent })}
+            />
           ) : null}
           {switchable ? (
             <div className="form-field">

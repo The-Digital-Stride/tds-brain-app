@@ -846,3 +846,45 @@ describe('0.7: update, link, unlink, note and back payloads (task updates)', () 
       });
   });
 });
+
+describe('R2: urgent and add with urgent payloads (project picking R2, decision 3)', () => {
+  const EXPECT = 'e'.repeat(64);
+  const by = { name: 'Sam Example', slug: 'sam-example' };
+
+  it('sends urgent as a boolean with the log fields, expect and a personal scope', () => {
+    expect(scriptPayload({ kind: 'urgent', id: 'a.md', urgent: true, expect: EXPECT }, by)).toEqual({
+      file: 'a.md',
+      urgent: true,
+      via: 'TDS Cortex',
+      by: 'sam-example',
+      by_name: 'Sam Example',
+      expect: EXPECT,
+    });
+    expect(scriptPayload({ kind: 'urgent', id: 'a.md', urgent: false, scope: 'personal' })).toEqual({
+      file: 'a.md',
+      urgent: false,
+      via: 'TDS Cortex',
+      scope: 'personal',
+    });
+  });
+
+  it('adds urgent to add only when it is true, so an add without it is unchanged', () => {
+    const plain = scriptPayload({ kind: 'add', title: 'T', due: null, assignee: 'jo' });
+    expect(scriptPayload({ kind: 'add', title: 'T', due: null, assignee: 'jo', urgent: true })).toEqual({
+      ...plain,
+      urgent: true,
+    });
+    expect(scriptPayload({ kind: 'add', title: 'T', due: null, assignee: null, urgent: true })).toMatchObject(
+      {
+        open: true,
+        urgent: true,
+      },
+    );
+  });
+
+  it("runs the 'urgent' command", async () => {
+    const ok = setup();
+    await createTodoSkillRunner(ok.root, { env: ok.env }).run({ kind: 'urgent', id: 'a.md', urgent: true });
+    expect(readLog(ok.log)[0]?.argv.slice(1)).toEqual(['urgent']);
+  });
+});

@@ -1,20 +1,56 @@
 import { useSyncExternalStore } from 'react';
 import type { LibraryItem } from '../../../../shared/contract.ts';
-import { clientChoice, NO_CLIENT } from '../../state/client-choice.ts';
+import { NO_CLIENT, projectChoice } from '../../state/client-choice.ts';
+
+/**
+ * The library Images and Documents are showing, shared by both so moving between them stays on one client
+ * (Release 2). It is the libraries' own: choosing a client here never changes Working on. It follows Working on
+ * whenever Working on's client becomes set or changes; clearing Working on leaves the library where it is.
+ * A scope id ("client:acme", "personal"), or '' until one is chosen.
+ */
+let libraryScopeValue = '';
+const libraryScopeListeners = new Set<() => void>();
+export const libraryScope = {
+  get: (): string => libraryScopeValue,
+  set(next: string): void {
+    if (next === libraryScopeValue) return;
+    libraryScopeValue = next;
+    for (const l of [...libraryScopeListeners]) l();
+  },
+  subscribe(listener: () => void): () => void {
+    libraryScopeListeners.add(listener);
+    return () => {
+      libraryScopeListeners.delete(listener);
+    };
+  },
+};
+
+/** Working on's client as a library scope: '' when off (Home's old "No client" is not a Working on). */
+function workingOnScope(): string {
+  const { client } = projectChoice.get();
+  return client === NO_CLIENT ? '' : client;
+}
+
+let lastWorkingOn = workingOnScope();
+libraryScope.set(lastWorkingOn);
+projectChoice.subscribe(() => {
+  const now = workingOnScope();
+  const changed = now !== lastWorkingOn;
+  lastWorkingOn = now;
+  if (changed && now) libraryScope.set(now);
+});
 
 /** What every library app keeps: whose library, the item in the panel, the file open, the items ticked. */
 export interface LibraryState {
   /**
    * A scope id the person chose, or '' until they do (the screen then picks one itself). Every
-   * library app and Home share it (`clientChoice`), so moving between them stays on one client.
+   * library app shares it (`libraryScope`), so moving between them stays on one client.
    */
   scope: string;
   /** The item shown in the panel. Held whole, so the panel needs no listing of its own. */
   current: LibraryItem | null;
   /** The items ticked for a bulk action. */
   ticked: ReadonlySet<string>;
-  /** This app's own project filter (a ProjectKey), '' or absent for none. The app-wide picker's project overrides it. */
-  project?: string;
 }
 
 export interface LibraryStore<S extends LibraryState> {
@@ -41,10 +77,10 @@ export interface LibraryStore<S extends LibraryState> {
  * both need the same state, so it lives outside React.
  */
 export function createLibraryStore<S extends LibraryState>(initial: () => S): LibraryStore<S> {
-  // An app opened after a client was chosen elsewhere starts on that client.
+  // An app opened after a library was chosen elsewhere starts on it.
   const start = (): S => {
     const s = initial();
-    return clientChoice.get() ? { ...s, scope: clientChoice.get() } : s;
+    return libraryScope.get() ? { ...s, scope: libraryScope.get() } : s;
   };
   let state = start();
   const listeners = new Set<() => void>();
@@ -57,20 +93,18 @@ export function createLibraryStore<S extends LibraryState>(initial: () => S): Li
     scope,
     current: null,
     ticked: new Set<string>(),
-    // The app's own project filter belongs to the library it was set in.
-    project: '',
   });
   const set = (patch: Partial<S>) => {
     const moving = patch.scope !== undefined && patch.scope !== state.scope;
     state = { ...(moving ? moved(patch.scope as string) : state), ...patch };
     emit();
-    // Tell Home and the other apps. This store already holds the scope, so it is not told twice.
-    if (moving) clientChoice.set(state.scope);
+    // Tell the other library apps. This store already holds the scope, so it is not told twice.
+    if (moving) libraryScope.set(state.scope);
   };
-  // The client was chosen somewhere else: follow it. "No client" (or nothing yet) names no library,
-  // so the app stays where it is, with what is picked and open.
-  clientChoice.subscribe(() => {
-    const scope = clientChoice.get();
+  // The library was chosen somewhere else (the other app, or Working on): follow it. "No client" (or nothing
+  // yet) names no library, so the app stays where it is, with what is picked and open.
+  libraryScope.subscribe(() => {
+    const scope = libraryScope.get();
     if (scope === state.scope || scope === NO_CLIENT || scope === '') return;
     state = moved(scope);
     emit();
@@ -87,10 +121,7 @@ export function createLibraryStore<S extends LibraryState>(initial: () => S): Li
       const base = initial() as unknown as Record<string, unknown>;
       const cleared: Record<string, unknown> = {};
       for (const key of ['query', 'format']) if (key in base) cleared[key] = base[key];
-      // The app's own project filter goes too unless the item is in that project, or the list would leave it out.
-      const projects: readonly string[] = item.projects ?? [];
-      if (state.project && !projects.includes(state.project)) cleared.project = '';
-      // Home's "Working on" is never cleared by opening a file: the library says the file is outside it.
+      // Working on is never changed by opening a file: the library says the file is outside it.
       set({
         scope,
         current: item,
@@ -106,7 +137,7 @@ export function createLibraryStore<S extends LibraryState>(initial: () => S): Li
     reset() {
       state = initial();
       emit();
-      clientChoice.set(state.scope);
+      libraryScope.set(state.scope);
     },
     subscribe(listener) {
       listeners.add(listener);

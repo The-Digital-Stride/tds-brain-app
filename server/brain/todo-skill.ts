@@ -85,6 +85,7 @@ const COMMAND: Record<TodoRunAction['kind'], string> = {
   update: 'update',
   link: 'link',
   unlink: 'unlink',
+  urgent: 'urgent',
 };
 
 /** The script's `capabilities` feature for `attach` / `detach`, `add` with a body and `edit` with `keep_files` (v0.5). */
@@ -146,6 +147,8 @@ export function scriptPayload(
         const value = action[key];
         if (typeof value === 'string' && value !== '') body[key] = value;
       }
+      // R2: only when true (the server sends it only with canUrgent), so an add without it stays byte-identical.
+      const urgent: Record<string, boolean> = action.urgent === true ? { urgent: true } : {};
       return action.assignee === null
         ? {
             title: action.title,
@@ -153,6 +156,7 @@ export function scriptPayload(
             open: true,
             via: APP_VIA,
             ...body,
+            ...urgent,
             ...actor,
             ...scope,
           }
@@ -162,6 +166,7 @@ export function scriptPayload(
             assignee: action.assignee,
             via: APP_VIA,
             ...body,
+            ...urgent,
             ...actor,
             ...scope,
           };
@@ -229,6 +234,9 @@ export function scriptPayload(
       };
     case 'unlink':
       return { file: action.id, url: action.url, ...via, ...actor, ...expect, ...scope };
+    case 'urgent':
+      // 0.8 (project picking R2): sets or removes the `urgent: true` line and logs it.
+      return { file: action.id, urgent: action.urgent, ...via, ...actor, ...expect, ...scope };
     case 'move':
       // v0.6: `dropProject` only when the person agreed to leave a personal project (overseer B2).
       return {

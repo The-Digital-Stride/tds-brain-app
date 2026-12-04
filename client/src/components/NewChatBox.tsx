@@ -1,66 +1,27 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ClientGuessResponse, ClientPickReported } from '../../../shared/contract.ts';
 import { api } from '../api.ts';
 import { ClientAsk } from '../shell/ClientAsk.tsx';
 import { SearchSelect } from '../shell/SearchSelect.tsx';
-import { clientOptions } from '../shell/search-select.ts';
 import {
   AUTO,
+  chatPlaceOptions,
   chatScope,
+  decodePlace,
   NO_PROJECT,
   NONE,
-  pickClient,
-  pickProject,
   type ScopePicks,
 } from '../state/chat-project.ts';
-import { projectChoice, useProjectChoice } from '../state/client-choice.ts';
 import { isClearCommand } from '../state/close.ts';
-import { filterOptions, useProjects } from '../state/projects.ts';
+import { useProjects } from '../state/projects.ts';
+import { useWorkingOn } from '../state/working-on.ts';
 import { useStore } from '../store.tsx';
 import { Composer } from './Composer.tsx';
-
-const ALL = 'all';
 
 /** How much of the first message is used to work out the client. */
 const GUESS_CHARS = 4000;
 /** The "Working out the client…" note only appears when the guess is slow. */
 const STATUS_DELAY_MS = 400;
-
-/**
- * The app-wide picker (decision 11), as one control: "Working on [project]", every live project under its
- * client. Choosing a project narrows Home's task and file cards, the Tasks drawer, Images and Documents (not search), and starts a new
- * chat's "Chat for" on that project's client. It sits in the message box beside Chat for, first because it
- * drives it (Ian, 2026-11-21). Shown once the brain has projects.
- */
-export function ProjectPicker({
-  clients,
-  disabled = false,
-}: {
-  clients: { slug: string; name: string; aliases?: string[] }[];
-  /** While a client guess or question is pending, as Chat for: the project can't change the chat mid-send. */
-  disabled?: boolean;
-}) {
-  const { list } = useProjects();
-  const project = useProjectChoice();
-  const cards = list?.projects ?? [];
-  if (cards.length === 0 && !project) return null;
-  return (
-    <span className="scope-field">
-      <label className="client-label" htmlFor="pick-project">
-        Working on
-      </label>
-      <SearchSelect
-        id="pick-project"
-        className="project-select"
-        value={project || ALL}
-        options={[{ value: ALL, label: 'All projects' }, ...filterOptions(cards, clients)]}
-        recentKey="projects"
-        disabled={disabled}
-        onChange={(v) => projectChoice.set(v === ALL ? '' : v)}
-      />
-    </span>
-  );
-}
 
 /** The message box of a new chat: skill note, client question, status line and the composer with its scope row. */
 export function NewChatBox({
@@ -69,15 +30,15 @@ export function NewChatBox({
 }: {
   /** 'sheet' on Home, 'drawer' in the chat drawer: a refused start is repeated in the box's status line there. */
   placement?: 'sheet' | 'drawer';
-  /** The chat-bound row's picks, for Open full screen: called when they change, and once on mount. */
+  /** The place as shown, for Open full screen and Save for later: called when it changes, and once on mount. */
   onPicks?: (picks: ScopePicks) => void;
 }) {
   const { boot, activeChat, send, composerFocus, actionError } = useStore();
   const clients = boot?.clients ?? [];
-  const workingOn = useProjectChoice();
+  const { on: workingOn } = useWorkingOn(clients);
   const { list: projectList } = useProjects();
   const cards = projectList?.projects;
-  // What the person picked by hand in this chat (Chat for in Home's own row; both pickers in a chat-bound one).
+  // What the person picked by hand in this chat.
   const [picked, setPicked] = useState<{ key: number; picks: ScopePicks } | null>(null);
   const [ask, setAsk] = useState<{
     options: string[];
@@ -100,31 +61,29 @@ export function NewChatBox({
     presetProject: activeChat.kind === 'new' ? (activeChat.project ?? null) : null,
     presetClient: activeChat.kind === 'new' ? activeChat.client : undefined,
     workingOn,
-    bound: activeChat.kind === 'new' ? activeChat.scope : 'app',
     picks: byHand ? picked?.picks : activeChat.kind === 'new' ? activeChat.picks : undefined,
     cards,
     clients,
   });
-  const chatBound = view.bound === 'chat';
   const choice = view.client;
   const projectFor = view.projectFor;
-  // The chat-bound pair as shown, handed up so Open full screen carries it.
-  const shown = { project: view.project, client: view.client };
+  const options = useMemo(() => chatPlaceOptions(cards, clients), [cards, clients]);
+  // The pair as shown, handed up so Open full screen and "Save for later" carry it.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the shown pair changes
   useEffect(() => {
-    if (chatBound) onPicks?.({ project: view.project, client: view.client });
-  }, [chatBound, view.project, view.client]);
-  const pickedClient = (client: string) =>
-    activeChat.kind === 'new' &&
-    setPicked({
-      key: activeChat.key,
-      picks: chatBound ? pickClient(client, shown, cards, clients) : { project: '', client },
-    });
-  const pickedProject = (key: string) =>
-    activeChat.kind === 'new' &&
-    setPicked({ key: activeChat.key, picks: pickProject(key, shown, cards, clients) });
-  const setByProject = view.clientSetByProject;
-  const showProjectPicker = (cards?.length ?? 0) > 0 || view.project !== NO_PROJECT;
+    onPicks?.({ project: view.project, client: view.client });
+  }, [view.project, view.client]);
+  const pickedPlace = (value: string) => {
+    const picks = decodePlace(value, cards, clients);
+    if (activeChat.kind === 'new' && picks) setPicked({ key: activeChat.key, picks });
+  };
+  // Said to a screen reader when the box did not start empty-handed.
+  const setByWhy =
+    view.source === 'working-on'
+      ? 'Set by Working on'
+      : view.source === 'preset' && view.project !== NO_PROJECT
+        ? "Set by this chat's project"
+        : null;
   // Counted in the app's own data folder so we can see how often people are asked; never in the way.
   const report = (outcome: ClientPickReported) =>
     void Promise.resolve()
@@ -159,31 +118,9 @@ export function NewChatBox({
         hint={ask ? 'Answer the question above, or Cancel to change your message.' : undefined}
         tools={
           <>
-            {chatBound ? (
-              showProjectPicker ? (
-                <span className="scope-field">
-                  <label className="client-label" htmlFor="chat-project">
-                    Project
-                  </label>
-                  <SearchSelect
-                    id="chat-project"
-                    className="project-select"
-                    value={view.project}
-                    options={[
-                      { value: NO_PROJECT, label: 'No project' },
-                      ...filterOptions(cards ?? [], clients),
-                    ]}
-                    recentKey="projects"
-                    disabled={busy}
-                    onChange={pickedProject}
-                  />
-                </span>
-              ) : null
-            ) : (
-              <ProjectPicker clients={clients} disabled={busy} />
-            )}
-            {/* Which client the new chat is about. "Chat for", not "Client", so it isn't read as a
-                second Working on picker (Ian, 2026-11-21). */}
+            {/* The one place this chat is filed under: "Client · Project", a client, Auto or No client. It starts from
+                Working on (or the chat's own project) and follows Working on until it is picked by hand; a pick
+                here never changes Working on. "Chat for", not "Client", so it isn't read as a second Working on. */}
             <span className="scope-field">
               <label className="client-label" htmlFor="client-select">
                 Chat for
@@ -191,20 +128,16 @@ export function NewChatBox({
               <SearchSelect
                 id="client-select"
                 className="client-select"
-                value={choice}
-                options={[
-                  { value: AUTO, label: 'Auto' },
-                  { value: NONE, label: 'No client' },
-                  ...clientOptions(clients),
-                ]}
-                recentKey="clients"
+                value={view.value}
+                options={options}
+                recentKey="chat-for"
                 disabled={busy}
-                aria-describedby={setByProject ? 'client-select-why' : undefined}
-                onChange={pickedClient}
+                aria-describedby={setByWhy ? 'client-select-why' : undefined}
+                onChange={pickedPlace}
               />
-              {setByProject ? (
+              {setByWhy ? (
                 <span className="visually-hidden" id="client-select-why">
-                  Set by {view.projectLabel}
+                  {setByWhy}
                 </span>
               ) : null}
             </span>

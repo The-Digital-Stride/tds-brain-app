@@ -3,9 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DoneTodo, DoneTodoList, TeamTodo } from '../../../shared/contract.ts';
 import { card, projectList } from '../apps/projects/testing.ts';
-import { pickOption } from '../test/pick.ts';
 
-// The drawer's Done tab: lazy load, search, project filter, the read-only panel, and the panel's wait for the
+// The drawer's Done tab: lazy load, search, Working on, the read-only panel, and the panel's wait for the
 // shared done store (done-todos plan 2026-11-24, decisions 5, 6 and 8a).
 
 const store = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
@@ -125,8 +124,11 @@ beforeEach(() => {
   api.todoHistory.mockResolvedValue({ status: 'ok', events: [], more: false });
   projectsStore.apply(projectList([SITE, SEO]));
 });
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // Working on lives outside React: a test that sets it must not leave it on for the next.
+  const { setChoice } = await import('../state/client-choice.ts');
+  setChoice({ client: '', project: '' });
   vi.useRealTimers();
   projectsStore.reset();
   doneStore.reset();
@@ -168,13 +170,42 @@ describe('the Done tab', () => {
     expect(screen.queryByLabelText('Search done tasks')).toBeNull();
   });
 
-  it('filters by project', async () => {
+  it('follows Working on, and a finished task never cuts through even when it is marked urgent', async () => {
+    const { projectChoice } = await import('../state/client-choice.ts');
+    const urgentDone = {
+      ...done('u.md', 'Urgent finished', {
+        client: 'bolt',
+        project: 'bolt/seo',
+        projectMatch: { how: 'key', key: 'bolt/seo' },
+      }),
+      urgent: true,
+    } as DoneTodo;
+    api.doneTodos.mockResolvedValue({ ...LIST, items: [...LIST.items, urgentDone] });
+    projectChoice.set('acme/site');
     render(<TodosDrawer />);
     openDone();
     await screen.findByText('Send the quote');
-    pickOption('Project', 'SEO audit');
-    expect(screen.queryByText('Send the quote')).toBeNull();
+    expect(screen.queryByText('Audit the titles')).toBeNull();
+    // Outside Working on, so out: no Urgent group, no badge, nothing marked.
+    expect(screen.queryByText('Urgent finished')).toBeNull();
+    expect(screen.queryByText('Urgent')).toBeNull();
+    act(() => projectChoice.set('bolt/seo'));
     expect(screen.getByText('Audit the titles')).toBeTruthy();
+    expect(screen.getByText('Urgent finished')).toBeTruthy();
+    expect(screen.queryByText('Send the quote')).toBeNull();
+    // Inside Working on a finished task is not marked urgent either.
+    expect(screen.queryByText('Urgent')).toBeNull();
+  });
+
+  it('opens a project page from a finished row chip', async () => {
+    const { projectPageRequest } = await import('../state/client-choice.ts');
+    render(<TodosDrawer />);
+    openDone();
+    const row = (await screen.findByText('Send the quote')).closest('li') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Open project: Acme · Website' }));
+    expect(projectPageRequest.get()).toBe('acme/site');
+    expect(store.current.openView).toHaveBeenCalledWith('app:projects');
+    projectPageRequest.set('');
   });
 
   it('says so when nothing is finished, and offers Try again when the load fails', async () => {

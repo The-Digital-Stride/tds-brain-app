@@ -277,11 +277,11 @@ export interface NewChat {
   /** Where this chat opened: 'drawer' is the unsent chat in the chat drawer beside a tool or Projects. Fixed when made. */
   in: ChatPlace;
   /**
-   * Which row the message box shows: 'chat' (Project, this chat's own) when it was opened with a project or in the
-   * drawer; 'app' (Home's own chat, Working on). Fixed when made, never worked out again.
+   * Where the chat was made: 'chat' when it was opened with a project or in the drawer; 'app' (Home's own chat).
+   * The message box no longer reads it (one "Chat for" picker for both, release 2); Home still does for now.
    */
   scope: 'app' | 'chat';
-  /** The Project and Chat for picks carried over by Open full screen, so "No project" doesn't turn back into a project. */
+  /** The Chat for pick (a {project, client} pair) carried over by Open full screen or a kept draft; it counts as picked by hand. */
   picks?: { project: ProjectKey | ''; client: string };
   /**
    * Where "Save for later" keeps this chat's unsent message (`state/kept-drafts.ts`): its task, else its project.

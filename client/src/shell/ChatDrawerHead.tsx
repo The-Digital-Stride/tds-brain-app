@@ -3,7 +3,7 @@ import { Icon } from './Icon.tsx';
 
 /**
  * The chat drawer's header, shared by its two states (plan 2026-11-26-project-chat-in-place): the unsent chat
- * ("New chat" and the project's chip) and the live one (the chat's title and its client). The "send the files first"
+ * ("New chat" and the "Client · Project" chip) and the live one (the chat's title and the same chip). The "send the files first"
  * note takes its own line under the buttons.
  */
 export function ChatDrawerHead({
@@ -18,7 +18,7 @@ export function ChatDrawerHead({
 }: {
   headingId: string;
   title: string;
-  /** The one chip beside the title; null for none. */
+  /** The one chip beside the title, "Client · Project" (the same words before and after Send); null for none. */
   chip: string | null;
   /** The chip's tooltip, for when it is cut short. */
   chipTip?: string | null;

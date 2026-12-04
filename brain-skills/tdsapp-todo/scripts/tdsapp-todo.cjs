@@ -125,6 +125,17 @@
 //     appended after it (and before the done and deleted notes). U+2028 and U+2029 in an update's text
 //     are line breaks.
 
+// v0.8 differences (docs/plans/2026-12-04-project-picking-r2.md, decision 3 and overseer B1, B2 and S9). Every
+// new field is optional; earlier calls give the same results.
+//   - capabilities: features add "urgent"; version "0.8".
+//   - urgent {file, urgent, scope?, expect?, by?, by_name?, via?}: `urgent: true` sets the frontmatter line
+//     `urgent: true` (replacing every copy of the key), `false` removes every copy; anything but a boolean →
+//     400. A task is urgent when the last copy says "true" (any case, quotes allowed); anything else is not.
+//     No change in that writes nothing; a real one appends one "## Updates" entry, "marked it urgent" or
+//     "removed the urgent mark". `expect` as everywhere (BCR-01).
+//   - add takes an optional `urgent` (a boolean; `true` writes `urgent: true` after the project lines).
+//   - Every other command keeps the line as it is (move and tick copy it with the rest of the file).
+//
 //   - Built for the brain's `todo/*.md merge=union`: readers read every "## Updates" and "## Files"
 //     section and take the last copy of a frontmatter key; every write first folds later sections
 //     into the first (exact duplicate entries dropped) and removes every copy of a key it sets.
@@ -136,7 +147,7 @@
 //   echo '<json>' | node .claude/skills/tdsapp-todo/scripts/tdsapp-todo.cjs <command>
 //
 //   <command>  add | edit | due | assignee | delete | tick | move | attach | detach | project | update |
-//              link | unlink | roster | list | capabilities
+//              link | unlink | urgent | roster | list | capabilities
 //   stdin      one JSON object: the Workbench route's request body, same field names (file, title,
 //              body, due, assignee), plus the optional fields above. roster and list need none ({}).
 //   stdout     one JSON line.
@@ -164,13 +175,15 @@ const BRAIN_ROOT = process.env.BRAIN_ROOT || path.resolve(__dirname, '..', '..',
 const TODO_DIR = path.join(BRAIN_ROOT, 'todo');
 // v0.4: personal to-dos, kept out of git by the brain's own ignore rules.
 const PERSONAL_DIR = path.join(BRAIN_ROOT, 'personal', 'todo');
-const SCRIPT_VERSION = '0.7';
+const SCRIPT_VERSION = '0.8';
 // v0.6: the capability the app looks for before it offers Project and Stage fields.
 const PROJECT_CAPABILITY = 'todo-project-v1';
 // v0.7: update, note and back on assignee, note on tick, and the "## Updates" log (TODO_UPDATES_CAPABILITY).
 const UPDATES_CAPABILITY = 'updates-v1';
 // v0.7: link and unlink (TODO_LINKS_CAPABILITY).
 const LINKS_CAPABILITY = 'links-v1';
+// v0.8: urgent, and add with urgent (TODO_URGENT_CAPABILITY).
+const URGENT_CAPABILITY = 'urgent';
 
 // WORKBENCH_AS=<name-slug> previews another person's list (server.cjs VIEW_AS).
 const VIEW_AS = /^[a-z0-9-]+$/.test(process.env.WORKBENCH_AS || '') ? process.env.WORKBENCH_AS : null;
@@ -1062,6 +1075,8 @@ function autoAction(text) {
   if (/^(?:added|removed) a file(?:: .+)?$/.test(text)) return 'files';
   if (/^(?:added|removed) a link(?:: .+)?$/.test(text)) return 'links';
   if (text === 'changed the project') return 'project';
+  // v0.8
+  if (text === 'marked it urgent' || text === 'removed the urgent mark') return 'urgent';
   return null;
 }
 
@@ -1648,6 +1663,8 @@ function add(body, res) {
   }
   const via = viaOf(body);
   const placed = projectFieldsOf(body, scope);
+  // v0.8: optional; only true writes a line.
+  const urgent = body.urgent === undefined ? false : urgentValue(body.urgent);
   const dir = dirOfScope(scope);
 
   const d = now();
@@ -1668,6 +1685,7 @@ function add(body, res) {
   if (adder) fm.push('created_by: ' + adder);
   if (due) fm.push('due: ' + due);
   for (const [key, value] of projectLines(placed)) if (value !== null) fm.push(`${key}: ${value}`);
+  if (urgent) fm.push('urgent: true');
   fm.push('source: ' + yamlText(via ? `added from ${via}` : 'added with the todo skill'));
   // Made for someone else: a handover, with nobody it came from.
   if (adder && assignee && assignee !== adder) {
@@ -2401,12 +2419,41 @@ function project(body, res) {
   res.json({ ok: true, file, client: placed.client, project: placed.project, stage: placed.stage });
 }
 
+// ---- urgent (v0.8) -----------------------------------------------------------------------
+
+// The request's `urgent`: a boolean, else 400.
+function urgentValue(value) {
+  if (typeof value !== 'boolean') throw new Refusal(400, 'urgent must be true or false');
+  return value;
+}
+
+// Whether a frontmatter value marks the to-do urgent: "true" in any case (quotes already taken off).
+function isUrgentText(value) {
+  return typeof value === 'string' && value.trim().toLowerCase() === 'true';
+}
+
+// urgent: { file, urgent, scope?, expect?, by?, by_name?, via? } → the `urgent: true` line set, or every copy
+// removed. Nothing changes when the last copy already says what was asked; a real change is logged.
+function urgent(body, res) {
+  const file = fileOf(body);
+  const want = urgentValue(body.urgent);
+  const scope = scopeValue(body.scope, 'scope');
+  const todo = openTodo(dirOfScope(scope), file, expectOf(body), true);
+  const before = foldText(todo.text, file);
+  // The last copy, as every reader takes it.
+  if (isUrgentText(parseFrontmatter(before).frontmatter.urgent) !== want) {
+    const words = want ? 'marked it urgent' : 'removed the urgent mark';
+    writeLogged(todo, file, before, setFrontmatterLines(before, [['urgent', want ? 'true' : null]]), autoEntry(logActor(body), words));
+  }
+  res.json({ ok: true, file, urgent: want });
+}
+
 // capabilities: {} → what this script can do, so a caller can tell v0.4 from v0.3 (which answers
 // "unknown command"), v0.5 ("attach") from v0.4, v0.6 ("todo-project-v1") from v0.5, v0.7
-// ("updates-v1", "links-v1") from v0.6, and whether
+// ("updates-v1", "links-v1") from v0.6, v0.8 ("urgent") from v0.7, and whether
 // personal to-dos are safe to use here.
 function capabilities(body, res) {
-  const features = ['handover', 'attach', PROJECT_CAPABILITY, UPDATES_CAPABILITY, LINKS_CAPABILITY];
+  const features = ['handover', 'attach', PROJECT_CAPABILITY, UPDATES_CAPABILITY, LINKS_CAPABILITY, URGENT_CAPABILITY];
   if (!personalProblem()) features.push('scope');
   res.json({ version: SCRIPT_VERSION, features });
 }
@@ -2414,8 +2461,8 @@ function capabilities(body, res) {
 // ---- command line -----------------------------------------------------------
 
 const COMMANDS = {
-  add, edit, due, assignee, delete: remove, tick, move, attach, detach, project, update, link, unlink, roster,
-  list, capabilities,
+  add, edit, due, assignee, delete: remove, tick, move, attach, detach, project, update, link, unlink, urgent,
+  roster, list, capabilities,
 };
 
 function finish(code, body) {

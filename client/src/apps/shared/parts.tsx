@@ -1,173 +1,79 @@
-import {
-  type ReactNode,
-  type RefObject,
-  useContext,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import { type ReactNode, type RefObject, useId, useLayoutEffect, useState } from 'react';
 import { type LibraryItem, type LibraryScope, ROUTES } from '../../../../shared/contract.ts';
-import type { ProjectCard } from '../../../../shared/projects-contract.ts';
 import { FileStar } from '../../shell/FileStar.tsx';
 import { Icon } from '../../shell/Icon.tsx';
 import { SearchSelect } from '../../shell/SearchSelect.tsx';
 import { StateNote } from '../../shell/StateNote.tsx';
-import { ShellContext } from '../../shell/shell-context.ts';
-import { UNDO_MS, UndoLine } from '../../shell/UndoLine.tsx';
-import {
-  clearPickedProject,
-  droppedProject,
-  useDroppedProject,
-  useProjectChoice,
-} from '../../state/client-choice.ts';
-import { filterOptions, useProjects } from '../../state/projects.ts';
+import { UndoLine } from '../../shell/UndoLine.tsx';
+import { useProjectChoice } from '../../state/client-choice.ts';
+import { useProjects } from '../../state/projects.ts';
+import { useWorkingOn, workingOnLabel } from '../../state/working-on.ts';
 import { useStore } from '../../store.tsx';
 import { useCopy } from './copy.ts';
 import { FIRST_SHOWN } from './library.ts';
 
-const ALL_PROJECTS = 'all';
-
-/**
- * A project filter for one app (decision 11). While the app-wide picker holds a project it shows that
- * project and is locked: change it from the picker.
- */
-export function ProjectFilter({
-  id,
-  value,
-  onChange,
-  scope = '',
-}: {
-  id: string;
-  value: string;
-  onChange: (key: string) => void;
-  /** The library on screen: only its projects are listed ("client:acme", "personal"); '' lists every project. */
-  scope?: string;
-}) {
-  const { list } = useProjects();
-  const clients = useStore().boot?.clients ?? [];
+/** While a file is open that is not in Working on's project, the library says so (text only). */
+export function OutsideProjectNote({ item, scope }: { item: LibraryItem | null; scope?: string }) {
   const picked = useProjectChoice();
-  const all = list?.projects ?? [];
-  const pickedCard = all.find((c) => c.key === picked);
-  const pickedTitle = pickedCard?.title;
-  // Never another client's project: the screen must not say Beta while it lists Acme's files.
-  const inScope = (c: ProjectCard) =>
-    scope.startsWith('client:')
-      ? c.client === scope.slice('client:'.length)
-      : scope === 'personal'
-        ? c.space === 'personal'
-        : true;
-  const cards = all.filter(inScope);
-  if (cards.length === 0 && !picked) return null;
-  // Working on's own project stays shown (locked) even when it sits outside this library.
-  const listed = pickedCard && !cards.includes(pickedCard) ? [...cards, pickedCard] : cards;
-  const options = [{ value: ALL_PROJECTS, label: 'All projects' }, ...filterOptions(listed, clients)];
-  return (
-    <>
-      <label className="visually-hidden" htmlFor={id}>
-        Project
-      </label>
-      {/* The locked select sits in a group that the visible reason describes (SearchSelect takes no describedby of its own). */}
-      <fieldset
-        aria-label="Project"
-        aria-describedby={picked ? `${id}-why` : undefined}
-        style={{ display: 'contents' }}
-      >
-        <SearchSelect
-          id={id}
-          className="lib-client lib-project"
-          value={picked || value || ALL_PROJECTS}
-          options={options}
-          disabled={picked !== ''}
-          onChange={(v) => onChange(v === ALL_PROJECTS ? '' : v)}
-        />
-      </fieldset>
-      {picked ? (
-        <span id={`${id}-why`} className="lib-project-why">
-          Set by Working on (Home) ·{' '}
-          <button
-            type="button"
-            className="btn"
-            data-variant="quiet"
-            data-size="small"
-            onClick={clearPickedProject}
-            aria-label={`Clear ${pickedTitle ?? 'project'}`}
-          >
-            Clear
-          </button>
-        </span>
-      ) : null}
-    </>
-  );
-}
-
-/**
- * While a file is open that is not in Working on's project, the library says so (text only: the
- * "Set by Working on · Clear" button in the project filter sits beside it).
- */
-export function OutsideProjectNote({ item }: { item: LibraryItem | null }) {
-  const picked = useProjectChoice();
+  const working = useWorkingOn();
   const { list } = useProjects();
+  // The project only narrows the library while it is on Working on's client.
+  if (scope !== undefined && scope !== working.on.client) return null;
   if (!picked || !item || (item.projects ?? []).includes(picked)) return null;
   const title = list?.projects.find((c) => c.key === picked)?.title ?? 'this project';
   return <p className="lib-note">Showing a file outside {title}</p>;
 }
 
 /**
- * The Undo after Working on's project was dropped because the client changed (raised by
- * `clientChoice.set`). Shown on every screen that can cause it: library sheets and Home. It waits out
- * UNDO_MS like the other undo lines, holding while the pointer or focus is on it. A visually hidden
- * status line is always mounted so a screen reader hears it.
+ * What narrows the library, as one line under the tools. Working on's project is narrowing it: "{label} only ·
+ * Clear" (Clear is the chip's ✕). The library is on another client than Working on: "Outside Working on · Back to
+ * {client}" (Back returns the library to Working on's client). Otherwise nothing.
  */
-export function ProjectDroppedNotice({ returnFocusId }: { returnFocusId?: string } = {}) {
-  const stored = useDroppedProject();
-  const { list } = useProjects();
-  const [pointerHeld, setHeld] = useState(false);
-  // The file viewer floats over the desk and puts this notice out of reach: the clock holds while it is open,
-  // and runs again from the full time when it closes, as after any hold.
-  const viewing = (useContext(ShellContext)?.state.viewer ?? null) !== null;
-  const wasViewing = useRef(viewing);
-  useEffect(() => {
-    if (wasViewing.current && !viewing) droppedProject.restart();
-    wasViewing.current = viewing;
-  }, [viewing]);
-  const held = pointerHeld || viewing;
-  // The window runs from the moment of the drop (kept in the store), not from this mount: a screen mounted
-  // after it has passed shows nothing.
-  useEffect(() => {
-    if (!stored || held) return;
-    const timer = setTimeout(droppedProject.dismiss, Math.max(0, UNDO_MS - droppedProject.age()));
-    return () => clearTimeout(timer);
-  }, [stored, held]);
-  const dropped = stored && (held || droppedProject.age() < UNDO_MS) ? stored : null;
-  const title = dropped ? (list?.projects.find((c) => c.key === dropped.project)?.title ?? 'project') : '';
-  const text = dropped ? `Working on ${title} cleared.` : '';
+export function WorkingOnLine({
+  scope,
+  onBack,
+}: {
+  /** The library on screen. */
+  scope: string;
+  /** Sends the library back to Working on's client. */
+  onBack: (scope: string) => void;
+}) {
+  const clients = useStore().boot?.clients ?? [];
+  const working = useWorkingOn(clients);
+  if (!working.active) return null;
+  const { on } = working;
+  if (scope !== on.client) {
+    const client = workingOnLabel({ client: on.client, project: '' }, clients);
+    return (
+      <p className="lib-note lib-working-on">
+        Outside Working on ·{' '}
+        <button
+          type="button"
+          className="btn"
+          data-variant="quiet"
+          data-size="small"
+          onClick={() => onBack(on.client)}
+        >
+          Back to {client}
+        </button>
+      </p>
+    );
+  }
+  if (!on.project) return null;
   return (
-    <>
-      <span className="visually-hidden" role="status">
-        {text}
-      </span>
-      {dropped ? (
-        <div className="undo-strips">
-          <UndoLine
-            as="strip"
-            text={text}
-            undoLabel={`Undo clearing Working on ${title}`}
-            onPause={() => setHeld(true)}
-            onResume={() => {
-              droppedProject.restart();
-              setHeld(false);
-            }}
-            onUndo={() => {
-              droppedProject.undo();
-              // The Undo button goes with the notice: put focus back on the picker it restored.
-              if (returnFocusId) setTimeout(() => document.getElementById(returnFocusId)?.focus(), 0);
-            }}
-          />
-        </div>
-      ) : null}
-    </>
+    <p className="lib-note lib-working-on">
+      {working.label} only ·{' '}
+      <button
+        type="button"
+        className="btn"
+        data-variant="quiet"
+        data-size="small"
+        onClick={working.clear}
+        aria-label={`Clear ${working.label}`}
+      >
+        Clear
+      </button>
+    </p>
   );
 }
 
@@ -181,8 +87,6 @@ export function LibraryTools({
   onQuery,
   searchLabel,
   placeholder,
-  project,
-  onProject,
   lead,
   children,
 }: {
@@ -196,9 +100,6 @@ export function LibraryTools({
   onQuery: (query: string) => void;
   searchLabel: string;
   placeholder: string;
-  /** This app's own project filter (a ProjectKey, '' for none). Shown when `onProject` is given. */
-  project?: string;
-  onProject?: (key: string) => void;
   /** A control drawn first in the row, before the pickers and search (a project's Documents/Images switch). */
   lead?: ReactNode;
   children?: ReactNode;
@@ -240,9 +141,6 @@ export function LibraryTools({
             onChange={onScope}
           />
         </>
-      ) : null}
-      {onProject ? (
-        <ProjectFilter id={`${id}-project`} value={project ?? ''} onChange={onProject} scope={scope ?? ''} />
       ) : null}
       <div className="lib-search">
         <Icon name="search" size={16} />

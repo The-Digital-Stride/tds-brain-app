@@ -9,7 +9,7 @@ import { doneMeta } from './words.ts';
 /** How the finished to-dos request is going. */
 export type DoneState = 'loading' | 'loaded' | 'failed';
 
-/** Where a finished to-do belongs, as its row shows it (the same shape as the Asked tab's). */
+/** Where a finished to-do belongs, as its row shows it (the same shape as the Asked tab's); the chip opens the project's page. */
 export interface DonePlace {
   chip: { key: string; label: string; short?: string } | null;
   places: string[];
@@ -72,8 +72,8 @@ function DoneRow({
 
 /**
  * The Done tab: every finished to-do, newest first, grouped by when it was done (done-todos plan, decision
- * 5). Read only: a row opens the panel. `items` are already narrowed by the drawer's client and project
- * filters and its search box.
+ * 5). Read only: a row opens the panel. `items` are already narrowed by Working on, the drawer's client filter
+ * and its search box. A finished task never cuts through Working on, so a row here is never marked Urgent.
  */
 export function DoneList({
   items,

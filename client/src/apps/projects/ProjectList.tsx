@@ -5,6 +5,7 @@ import type { ProjectCard, ProjectList as ProjectListData } from '../../../../sh
 import { Icon } from '../../shell/Icon.tsx';
 import { RestrictedBadge } from '../../shell/RestrictedBadge.tsx';
 import { Seg } from '../../shell/Seg.tsx';
+import { useWorkingOn } from '../../state/working-on.ts';
 import {
   ARCHIVED,
   didYouMean,
@@ -60,7 +61,7 @@ function Select({
   );
 }
 
-function Row({ card, onOpen }: { card: ProjectCard; onOpen: () => void }) {
+function Row({ card, onOpen, current }: { card: ProjectCard; onOpen: () => void; current?: boolean }) {
   const dot = dotState(card.health);
   return (
     <li className="line proj-row">
@@ -70,6 +71,7 @@ function Row({ card, onOpen }: { card: ProjectCard; onOpen: () => void }) {
           <span className="line-title">
             {card.title}
             {isRestricted(card) ? <RestrictedBadge /> : null}
+            {current ? <span className="proj-working">Working on</span> : null}
           </span>
           <span className="line-meta">{rowMeta(card)}</span>
         </span>
@@ -95,6 +97,7 @@ export function ProjectListView({
   /** The primary action (New project): last in the tools row, at the right end. */
   action?: ReactNode;
 }) {
+  const working = useWorkingOn();
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const shown = useMemo(() => filterProjects(data.projects, filters, me), [data.projects, filters, me]);
   const groups = useMemo(() => groupProjects(shown, clients), [shown, clients]);
@@ -288,7 +291,7 @@ export function ProjectListView({
               </div>
               <ul className="lib-list">
                 {g.items.map((c) => (
-                  <Row key={c.key} card={c} onOpen={() => onOpen(c)} />
+                  <Row key={c.key} card={c} current={working.on.project === c.key} onOpen={() => onOpen(c)} />
                 ))}
               </ul>
             </section>

@@ -50,7 +50,7 @@
     },
     {
       "name": "every auto wording maps to its action; unknown wording has none",
-      "body": "## Updates\n\n- 1 Dec 2026, 10:00 UK: Sam Example (sam-example) set the due date to 1 Dec 2026 (TDS Cortex).\n- 1 Dec 2026, 10:01 UK: Sam Example (sam-example) changed the due date from 1 Dec 2026 to 3 Dec 2026 (TDS Cortex).\n- 1 Dec 2026, 10:02 UK: Sam Example (sam-example) cleared the due date (it was 3 Dec 2026) (todo skill).\n- 1 Dec 2026, 10:03 UK: Sam Example (sam-example) changed the title (TDS Cortex).\n- 1 Dec 2026, 10:04 UK: Sam Example (sam-example) changed the details (TDS Cortex).\n- 1 Dec 2026, 10:05 UK: Sam Example (sam-example) changed the title and the details (TDS Cortex).\n- 1 Dec 2026, 10:06 UK: Sam Example (sam-example) added a file: quote.pdf (TDS Cortex).\n- 1 Dec 2026, 10:07 UK: Sam Example (sam-example) removed a file (TDS Cortex).\n- 1 Dec 2026, 10:08 UK: Sam Example (sam-example) added a link (TDS Cortex).\n- 1 Dec 2026, 10:09 UK: Sam Example (sam-example) removed a link: Spec (v2) (TDS Cortex).\n- 1 Dec 2026, 10:10 UK: Sam Example (sam-example) changed the project (TDS Cortex).\n- 1 Dec 2026, 10:11 UK: Sam Example (sam-example) tidied the wording (todo skill).\n- 1 Dec 2026, 10:12 UK: Sam Example (sam-example) changed the title.\n",
+      "body": "## Updates\n\n- 1 Dec 2026, 10:00 UK: Sam Example (sam-example) set the due date to 1 Dec 2026 (TDS Cortex).\n- 1 Dec 2026, 10:01 UK: Sam Example (sam-example) changed the due date from 1 Dec 2026 to 3 Dec 2026 (TDS Cortex).\n- 1 Dec 2026, 10:02 UK: Sam Example (sam-example) cleared the due date (it was 3 Dec 2026) (todo skill).\n- 1 Dec 2026, 10:03 UK: Sam Example (sam-example) changed the title (TDS Cortex).\n- 1 Dec 2026, 10:04 UK: Sam Example (sam-example) changed the details (TDS Cortex).\n- 1 Dec 2026, 10:05 UK: Sam Example (sam-example) changed the title and the details (TDS Cortex).\n- 1 Dec 2026, 10:06 UK: Sam Example (sam-example) added a file: quote.pdf (TDS Cortex).\n- 1 Dec 2026, 10:07 UK: Sam Example (sam-example) removed a file (TDS Cortex).\n- 1 Dec 2026, 10:08 UK: Sam Example (sam-example) added a link (TDS Cortex).\n- 1 Dec 2026, 10:09 UK: Sam Example (sam-example) removed a link: Spec (v2) (TDS Cortex).\n- 1 Dec 2026, 10:10 UK: Sam Example (sam-example) changed the project (TDS Cortex).\n- 1 Dec 2026, 10:11 UK: Sam Example (sam-example) tidied the wording (todo skill).\n- 1 Dec 2026, 10:12 UK: Sam Example (sam-example) changed the title.\n- 1 Dec 2026, 10:13 UK: Sam Example (sam-example) marked it urgent (TDS Cortex).\n- 1 Dec 2026, 10:14 UK: Sam Example (sam-example) removed the urgent mark (todo skill).\n- 1 Dec 2026, 10:15 UK: Sam Example (sam-example) marked it very urgent (todo skill).\n",
       "entries": [
         {
           "kind": "auto",
@@ -168,6 +168,33 @@
           "text": "changed the title",
           "via": null,
           "action": "title"
+        },
+        {
+          "kind": "auto",
+          "at": "2026-12-01T10:13:00+00:00",
+          "by": "sam-example",
+          "byName": "Sam Example",
+          "text": "marked it urgent",
+          "via": "TDS Cortex",
+          "action": "urgent"
+        },
+        {
+          "kind": "auto",
+          "at": "2026-12-01T10:14:00+00:00",
+          "by": "sam-example",
+          "byName": "Sam Example",
+          "text": "removed the urgent mark",
+          "via": "todo skill",
+          "action": "urgent"
+        },
+        {
+          "kind": "auto",
+          "at": "2026-12-01T10:15:00+00:00",
+          "by": "sam-example",
+          "byName": "Sam Example",
+          "text": "marked it very urgent",
+          "via": "todo skill",
+          "action": null
         }
       ],
       "extras": []

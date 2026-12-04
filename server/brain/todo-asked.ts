@@ -26,6 +26,7 @@ import {
   dueOf,
   hiddenPathOf,
   isSelf,
+  isUrgent,
   lower,
   maskTask,
   readTaskIndex,
@@ -474,6 +475,7 @@ export function createAskedTodos(run: GitLogRunner = runGit, shared?: AskedLog):
           attachments: await attachments(file.body),
           client,
           project,
+          urgent: file.state === 'done' ? false : isUrgent(file.data.urgent),
           ...(projectMatch ? { projectMatch } : {}),
           ...timelineFields(file.data, file.body, team),
           // When it reached whoever has it now: only on a row followed through someone else's pass-on.

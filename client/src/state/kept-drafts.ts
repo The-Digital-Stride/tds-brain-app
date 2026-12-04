@@ -3,7 +3,7 @@ import type { ProjectKey } from '../../../shared/projects-contract.ts';
 
 /**
  * Unsent chats saved for later. A new chat in the chat drawer that holds typed text asks before it is closed; "Save
- * for later" keeps the text and the two picks here, on this Mac only (localStorage, per person like Home's card
+ * for later" keeps the text and the one "Chat for" pick (a {project, client} pair) here, on this Mac only (localStorage, per person like Home's card
  * order), until the message is sent, discarded or emptied. The button that opened the chat brings it back.
  *
  * It lives outside React because the buttons that show a saved chat is waiting (a project's page, a task row) and
@@ -12,7 +12,7 @@ import type { ProjectKey } from '../../../shared/projects-contract.ts';
 export interface KeptDraft {
   /** The typed text, trimmed. Never empty. */
   text: string;
-  /** The Project and Chat for picks, or null when the pickers were never touched (the opener's own apply). */
+  /** The Chat for pick as a pair (a project brings its client), or null when it was never touched (the opener's own apply). */
   picks: { project: ProjectKey | ''; client: string } | null;
   /** ISO time it was saved; the oldest go first when there are too many. */
   savedAt: string;

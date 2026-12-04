@@ -9,11 +9,10 @@ import {
 } from '../../../shared/contract.ts';
 import { isRestricted } from '../../../shared/project-visibility.ts';
 import { api } from '../api.ts';
-import { ProjectDroppedNotice } from '../apps/shared/parts.tsx';
-import { NewChatBox, ProjectPicker } from '../components/NewChatBox.tsx';
+import { NewChatBox } from '../components/NewChatBox.tsx';
 import { dueInWords, isOverdue, todayIso } from '../format.ts';
 import { homeOrderKey } from '../state/card-order.ts';
-import { projectChoice, projectPageRequest, useProjectChoice } from '../state/client-choice.ts';
+import { projectPageRequest } from '../state/client-choice.ts';
 import { greeting, summary } from '../state/home.ts';
 import { isShown, resolveShortcut } from '../state/home-layout.ts';
 import {
@@ -32,8 +31,9 @@ import {
 import { ASYNC_RETRIES, ASYNC_RETRY_MS } from '../state/palette.ts';
 import { projectText, todoPlaceParts, useProjects } from '../state/projects.ts';
 import { changedTodos } from '../state/todo-changed.ts';
-import { todoProjectKey } from '../state/todo-filter.ts';
+import { isUrgent, todoFit, todoProjectKey } from '../state/todo-filter.ts';
 import { isNewToYou } from '../state/todo-new.ts';
+import { useWorkingOn } from '../state/working-on.ts';
 import { useStore } from '../store.tsx';
 import type { DrawerName } from './contract.ts';
 import { HomeMeetings } from './HomeMeetings.tsx';
@@ -43,6 +43,7 @@ import { useShell } from './ShellProvider.tsx';
 import { ShowMore } from './ShowMore.tsx';
 import { NO_FAVOURITES, StarButton, useStarFocus } from './StarButton.tsx';
 import { StateNote } from './StateNote.tsx';
+import { UrgentBadge } from './UrgentBadge.tsx';
 import { useCardOrder } from './useCardOrder.tsx';
 import { useHomeShortcuts } from './useHomeShortcuts.ts';
 import { WhatsNewCard } from './WhatsNewCard.tsx';
@@ -200,7 +201,9 @@ export function Home() {
   const { dispatch, openCustomiseHome } = useShell();
   const { sources: shortcutSources, hasGm, hasAds, hasSkills } = useHomeShortcuts();
   const clients = boot?.clients ?? [];
-  const project = useProjectChoice();
+  // Working on: a client alone, or a client and a project (it is set from the chip in the top bar).
+  const w = useWorkingOn(clients);
+  const project = w.on.project;
   const { list: projectList } = useProjects();
   // Pinned cards opened with "Show N more". Not saved: Home starts compact each visit.
   const [expanded, setExpanded] = useState<Record<PinnedCard, boolean>>({
@@ -224,7 +227,6 @@ export function Home() {
   // are filtered by the current stars, so unpinning a file removes it at once.
   const [pinnedFiles, setPinnedFiles] = useState<LibraryItemsResponse['files'] | null>(null);
   const [filesFailed, setFilesFailed] = useState(false);
-  const [clearedNote, setClearedNote] = useState('');
   // biome-ignore lint/correctness/useExhaustiveDependencies: `fileKey` stands for the list; `libraryVersion` refreshes after a change on disk
   useEffect(() => {
     // A hidden Pinned files card needs no lookup.
@@ -331,42 +333,48 @@ export function Home() {
   );
   if (!boot) return null;
 
-  // The cards a chosen project narrows say so, and offer to clear it (a hint under the card head).
-  // Nothing until the title is known: no placeholder name to read out.
-  const projectName = projectList?.projects.find((p) => p.key === project)?.title;
+  // The cards Working on narrows say so, and offer to clear it (a hint under the card head). Nothing until a
+  // project's title is known: no placeholder name to read out. Clear is the chip's ✕, which announces it.
+  const nameKnown = !project || projectList?.projects.some((p) => p.key === project) === true;
   const clearWorkingOn = (e: MouseEvent<HTMLButtonElement>) => {
     const card = e.currentTarget.closest('.card');
     const all = Array.from(card?.querySelectorAll('button') ?? []).find((b) =>
       /^All /.test(b.textContent ?? ''),
     );
     all?.focus();
-    setClearedNote(`Working on ${projectName} cleared`);
-    projectChoice.set('');
+    w.clear();
   };
   const narrowedLine =
-    project && projectName ? (
+    w.active && nameKnown ? (
       <p className="hint home-narrowed">
-        <span className="home-narrowed-text">{projectName} only</span>
+        <span className="home-narrowed-text">{w.label} only</span>
         <span aria-hidden="true">·</span>
         <button
           type="button"
           className="btn"
           data-variant="quiet"
           data-size="small"
-          aria-label={`Clear ${projectName}`}
+          aria-label={`Clear ${w.label}`}
           onClick={clearWorkingOn}
         >
           Clear
         </button>
       </p>
     ) : null;
+  /** The noun an empty narrowed card names: "project" for a project, "client" for a client alone. */
+  const narrowedNoun = project ? 'project' : 'client';
 
   const today = todayIso();
   const live = sessions?.live ?? [];
   const mine = todos?.mine ?? [];
-  // Only a chosen project narrows Home; a client alone behaves as it always has.
-  const inProject = <T extends Pick<TodoItem, 'projectMatch'>>(t: T) =>
-    !project || todoProjectKey(t) === project;
+  // Working on narrows Home's task cards, a client alone too. An open urgent task outside it still shows (marked
+  // Urgent); a finished one never does (these cards hold open tasks only).
+  const cards = projectList?.projects;
+  const inProject = <T extends { client?: string | null; projectMatch?: TodoItem['projectMatch'] }>(t: T) =>
+    todoFit(t, w.on, cards) !== 'out';
+  /** The Working on label an urgent task is outside of, else null (said to screen readers by its badge). */
+  const outsideOf = (t: { client?: string | null; projectMatch?: TodoItem['projectMatch'] }) =>
+    todoFit(t, w.on, cards) === 'urgent-outside' ? w.label : null;
   const recentProjectRows = recentProjects(projectList?.projects);
   const pinnedTodoRows = pinnedTodos(mine, todos?.open ?? [], boot.prefs.favouriteTodos ?? []).filter(
     inProject,
@@ -382,16 +390,19 @@ export function Home() {
   );
   const updateRows = [
     ...changed.held.filter((r) => inProject(r.todo)).map((r) => ({ kind: 'held' as const, ...r })),
-    ...changed.asked.filter((r) => inProject(r.todo)).map((r) => ({ kind: 'asked' as const, ...r })),
+    ...changed.asked
+      .filter((r) => todoFit(r.todo, w.on, cards, r.todo.state === 'done') !== 'out')
+      .map((r) => ({ kind: 'asked' as const, ...r })),
   ].sort((a, b) => Date.parse(b.change.at) - Date.parse(a.change.at));
   const recentChatRows = recentChats(live, sessions?.past ?? []).slice(0, RECENT_MAX);
   const favTodos = new Set(boot.prefs.favouriteTodos ?? []);
   const favChats = new Set(boot.prefs.favouriteChats ?? []);
   const pinnedChatRows = pinnedChats(live, sessions?.past ?? [], boot.prefs.favouriteChats ?? []);
   const starredFiles = new Set(boot.prefs.favouriteFiles ?? []);
-  const pinnedFileRows = (pinnedFiles ?? []).filter(
-    (f) => starredFiles.has(f.item.id) && (!project || (f.item.projects ?? []).includes(project)),
-  );
+  // A project narrows by the file's projects; a client alone by the library the file is in.
+  const inWorkingFile = (f: { item: { projects?: string[] }; scope: { id: string } }) =>
+    project ? (f.item.projects ?? []).includes(project) : !w.active || f.scope.id === w.on.client;
+  const pinnedFileRows = (pinnedFiles ?? []).filter((f) => starredFiles.has(f.item.id) && inWorkingFile(f));
   const openFile = (f: LibraryItemsResponse['files'][number]) =>
     dispatch({
       type: 'open-viewer',
@@ -472,7 +483,10 @@ export function Home() {
     nouns: [string, string];
     empty: [string, string];
   }) => {
-    const rows = (c.list.files ?? []).slice(0, RECENT_MAX);
+    // The server narrows to a project; a client alone is narrowed here, by the library each file is in.
+    const rows = (c.list.files ?? [])
+      .filter((f) => project !== '' || !w.active || f.scope.id === w.on.client)
+      .slice(0, RECENT_MAX);
     return (
       <section
         key={c.id}
@@ -501,7 +515,7 @@ export function Home() {
         ) : c.list.files === null || (rows.length === 0 && c.list.waiting) ? (
           <StateNote kind="loading" />
         ) : rows.length === 0 ? (
-          <StateNote kind="empty">{project ? c.empty[1] : c.empty[0]}</StateNote>
+          <StateNote kind="empty">{w.active ? c.empty[1] : c.empty[0]}</StateNote>
         ) : (
           <>
             <ul className="drawer-list">
@@ -612,34 +626,15 @@ export function Home() {
           {isShown('whats-new', homeHidden) ? <WhatsNewCard /> : null}
 
           {activeChat.kind === 'new' ? (
-            <>
-              <div className="home-composer">
-                <NewChatBox />
-              </div>
-              {/* A chat opened for a project has its own Project picker, so a live Working on filter would be hidden:
-                  it keeps its line under the box (plan decision 3a). */}
-              {activeChat.scope === 'chat' && project ? (
-                <div className="home-scope">
-                  <ProjectPicker clients={clients} />
-                </div>
-              ) : null}
-            </>
+            <div className="home-composer">
+              <NewChatBox />
+            </div>
           ) : (
-            <>
-              <button type="button" className="btn" data-variant="primary" onClick={() => newChat()}>
-                New chat
-              </button>
-              {/* No message box here (a chat is open elsewhere): Working on keeps its own line. */}
-              <div className="home-scope">
-                <ProjectPicker clients={clients} />
-              </div>
-            </>
+            <button type="button" className="btn" data-variant="primary" onClick={() => newChat()}>
+              New chat
+            </button>
           )}
 
-          <span className="visually-hidden" role="status">
-            {clearedNote}
-          </span>
-          <ProjectDroppedNotice returnFocusId="client-select" />
           <div className="tray home-tray" data-odd={shownCards.length % 2 === 1} {...order.trayProps}>
             {order.place([
               {
@@ -724,7 +719,9 @@ export function Home() {
                       <StateNote kind="loading" />
                     ) : pinnedTodoRows.length === 0 ? (
                       <StateNote kind="empty">
-                        {project ? 'No pinned tasks in this project.' : 'Pin a task to keep it here.'}
+                        {w.active
+                          ? `No pinned tasks in this ${narrowedNoun}.`
+                          : 'Pin a task to keep it here.'}
                       </StateNote>
                     ) : (
                       <>
@@ -748,6 +745,8 @@ export function Home() {
                               <span className="line-text">
                                 <span className="line-title">{t.title}</span>
                                 <span className="line-meta">
+                                  {isUrgent(t) ? <UrgentBadge outside={outsideOf(t)} /> : null}
+                                  {isUrgent(t) ? ' ' : null}
                                   {metaParts(
                                     t,
                                     today,
@@ -870,7 +869,9 @@ export function Home() {
                       <StateNote kind="loading" />
                     ) : recentTodoRows.length === 0 ? (
                       <StateNote kind="empty">
-                        {project ? 'No tasks of yours in this project.' : 'Tasks assigned to you show here.'}
+                        {w.active
+                          ? `No tasks of yours in this ${narrowedNoun}.`
+                          : 'Tasks assigned to you show here.'}
                       </StateNote>
                     ) : (
                       <>
@@ -899,6 +900,8 @@ export function Home() {
                                 <span className="line-text">
                                   <span className="line-title">{t.title}</span>
                                   <span className="line-meta">
+                                    {isUrgent(t) ? <UrgentBadge outside={outsideOf(t)} /> : null}
+                                    {isUrgent(t) ? ' ' : null}
                                     {arrived ? `${arrived.word} ${whenDate(arrived.date)}` : null}
                                     {metaParts(t, today, clientName, place).map((part, i) => (
                                       <span key={part.text}>
@@ -1106,7 +1109,9 @@ export function Home() {
                       <StateNote kind="loading" />
                     ) : pinnedFileRows.length === 0 ? (
                       <StateNote kind="empty">
-                        {project ? 'No pinned files in this project.' : 'Pin a file to keep it here.'}
+                        {w.active
+                          ? `No pinned files in this ${narrowedNoun}.`
+                          : 'Pin a file to keep it here.'}
                       </StateNote>
                     ) : (
                       <>
@@ -1157,7 +1162,7 @@ export function Home() {
                   nouns: ['document', 'documents'],
                   empty: [
                     'Documents you change show here.',
-                    "You haven't changed any documents in this project.",
+                    `You haven't changed any documents in this ${narrowedNoun}.`,
                   ],
                 }),
               },
@@ -1171,7 +1176,10 @@ export function Home() {
                   app: 'app:images',
                   all: 'All images',
                   nouns: ['image', 'images'],
-                  empty: ['Images you change show here.', "You haven't changed any images in this project."],
+                  empty: [
+                    'Images you change show here.',
+                    `You haven't changed any images in this ${narrowedNoun}.`,
+                  ],
                 }),
               },
               {

@@ -14,7 +14,13 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { type TeamMember, TODO_SCRIPT, type TodoAction, TodoChangeError } from '../../shared/contract.ts';
+import {
+  type TeamMember,
+  TODO_SCRIPT,
+  TODO_URGENT_CAPABILITY,
+  type TodoAction,
+  TodoChangeError,
+} from '../../shared/contract.ts';
 import { TODO_PROJECT_CAPABILITY } from '../../shared/projects-contract.ts';
 import { createBrainReaders } from './index.ts';
 import type { ProjectsIndex } from './projects.ts';
@@ -57,6 +63,7 @@ describe('todos', () => {
       project: 'renewals',
       client: 'acme-heating',
       stage: null,
+      urgent: false,
       projectMatch: expect.objectContaining({ how: expect.any(String) }),
       created: null,
       source: null,
@@ -168,6 +175,7 @@ describe('todos', () => {
       canProject: false,
       canUpdate: false,
       canLink: false,
+      canUrgent: false,
     });
   });
 });
@@ -2265,5 +2273,105 @@ describe('task updates: what the server sends and lets through', () => {
         expect(s.run).not.toHaveBeenCalled();
       });
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The Urgent flag (plan 2026-12-04-project-picking-r2, decision 3; overseer B2).
+// ---------------------------------------------------------------------------
+
+describe('urgent flag: what the server reads and lets through', () => {
+  const task = (lines: string[]) => `---\n${lines.join('\n')}\n---\n# Hot\n`;
+  const mine = (...extra: string[]) => task(['assignee: sam-example', ...extra]);
+
+  function setup(files: Record<string, string>, caps: string[] = ['scope', TODO_URGENT_CAPABILITY]) {
+    const root = copyFixture();
+    addTodoSkill(root);
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(root, 'todo', name), text);
+    const run = vi.fn(async (_action: unknown) => ({ file: null }));
+    const runner = { capabilities: async () => caps, run };
+    return { root, run, runner };
+  }
+
+  it('reads urgent: true (any case, quoted) as urgent, anything else as not, and the last copy of a doubled key', async () => {
+    const files: Record<string, [string, boolean]> = {
+      'u-true.md': [mine('urgent: true'), true],
+      'u-upper.md': [mine('urgent: TRUE'), true],
+      'u-quoted.md': [mine('urgent: "true"'), true],
+      'u-yes.md': [mine('urgent: yes'), false],
+      'u-false.md': [mine('urgent: false'), false],
+      'u-none.md': [mine(), false],
+      'u-list.md': [mine('urgent: [true]'), false],
+      'u-last-false.md': [mine('urgent: true', 'urgent: false'), false],
+      'u-last-true.md': [mine('urgent: false', 'urgent: true'), true],
+    };
+    const { root } = setup(Object.fromEntries(Object.entries(files).map(([k, [text]]) => [k, text])));
+    const list = await listTodos(root, sam, { capabilities: async () => [TODO_URGENT_CAPABILITY] });
+    for (const [id, [, want]] of Object.entries(files)) {
+      expect(list.mine.find((t) => t.id === id)?.urgent, id).toBe(want);
+    }
+    // Open tasks carry it too.
+    writeFileSync(join(root, 'todo', 'u-open.md'), task(['urgent: true']));
+    expect((await listTodos(root, sam)).open.find((t) => t.id === 'u-open.md')?.urgent).toBe(true);
+  });
+
+  it('says canUrgent only when the script reports "urgent" and changes are on', async () => {
+    const { root } = setup({});
+    expect((await listTodos(root, sam, { capabilities: async () => ['urgent'] })).canUrgent).toBe(true);
+    expect((await listTodos(root, sam, { capabilities: async () => ['scope'] })).canUrgent).toBe(false);
+    expect((await listTodos(root, sam)).canUrgent).toBe(false);
+    // No skill: changes are off, so the features are never asked for.
+    expect((await listTodos(copyFixture(), sam, { capabilities: async () => ['urgent'] })).canUrgent).toBe(
+      false,
+    );
+  });
+
+  it('passes the urgent action to the script with its expect, and refuses it without canUrgent', async () => {
+    const { root, run, runner } = setup({ 'a.md': mine() });
+    const version = (await listTodos(root, sam)).mine.find((t) => t.id === 'a.md')?.version ?? '';
+    const action: TodoAction = { kind: 'urgent', id: 'a.md', urgent: true, expect: version };
+    await changeTodo(root, action, sam, runner);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run.mock.calls[0]?.[0]).toEqual(action);
+    await changeTodo(root, { kind: 'urgent', id: 'a.md', urgent: false }, sam, runner);
+    expect(run).toHaveBeenCalledTimes(2);
+    const older = setup({ 'a.md': mine() }, ['scope', 'updates-v1']);
+    expect(await codeOf(changeTodo(older.root, action, sam, older.runner))).toBe('not-allowed');
+    expect(older.run).not.toHaveBeenCalled();
+  });
+
+  it('refuses add with urgent without canUrgent, and passes it on with it', async () => {
+    const add: TodoAction = { kind: 'add', title: 'Hot', due: null, assignee: 'sam-example', urgent: true };
+    const older = setup({}, ['scope']);
+    expect(await codeOf(changeTodo(older.root, add, sam, older.runner))).toBe('not-allowed');
+    expect(older.run).not.toHaveBeenCalled();
+    const { root, run, runner } = setup({});
+    await changeTodo(root, add, sam, runner);
+    expect(run.mock.calls[0]?.[0]).toMatchObject({ kind: 'add', urgent: true });
+    // An add without it is unchanged on an older script.
+    await changeTodo(older.root, { ...add, urgent: undefined }, sam, older.runner);
+    expect(older.run).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks the values before anything runs', async () => {
+    const { root, run, runner } = setup({ 'a.md': mine() });
+    const bad = [
+      { kind: 'urgent', id: 'a.md', urgent: 'true' },
+      { kind: 'urgent', id: 'a.md' },
+      { kind: 'urgent', id: '../a.md', urgent: true },
+      { kind: 'urgent', id: 'a.md', urgent: true, expect: 'short' },
+      { kind: 'urgent', id: 'a.md', urgent: true, scope: 'elsewhere' },
+      { kind: 'add', title: 'Hot', due: null, assignee: 'sam-example', urgent: false },
+      { kind: 'add', title: 'Hot', due: null, assignee: 'sam-example', urgent: 'yes' },
+    ];
+    for (const a of bad) {
+      expect(await codeOf(changeTodo(root, a as TodoAction, sam, runner)), JSON.stringify(a)).toBe(
+        'bad-request',
+      );
+    }
+    expect(await codeOf(changeTodo(root, { kind: 'urgent', id: 'b.md', urgent: true }, sam, runner))).toBe(
+      'not-found',
+    );
+    expect(run).not.toHaveBeenCalled();
   });
 });

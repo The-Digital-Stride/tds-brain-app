@@ -77,6 +77,26 @@
     padding-bottom: var(--sp-8);
   }
 
+  /* Working on: the tag on a list row and the line on a project page */
+  .proj-working {
+    margin-left: var(--sp-8);
+    padding: 1px var(--sp-8);
+    border-radius: var(--r-8);
+    background: var(--tint-2);
+    color: var(--navy);
+    font-size: var(--fs-control);
+    font-weight: 600;
+  }
+  .proj-work {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--sp-4);
+    margin: 0;
+    color: var(--iron);
+    font-size: var(--fs-control);
+  }
+
   /* Rows */
   .proj-row {
     padding: 0;

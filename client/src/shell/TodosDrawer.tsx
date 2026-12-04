@@ -17,14 +17,8 @@ import {
 } from '../../../shared/todo-changes.ts';
 import { dueInWords, isOverdue, todayIso } from '../format.ts';
 import { chatForTodo } from '../state/attention.ts';
-import { setChoice, useClientChoice, useProjectChoice } from '../state/client-choice.ts';
-import {
-  filterOptions,
-  labelForKey,
-  todoPlaceParts,
-  todoProjectChip,
-  useProjects,
-} from '../state/projects.ts';
+import { projectPageRequest } from '../state/client-choice.ts';
+import { labelForKey, todoPlaceParts, todoProjectChip, useProjects } from '../state/projects.ts';
 import { useTeamTodo } from '../state/team-todo.ts';
 import { changedTodos } from '../state/todo-changed.ts';
 import { doneStore, filterDone, groupDone, searchDone, useDoneTodos } from '../state/todo-done.ts';
@@ -34,10 +28,13 @@ import {
   filterActive,
   filterAsked,
   filterTodos,
-  todoProjectKey,
+  isUrgent,
+  narrowToWorkingOn,
+  todoFit,
 } from '../state/todo-filter.ts';
 import { groupTodos } from '../state/todo-groups.ts';
 import { newToYou } from '../state/todo-new.ts';
+import { useWorkingOn } from '../state/working-on.ts';
 import { type ChangeTodosResult, type HeldTodo, useStore } from '../store.tsx';
 import { AskedList, askedOrder } from './AskedList.tsx';
 import type { TodoFilter, TodoPanelState } from './contract.ts';
@@ -55,12 +52,16 @@ import { buildEditActions, detailsText, type EditDraft, useTypedDrafts } from '.
 import type { TodoPanelProps } from './TodoPanel.tsx';
 import { todoOpener } from './todo-opener.ts';
 import { pressedByKeyboard, UNDO_MS, UndoLine } from './UndoLine.tsx';
+import { UrgentBadge } from './UrgentBadge.tsx';
 import { cap, changeLine, handoverMeta, updateWhen } from './words.ts';
 
 // The panel, its editor and the converter load as one chunk the first time a to-do is opened (plan decision 19).
 const TodoPanel = lazy(() => import('./TodoPanel.tsx'));
 
 type Tab = 'mine' | 'open' | 'asked' | 'done';
+
+/** A stable empty client list, so Working on's label isn't worked out again on every render. */
+const NO_CLIENTS: readonly { slug: string; name: string }[] = [];
 
 /** What a row needs to open the panel: set by the drawer for every to-do (reading needs no permission). */
 interface RowControls {
@@ -124,6 +125,8 @@ function rebase(
     scope: keep('scope'),
     // A note typed for the person it is passed to stays as typed.
     ...(d.note !== undefined ? { note: d.note } : {}),
+    // A ticked or cleared Urgent box stays while it still differs from the task as it is now.
+    ...(d.urgent !== undefined && d.urgent !== isUrgent(fresh) ? { urgent: d.urgent } : {}),
     version: fresh.version,
     base: now,
     ...(conflict ? { theirs: now } : {}),
@@ -184,13 +187,16 @@ function TodoRow({
   onStar,
   onProject,
   showPlace = true,
+  outside = null,
 }: {
   todo: TodoItem;
   controls: RowControls;
-  /** Filters the drawer by a project; absent while a project filter is on, so the project shows as text. */
+  /** Opens the project's page; absent while Working on holds a project the row is in, so nothing names it. */
   onProject?: (key: string) => void;
-  /** False while a project filter is on: every row is in that project, so the select already says it. */
+  /** False while Working on holds a project the row is in: the chip in the top bar already says it. */
   showPlace?: boolean;
+  /** Shown only because it is urgent: the Working on label it is outside of (said to screen readers). */
+  outside?: string | null;
   /** In "New to you": a dot, and opening it marks it seen. */
   fresh: boolean;
   /** In "Updated" (or starred and updated): the same dot, and a line saying the newest change. */
@@ -211,6 +217,8 @@ function TodoRow({
   const newId = useId();
   const metaId = useId();
   const whereId = useId();
+  const urgentId = useId();
+  const urgent = isUrgent(todo);
   const { list: projectList } = useProjects();
   const chat = sessions ? chatForTodo(todo.key, sessions.live) : null;
   const attention = chat ? attentionFor(chat.state) : null;
@@ -229,18 +237,27 @@ function TodoRow({
       text: cap(`open chat${attention ? `, ${ATTENTION_LABEL[attention].toLowerCase()}` : ''}`),
       ...(attention ? { dot: attention } : {}),
     });
-  // A known project is a chip that filters by it; anything else stays text. Either way it sits on the bottom line.
+  // A known project is a chip that opens its page; anything else stays text. Either way it sits on the bottom line.
   const chip = onProject ? todoProjectChip(todo, projectList?.projects, boot?.clients ?? []) : null;
   const whereText =
     !chip && showPlace ? todoPlaceParts(todo, projectList?.projects, boot?.clients ?? []).join(' · ') : '';
   const hasWhere = Boolean(chip) || whereText !== '';
   const marked = fresh || (update !== undefined && !updateSeen);
   const when = update ? updateWhen(update.at) : '';
-  const describedBy = [marked ? newId : '', parts.length > 0 ? metaId : '', hasWhere ? whereId : '']
+  const describedBy = [
+    marked ? newId : '',
+    urgent ? urgentId : '',
+    parts.length > 0 ? metaId : '',
+    hasWhere ? whereId : '',
+  ]
     .filter(Boolean)
     .join(' ');
 
-  const titleDescribedBy = [marked ? newId : '', controls.noteKey === todo.key ? 'todo-outside-note' : '']
+  const titleDescribedBy = [
+    marked ? newId : '',
+    urgent ? urgentId : '',
+    controls.noteKey === todo.key ? 'todo-outside-note' : '',
+  ]
     .filter(Boolean)
     .join(' ');
 
@@ -286,6 +303,7 @@ function TodoRow({
         </p>
       ) : null}
       <div className="todo-foot">
+        {urgent ? <UrgentBadge id={urgentId} outside={outside} /> : null}
         {parts.length > 0 ? (
           <span className="line-meta todo-meta" id={metaId}>
             {parts.map((part, i) => (
@@ -476,12 +494,12 @@ export function TodosDrawer() {
     doneReveal,
     clearDoneReveal,
     toggleFavouriteTodo,
+    openView,
   } = useStore();
-  const pickedProject = useProjectChoice();
-  const pickedClient = useClientChoice();
   const { list: projectCards, refresh: refreshProjects } = useProjects();
-  /** Clears the app-wide picker's project (keeping its client): what the drawer's "Clear" and "Clear filters" do. */
-  const clearPicked = () => setChoice({ client: pickedClient, project: '' });
+  // Working on is the drawer's one project filter (a client alone narrows to that client). Its "Clear" is the chip's.
+  const w = useWorkingOn(boot?.clients ?? NO_CLIENTS);
+  const workingKey = `${w.on.client}|${w.on.project}`;
   const favs = boot?.prefs.favouriteTodos ?? NO_FAVOURITES;
   // The held to-do whose Undo takes focus: only after a keyboard press. After a pointer press focus goes to the
   // neighbouring row's title (`afterHold`), so nothing holds the clock and the change is sent on time.
@@ -532,12 +550,12 @@ export function TodosDrawer() {
     else if (panel?.key === revealed.key) revealedPanelSeen.current = true;
     else if (revealedPanelSeen.current) setRevealed(null);
   }, [revealed, drawerOpen, panel?.key]);
-  const lastPicked = useRef(pickedProject);
+  const lastPicked = useRef(workingKey);
   useEffect(() => {
-    if (lastPicked.current === pickedProject) return;
-    lastPicked.current = pickedProject;
+    if (lastPicked.current === workingKey) return;
+    lastPicked.current = workingKey;
     setRevealed(null);
-  }, [pickedProject]);
+  }, [workingKey]);
   // The finished to-dos are one shared store: the Done tab or a `done:` panel key starts the first load.
   const panelIsDone = panel?.key?.startsWith('done:') === true;
   const doneSnap = useDoneTodos(tab === 'done' || panelIsDone);
@@ -548,14 +566,6 @@ export function TodosDrawer() {
   const searchId = useId();
   const adding = panel?.mode === 'add';
   const [filter, setFilter] = useState<TodoFilter>(EMPTY_FILTER);
-  // "Add a task" on a project page: the list beside the form follows that project (the drawer's own filter, not
-  // Working on). A project Working on holds wins: the list stays on it and the form is still pre-filled.
-  const addStart = panel?.mode === 'add' ? (panel.start ?? null) : null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per opening (`addStart` is a new object each time).
-  useEffect(() => {
-    if (!addStart?.project || pickedProject) return;
-    setFilter((f) => ({ ...f, project: addStart.project ?? null }));
-  }, [addStart]);
   const [draft, setDraft] = useState<EditDraft>({
     title: '',
     details: '',
@@ -807,10 +817,12 @@ export function TodosDrawer() {
 
   // Filters (the text search is the global search's now). The kind filter belongs to Mine: everything open
   // to anyone is TDS.
-  // One project filter for every tab: the app-wide picker's project when it holds one (projects plan, decision 11;
-  // it locks the drawer's Project select), else the drawer's own. A project names its client, so while one is on the
-  // Client filter steps aside. Kind is Mine's alone: everything open to anyone, or asked of others, is TDS.
-  const project = pickedProject || filter.project || null;
+  // Working on is the one project filter for every tab (project picking R2): a project, or a client alone. It names
+  // its client, so while it is on the Client select steps aside. Open urgent tasks outside it still show
+  // (`narrowToWorkingOn`); finished ones never do. Kind is Mine's alone: everything open to anyone, or asked of
+  // others, is TDS.
+  const cards = projectCards?.projects;
+  const project = w.on.project || null;
   const kindOnMine = todos.canUsePersonal || todos.mine.some((t) => t.scope === 'personal');
   const slugsOf = (list: readonly { client?: string | null }[]) => [
     ...new Set(list.map((t) => t.client ?? null).filter((c): c is string => c !== null)),
@@ -820,58 +832,72 @@ export function TodosDrawer() {
     return {
       scope: which === 'mine' && kindOnMine ? filter.scope : 'all',
       client:
-        !project && slugs.length >= 2 && filter.client !== null && slugs.includes(filter.client)
+        !w.active && slugs.length >= 2 && filter.client !== null && slugs.includes(filter.client)
           ? filter.client
           : null,
-      project,
     };
   };
-  // The task the global search opened stays in the list even when Working on's project would hide it (one helper
-  // for the list, the tab counts and Done). Only the project is excepted: any other filter still applies.
+  // The task the global search opened stays in the list even when Working on would hide it (one helper for the
+  // list, the tab counts and Done). `run` gets `skipWorkingOn` for the check on that one task: only Working on is
+  // excepted, any other filter still applies.
   const withRevealed = <T extends { key: string }>(
     all: readonly T[],
-    run: (list: T[], f: TodoFilter) => T[],
-    f: TodoFilter,
+    run: (list: T[], skipWorkingOn: boolean) => T[],
   ): T[] => {
-    const out = run(all as T[], f);
-    if (!revealed || !pickedProject || f.project !== pickedProject) return out;
+    const out = run(all as T[], false);
+    if (!revealed || !w.active) return out;
     if (out.some((t) => t.key === revealed.key)) return out;
     const hidden = all.find((t) => t.key === revealed.key);
-    if (!hidden || run([hidden], { ...f, project: null }).length === 0) return out;
+    if (!hidden || run([hidden], true).length === 0) return out;
     return all.filter((t) => t.key === revealed.key || out.includes(t));
   };
+  /** Open tasks: Working on (urgent ones cut through), then the drawer's own filters. */
+  const filterOpen = (list: TodoItem[], f: TodoFilter, skipWorkingOn: boolean) =>
+    filterTodos(skipWorkingOn ? list : narrowToWorkingOn(list, w.on, cards), f, clients);
+  /** The Working on label an urgent open task is outside of, else null: what the row says to screen readers. */
+  const outsideOf = (t: {
+    client?: string | null;
+    projectMatch?: TodoItem['projectMatch'];
+  }): string | null => (w.active && todoFit(t, w.on, cards) === 'urgent-outside' ? w.label : null);
   const askedAll = asked ? [...asked.waiting, ...asked.done] : [];
   const doneAll = doneSnap.list?.items ?? null;
   const tabItems = tab === 'asked' ? askedAll : tab === 'done' ? (doneAll ?? []) : items;
   const showKind = tab === 'mine' && kindOnMine;
   const clientSlugs = slugsOf(tabItems);
-  const showClient = !project && clientSlugs.length >= 2;
+  const showClient = !w.active && clientSlugs.length >= 2;
   const active = activeFor(tab, tabItems);
-  const filtering = filterActive(active);
-  const shown = withRevealed(items, (l, f) => filterTodos(l, f, clients), active);
+  const filtering = filterActive(active) || w.active;
+  const shown = withRevealed(items, (l, skip) => filterOpen(l, active, skip));
   const askedActive = activeFor('asked', askedAll);
+  // An asked task that is still waiting can be urgent; a finished one never cuts through.
+  const narrowAsked = (list: AskedTodo[]) =>
+    w.active ? list.filter((t) => todoFit(t, w.on, cards, t.state === 'done') !== 'out') : list;
   const askedShown = asked
     ? {
         ...asked,
-        waiting: filterAsked(asked.waiting, askedActive),
-        done: filterAsked(asked.done, askedActive),
+        waiting: filterAsked(narrowAsked(asked.waiting), askedActive),
+        done: filterAsked(narrowAsked(asked.done), askedActive),
       }
     : null;
   const doneQueryText = doneQuery.trim();
   const doneShown = doneAll
-    ? searchDone(withRevealed(doneAll, filterDone, active), doneQueryText, {
-        clients,
-        projects: projectCards?.projects,
-      })
+    ? searchDone(
+        withRevealed(doneAll, (l, skip) =>
+          filterDone(skip ? l : narrowToWorkingOn(l, w.on, cards, true), active),
+        ),
+        doneQueryText,
+        {
+          clients,
+          projects: projectCards?.projects,
+        },
+      )
     : null;
   const doneState: DoneState = doneSnap.error ? 'failed' : doneSnap.list ? 'loaded' : 'loading';
   const doneGroups = doneShown ? groupDone(doneShown, new Date()) : [];
   // The tab counts follow the filters, so a number always matches what its tab shows.
   const counts = {
-    mine: withRevealed(todos.mine, (l, f) => filterTodos(l, f, clients), activeFor('mine', todos.mine))
-      .length,
-    open: withRevealed(todos.open, (l, f) => filterTodos(l, f, clients), activeFor('open', todos.open))
-      .length,
+    mine: withRevealed(todos.mine, (l, skip) => filterOpen(l, activeFor('mine', todos.mine), skip)).length,
+    open: withRevealed(todos.open, (l, skip) => filterOpen(l, activeFor('open', todos.open), skip)).length,
     asked: askedShown ? askedShown.waiting.length : null,
   };
   const shownCount =
@@ -882,43 +908,49 @@ export function TodosDrawer() {
       : tab === 'done'
         ? (doneShown?.length ?? 0)
         : shown.length;
-  // The revealed task, when Working on's project would have hidden it: the note says so above the list.
+  // The revealed task, when Working on would have hidden it: the note says so above the list. A finished task is
+  // judged as finished (it never cuts through), an open one as open (an urgent one is outside but shown anyway).
   const outsideRevealed =
-    revealed &&
-    pickedProject &&
-    (tab === 'done' ? (doneShown ?? []) : shown).find((t) => t.key === revealed.key);
+    revealed && w.active
+      ? tab === 'done'
+        ? (doneShown ?? []).find((t) => t.key === revealed.key)
+        : shown.find((t) => t.key === revealed.key)
+      : undefined;
   const outsideNote =
-    outsideRevealed && todoProjectKey(outsideRevealed) !== pickedProject
-      ? `Showing a task outside ${projectCards?.projects.find((c) => c.key === pickedProject)?.title || 'this project'}`
+    outsideRevealed && todoFit(outsideRevealed, w.on, cards, tab === 'done') !== 'in'
+      ? `Showing a task outside ${
+          (w.on.project ? cards?.find((c) => c.key === w.on.project)?.title : '') || w.label
+        }`
       : null;
-  /** The keyboard to the Project select; if it has gone (no projects listed), the first filter, else the list. */
-  const focusProjectFilter = () => {
-    const target =
-      document.getElementById('todo-project') ??
-      filtersRef.current?.querySelector<HTMLElement>(
-        '[role="combobox"], [role="radio"][aria-checked="true"]',
-      ) ??
-      scrollRef.current;
-    target?.focus();
-  };
-  /** Filters the drawer by a row's project; the chip goes with the filter, so the keyboard goes to the Project select. */
-  const pickProject = (key: string) => {
-    setFilter({ ...filter, project: key });
-    requestAnimationFrame(focusProjectFilter);
+  /** A row's project chip opens that project's page (Working on is the only project filter now). */
+  const openProject = (key: string) => {
+    // A floating drawer covers the sheet: it makes way, as the Settings link below does.
+    if (modes.drawerOverlays) shellDispatch({ type: 'close-drawer' });
+    projectPageRequest.set(key);
+    openView('app:projects');
   };
   // "New to you" is worked out over every row, so a starred new to-do keeps its dot and is marked seen when
   // opened. Then the starred ones go to Favourites, the only place they show; new ones not starred go to
   // "New to you"; the rest are grouped by date.
   const fresh = tab === 'mine' ? newToYou(shown, me, seenMap, new Date()) : [];
   const freshKeys = new Set(fresh.map((t) => t.key));
-  const { favourites, rest } = splitFavouriteTodos(shown, favs);
-  const freshRows = favourites.length > 0 ? fresh.filter((t) => !favs.includes(t.key)) : fresh;
+  // Urgent tasks lead Mine and Open in one group of their own, and a task shows once: they are taken out of
+  // Pinned, "New to you", "Updated" and the date groups below (their rows still carry those dots and lines).
+  const urgentRows = tab === 'mine' || tab === 'open' ? shown.filter(isUrgent) : [];
+  const urgentKeys = new Set(urgentRows.map((t) => t.key));
+  const notUrgent = urgentKeys.size > 0 ? shown.filter((t) => !urgentKeys.has(t.key)) : shown;
+  const { favourites, rest } = splitFavouriteTodos(notUrgent, favs);
+  const freshRows = (favourites.length > 0 ? fresh.filter((t) => !favs.includes(t.key)) : fresh).filter(
+    (t) => !urgentKeys.has(t.key),
+  );
   // "Updated": tasks you hold that someone else changed since you looked, under "New to you", newest first. Like new
   // ones, a starred one stays in Pinned (with its dot and line) and the rest are not repeated in the groups below.
   const shownKeys = new Set(shown.map((t) => t.key));
   const updatedShown = tab === 'mine' ? changed.held.filter((h) => shownKeys.has(h.todo.key)) : [];
   const updatedById = new Map(updatedShown.map((h) => [h.todo.key, h.change]));
-  const updatedRows = updatedShown.filter((h) => !favs.includes(h.todo.key)).map((h) => h.todo);
+  const updatedRows = updatedShown
+    .filter((h) => !favs.includes(h.todo.key) && !urgentKeys.has(h.todo.key))
+    .map((h) => h.todo);
   const skipKeys = new Set([...freshRows, ...updatedRows].map((t) => t.key));
   const groups = groupTodos(skipKeys.size > 0 ? rest.filter((t) => !skipKeys.has(t.key)) : rest, todayIso());
   const updatedAsked = changed.asked.filter(({ todo }) =>
@@ -950,11 +982,13 @@ export function TodosDrawer() {
   const onStar = (todo: TodoItem, button: HTMLElement) => {
     rememberStar(todo.key, button);
     // Open the section the to-do moves to, so focus can follow it there.
-    const to = !favs.includes(todo.key)
-      ? 'favourites'
-      : freshKeys.has(todo.key)
-        ? 'new'
-        : groupTodos([todo], todayIso())[0]?.key;
+    const to = urgentKeys.has(todo.key)
+      ? 'urgent'
+      : !favs.includes(todo.key)
+        ? 'favourites'
+        : freshKeys.has(todo.key)
+          ? 'new'
+          : groupTodos([todo], todayIso())[0]?.key;
     if (to) setFold(to, true);
     void toggleFavouriteTodo(todo.key);
   };
@@ -967,8 +1001,12 @@ export function TodosDrawer() {
   };
   const clearFilters = () => {
     setFilter(EMPTY_FILTER);
-    if (pickedProject) clearPicked();
+    if (w.active) w.clear();
     // The button leaves with the "No to-dos match" panel: put the keyboard on a filter, now reset.
+    focusFilters();
+  };
+  /** The keyboard to the first filter (the kind switch, else the client select), else the list. */
+  const focusFilters = () => {
     const row = filtersRef.current;
     const filter =
       row?.querySelector<HTMLElement>('[role="combobox"]') ??
@@ -981,7 +1019,13 @@ export function TodosDrawer() {
     const keyboard = pressedByKeyboard();
     const id = held.todoId;
     keepTyped.current.add(id);
-    const shownOrder = [...favourites, ...freshRows, ...updatedRows, ...groups.flatMap((g) => g.items)]
+    const shownOrder = [
+      ...urgentRows,
+      ...favourites,
+      ...freshRows,
+      ...updatedRows,
+      ...groups.flatMap((g) => g.items),
+    ]
       .map((t) => t.key)
       .filter((k) => k === id || !heldById.has(k));
     const at = shownOrder.indexOf(id);
@@ -1077,7 +1121,7 @@ export function TodosDrawer() {
         )
       : tab === 'done'
         ? doneOrder(doneGroups)
-        : [...favourites, ...freshRows, ...updatedRows, ...groups.flatMap((g) => g.items)]
+        : [...urgentRows, ...favourites, ...freshRows, ...updatedRows, ...groups.flatMap((g) => g.items)]
             .map((t) => t.key)
             .filter((k) => !heldById.has(k));
 
@@ -1290,6 +1334,9 @@ export function TodosDrawer() {
     });
   };
 
+  /** Working on holds a project and this task is in it (not an urgent one shown from outside). */
+  const inWorkingProject = (t: { client?: string | null; projectMatch?: TodoItem['projectMatch'] }) =>
+    project !== null && todoFit(t, w.on, cards) === 'in';
   const row = (t: TodoItem, isFresh: boolean) => {
     const held = heldById.get(t.key);
     const change = updatedById.get(t.key);
@@ -1315,8 +1362,10 @@ export function TodosDrawer() {
         onOpened={opened}
         favourite={favs.includes(t.key)}
         onStar={onStar}
-        onProject={project ? undefined : pickProject}
-        showPlace={!project}
+        // Inside a project Working on holds, every such row is in it: the chip in the top bar says so once.
+        onProject={inWorkingProject(t) ? undefined : openProject}
+        showPlace={!inWorkingProject(t)}
+        outside={outsideOf(t)}
       />
     );
   };
@@ -1324,11 +1373,12 @@ export function TodosDrawer() {
   // The tools sit on the drawer above the list: only the list scrolls.
   // With a filter row the + icon closes it at the right end. With none, a labelled button on a row of its
   // own, right-aligned to line up with that +. Both primary: adding is the drawer's main action.
-  const showProject = (projectCards?.projects.length ?? 0) > 0 || pickedProject !== '';
-  const hasFilterRow = showKind || showClient || showProject;
-  // What the drawer is narrowed to, for the Asked tab's empty lines: the project, else the client.
-  const filterName = project
-    ? (labelForKey(project, projectCards?.projects, clients) ?? project)
+  const hasFilterRow = showKind || showClient || w.active;
+  // What the drawer is narrowed to, for the Asked tab's empty lines: Working on, else the client.
+  const filterName = w.active
+    ? project
+      ? (labelForKey(project, cards, clients) ?? w.label)
+      : w.label
     : active.client
       ? (clients.find((c) => c.slug === active.client)?.name ?? active.client)
       : '';
@@ -1401,7 +1451,7 @@ export function TodosDrawer() {
           className="drawer-tools todo-filters"
           ref={filtersRef}
           // The kind switch takes a line of its own whenever a select shares the row: three controls don't fit 296px.
-          data-stacked={showKind && (showClient || showProject) ? 'true' : undefined}
+          data-stacked={showKind && showClient ? 'true' : undefined}
         >
           {showKind ? (
             <Seg<TodoFilter['scope']>
@@ -1441,41 +1491,23 @@ export function TodosDrawer() {
               />
             </>
           ) : null}
-          {showProject ? (
-            <>
-              <label className="visually-hidden" htmlFor="todo-project">
-                Project
-              </label>
-              <SearchSelect
-                id="todo-project"
-                className="todo-client-pick"
-                value={active.project ?? ''}
-                disabled={pickedProject !== ''}
-                aria-describedby={pickedProject ? 'todo-project-why' : undefined}
-                options={[
-                  { value: '', label: 'All projects' },
-                  ...filterOptions(projectCards?.projects ?? [], clients),
-                ]}
-                recentKey="projects"
-                onChange={(value) => setFilter({ ...filter, project: value || null })}
-              />
-            </>
-          ) : null}
           {addToggle}
-          {pickedProject ? (
-            // The locked select shows the project; this says why, and Clear hands it back to the drawer.
-            // After the +, so the + keeps the end of the select's line and Tab runs select, +, Clear.
-            <span className="todo-project-why" id="todo-project-why">
-              Set by Working on (Home) ·{' '}
+          {w.active ? (
+            // What narrows the drawer, and the way out: Clear is the chip's ✕ (no Undo). After the +, so the +
+            // keeps the end of the select's line and Tab runs select, +, Clear.
+            <span className="todo-project-why" id="todo-working-on">
+              {w.label} only <span aria-hidden="true">·</span>{' '}
               <button
                 type="button"
                 className="btn"
                 data-variant="quiet"
                 data-size="small"
+                aria-label={`Clear ${w.label}`}
                 onClick={() => {
-                  clearPicked();
-                  // The button goes with the reason: the keyboard moves to the Project select, now free.
-                  requestAnimationFrame(focusProjectFilter);
+                  w.clear();
+                  // The button goes with the line: the keyboard moves to the first filter (the client select
+                  // comes back once Working on lets go).
+                  requestAnimationFrame(focusFilters);
                 }}
               >
                 Clear
@@ -1545,13 +1577,15 @@ export function TodosDrawer() {
                   projectMatch: t.projectMatch,
                 };
                 const chip = todoProjectChip(where, projectCards?.projects, clients);
-                // No words while a project filter is on: every row is in it, and the select says so once.
+                // No words while Working on holds a project the row is in: the chip in the top bar says so once.
+                const here = inWorkingProject(where);
                 return {
-                  chip,
-                  places: project ? [] : todoPlaceParts(where, projectCards?.projects, clients),
+                  chip: here ? null : chip,
+                  places: here ? [] : todoPlaceParts(where, projectCards?.projects, clients),
                 };
               }}
-              onProject={project ? undefined : pickProject}
+              onProject={openProject}
+              outside={outsideOf}
               updated={askedLines}
               onMarkSeen={() => {
                 markTodosLooked(askedLines.map(({ todo }): ChangeSubject => ({ kind: 'asked', todo })));
@@ -1582,12 +1616,13 @@ export function TodosDrawer() {
                   projectMatch: t.projectMatch,
                 };
                 const chip = todoProjectChip(where, projectCards?.projects, clients);
+                const here = project !== null && todoFit(where, w.on, cards, true) === 'in';
                 return {
-                  chip,
-                  places: project ? [] : todoPlaceParts(where, projectCards?.projects, clients),
+                  chip: here ? null : chip,
+                  places: here ? [] : todoPlaceParts(where, projectCards?.projects, clients),
                 };
               }}
-              onProject={project ? undefined : pickProject}
+              onProject={openProject}
               state={doneState}
               onRetry={() => void doneStore.refresh()}
               openKey={panel?.key ?? null}
@@ -1614,6 +1649,17 @@ export function TodosDrawer() {
             )
           ) : (
             <>
+              {urgentRows.length > 0 ? (
+                <Fold
+                  key="urgent"
+                  title="Urgent"
+                  count={urgentRows.length}
+                  open={foldOpen('urgent', true)}
+                  onToggle={(o) => setFold('urgent', o)}
+                >
+                  <ul className="drawer-list">{urgentRows.map((t) => row(t, freshKeys.has(t.key)))}</ul>
+                </Fold>
+              ) : null}
               {favourites.length > 0 ? (
                 <Fold
                   key="favourites"

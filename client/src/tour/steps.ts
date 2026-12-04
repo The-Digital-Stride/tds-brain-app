@@ -4,13 +4,13 @@ import { BRAND } from '../../../shared/brand.ts';
  * Bump to show the tour again to everyone who has finished or skipped an older one. Changing which steps
  * `TOUR_STEPS` has means a bump and a new `TOUR_HISTORY` line (steps.test.ts fails until both are done).
  */
-export const TOUR_VERSION = 7;
+export const TOUR_VERSION = 8;
 
 /**
  * The step ids each tour version walked through, newest last. steps.test.ts checks the current version's line
  * matches `TOUR_STEPS`, so a new step can't ship without everyone being shown the new tour once.
  * 1: the TDS Cortex launch. 2: Projects, Working on, Images and Documents, the Workbench and Home's cards.
- * 3: the cards step now points at Customise Home. 4: the cards step names the Recent cards. 5: the task-updates step. 6: the My day step (owners and scouts only; it is skipped for anyone without the rail item). 7: the timer step (same people; the bar itself only shows while a timer runs, so the step points at the My day rail item).
+ * 3: the cards step now points at Customise Home. 4: the cards step names the Recent cards. 5: the task-updates step. 6: the My day step (owners and scouts only; it is skipped for anyone without the rail item). 7: the timer step (same people; the bar itself only shows while a timer runs, so the step points at the My day rail item). 8: the Working on step points at the chip in the top bar of every sheet.
  */
 export const TOUR_HISTORY: Record<number, string> = {
   1: 'message,client,chats,todos,search,help',
@@ -20,6 +20,7 @@ export const TOUR_HISTORY: Record<number, string> = {
   5: 'message,working-on,client,projects,chats,todos,task-updates,workbench,library,cards,search,help',
   6: 'message,working-on,client,projects,chats,todos,task-updates,workbench,library,my-day,cards,search,help',
   7: 'message,working-on,client,projects,chats,todos,task-updates,workbench,library,my-day,timer,cards,search,help',
+  8: 'message,working-on,client,projects,chats,todos,task-updates,workbench,library,my-day,timer,cards,search,help',
 };
 
 /**
@@ -74,9 +75,9 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'working-on',
-    anchor: '.home-composer #pick-project',
+    anchor: '#working-on',
     title: 'What are you working on?',
-    text: 'Pick a project to see only its tasks and files, here and in Images and Documents. New chats start on its client.',
+    text: 'Pick a client, or a client and project, to see only its tasks and files, here and in Images and Documents. It stays in the top bar on every screen, and the cross clears it. Urgent tasks still show.',
   },
   {
     id: 'client',

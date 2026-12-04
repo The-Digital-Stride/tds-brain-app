@@ -628,8 +628,8 @@ export interface TodoFilter {
   /** A client slug, or null for every client. */
   client: string | null;
   /**
-   * Projects R1 (decision 11): a ProjectKey, or null/absent for every project. The app-wide picker's
-   * project takes this place while it holds one (callers pass it in), so it is never shown as a choice.
+   * Projects R1 (decision 11): a ProjectKey, or null/absent for every project. Release 2: the drawer no longer
+   * sets it (Working on is the one project filter, applied by `narrowToWorkingOn`); other callers may.
    */
   project?: string | null;
 }

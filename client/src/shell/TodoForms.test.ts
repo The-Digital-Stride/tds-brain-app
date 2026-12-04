@@ -132,6 +132,46 @@ describe('buildEditActions with a project', () => {
   });
 });
 
+describe('buildEditActions with Urgent', () => {
+  const build = (t: TodoItem, d: EditDraft, canUrgent: boolean) =>
+    buildEditActions(t, d, false, false, true, false, canUrgent);
+
+  it('sends an urgent action only when the box changed, only when the script knows urgent', () => {
+    const t = todo();
+    expect(build(t, draftOf(t, { urgent: true }), true)).toEqual([
+      { kind: 'urgent', id: 't1', urgent: true, expect: 'v1' },
+    ]);
+    // The same as it is now: nothing to send. An untouched box (absent) is unchanged too.
+    expect(build(t, draftOf(t, { urgent: false }), true)).toEqual([]);
+    expect(build(t, draftOf(t), true)).toEqual([]);
+    // An older script would ignore the action: it is never built without canUrgent.
+    expect(build(t, draftOf(t, { urgent: true }), false)).toEqual([]);
+  });
+
+  it('removes the mark with urgent: false, and keeps it when the box is left alone', () => {
+    const t = todo({ urgent: true });
+    expect(build(t, draftOf(t, { urgent: false }), true)).toEqual([
+      { kind: 'urgent', id: 't1', urgent: false, expect: 'v1' },
+    ]);
+    expect(build(t, draftOf(t), true)).toEqual([]);
+  });
+
+  it('comes after the project step and before a pass-on; a personal task sends its scope', () => {
+    const t = todo();
+    const actions = build(
+      t,
+      draftOf(t, { title: 'New', project: 'acme/site', urgent: true, assignee: 'jo' }),
+      true,
+    );
+    expect(kinds(actions)).toEqual(['edit', 'project', 'urgent', 'assignee']);
+    expect(actions[2]).not.toHaveProperty('expect');
+    const p = todo({ scope: 'personal', assignee: 'sam' });
+    expect(build(p, draftOf(p, { urgent: true }), true)).toEqual([
+      { kind: 'urgent', id: 't1', urgent: true, scope: 'personal', expect: 'v1' },
+    ]);
+  });
+});
+
 describe('todoProjectValue', () => {
   it('reads the key for a key, legacy or missing match, and nothing for the rest or an older server', () => {
     expect(todoProjectValue({ projectMatch: { how: 'legacy', key: 'a/b' } })).toBe('a/b');

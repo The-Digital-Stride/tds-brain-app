@@ -13,9 +13,9 @@ import {
   LibraryTools,
   neighbourId,
   OutsideProjectNote,
-  ProjectDroppedNotice,
   SelectionBar,
   useDeleteFocus,
+  WorkingOnLine,
 } from './parts.tsx';
 import type { UploadStatus } from './upload.tsx';
 import { selectionWords } from './words.ts';
@@ -101,13 +101,11 @@ export interface LibraryBrowserProps {
   onView(patch: Partial<View>): void;
   data: Omit<LibraryData, 'scopes' | 'project' | 'scope' | 'scopeName'> &
     Partial<Pick<LibraryData, 'scope' | 'scopeName'>>;
-  /** Whose library and which project. Left out, neither control is drawn. */
+  /** Whose library. Left out, the control is not drawn. */
   pickers?: {
     scopes: LibraryData['scopes'];
     scope: string;
     onScope(scope: string): void;
-    project: string;
-    onProject(project: string): void;
   };
   /** Drawn first among the app's own controls (e.g. a Kind switch). */
   lead?: ReactNode;
@@ -278,8 +276,6 @@ export function LibraryBrowser({
           onScope={pickers?.onScope}
           query={view.query}
           onQuery={(query) => onView({ query })}
-          project={pickers?.project ?? ''}
-          onProject={pickers?.onProject}
           searchLabel={spec.words.searchLabel}
           placeholder={spec.words.placeholder}
           lead={lead}
@@ -303,8 +299,8 @@ export function LibraryBrowser({
           )}
           {actions}
         </LibraryTools>
-        {pickers && !nested ? <OutsideProjectNote item={view.current ?? null} /> : null}
-        {nested ? null : <ProjectDroppedNotice returnFocusId={pickers ? `${spec.id}-scope` : undefined} />}
+        {pickers && !nested ? <WorkingOnLine scope={pickers.scope} onBack={pickers.onScope} /> : null}
+        {pickers && !nested ? <OutsideProjectNote item={view.current ?? null} scope={pickers.scope} /> : null}
 
         {formats ? (
           <div className="lib-filter">

@@ -153,15 +153,11 @@ describe('LibraryBrowser', () => {
     expect(screen.getByRole('button', { name: 'Open Beta' })).toBeTruthy();
   });
 
-  it('draws the library and project controls only with pickers', () => {
+  it('draws the library control only with pickers', () => {
     const { unmount } = render(<Host />);
     expect(screen.queryByText('Library')).toBeNull();
     unmount();
-    render(
-      <Host
-        pickers={{ scopes: SCOPES, scope: 'personal', onScope: () => {}, project: '', onProject: () => {} }}
-      />,
-    );
+    render(<Host pickers={{ scopes: SCOPES, scope: 'personal', onScope: () => {} }} />);
     expect(screen.getByText('Library')).toBeTruthy();
   });
 

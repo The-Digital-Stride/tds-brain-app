@@ -11,8 +11,8 @@ import { SearchSelect } from '../shell/SearchSelect.tsx';
 import { SheetBar } from '../shell/SheetBar.tsx';
 import { useShell } from '../shell/ShellProvider.tsx';
 import { useOpenPageAfterTurn } from '../shell/useOpenPageAfterTurn.ts';
-import { placeName } from '../shell/words.ts';
 import { currentStep } from '../state/blocks.ts';
+import { chatPlaceWords } from '../state/chat-project.ts';
 import { type ChatItem, COMPACTING_LINE, initialChatState, pendingCard } from '../state/chat-reducer.ts';
 import { projectPageRequest } from '../state/client-choice.ts';
 import { closeConfirmText, isClearCommand, needsCloseConfirm } from '../state/close.ts';
@@ -213,7 +213,8 @@ export function ChatView({ placement = 'sheet' }: { placement?: 'sheet' | 'drawe
   // A chat that has ended is not blocked: the next message reopens it (store `send`).
   const working = state === 'working' || state === 'starting';
   const step = currentStep(chat.items.filter((i) => i.kind === 'tool'));
-  const clientName = live?.client ? placeName(live.client, clients) : null;
+  // "Client · Project", the same words the unsent chat showed (not the client alone).
+  const place = chatPlaceWords(live?.client, live?.project, clients, projectList?.projects) || null;
 
   // After an answer, focus goes to the next card if one is waiting (it takes focus as it
   // appears), else back to the message box.
@@ -262,7 +263,8 @@ export function ChatView({ placement = 'sheet' }: { placement?: 'sheet' | 'drawe
     <ChatDrawerHead
       headingId={headingId}
       title={title}
-      chip={clientName}
+      chip={place}
+      chipTip={place}
       save={sdkId !== null && savingNow === sdkId ? null : saveButton}
       onFullScreen={toFullScreen}
       onHide={hideChatDrawer}
@@ -281,8 +283,12 @@ export function ChatView({ placement = 'sheet' }: { placement?: 'sheet' | 'drawe
         drawerHead
       ) : (
         <SheetBar crumb="Chats" title={title} panel="Files and details">
-          {/* With no client the chip is left out; the panel's Details says so. */}
-          {clientName ? <span className="chip">{clientName}</span> : null}
+          {/* With no client or project the chip is left out; the panel's Details says so. */}
+          {place ? (
+            <span className="chip" data-tip={place}>
+              {place}
+            </span>
+          ) : null}
           {saveButton}
           {confirming ? (
             <Confirm

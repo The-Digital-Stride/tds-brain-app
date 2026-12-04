@@ -190,6 +190,21 @@ describe('starting from Working on', () => {
     working('client:northwind');
     expect(pickerText('Chat for')).toBe('Acme Heating · Site rebuild');
   });
+
+  it('a chat opened from a task with no client or project starts on Auto, not on Working on', async () => {
+    working('client:northwind', '');
+    await open({ todoId: 'todo/loose.md', draft: 'Look at this task' });
+    expect(pickerText('Chat for')).toBe('Auto');
+    // And it stays on Auto when Working on changes underneath it.
+    working('client:acme', 'acme/site');
+    expect(pickerText('Chat for')).toBe('Auto');
+  });
+
+  it('a chat opened with no task still follows Working on', async () => {
+    working('client:northwind');
+    await open({ draft: 'Hello' });
+    expect(pickerText('Chat for')).toBe('Northwind');
+  });
 });
 
 describe('a hand pick', () => {

@@ -2427,6 +2427,19 @@ function urgentValue(value) {
   return value;
 }
 
+// The lines of `before` that `after` no longer has (a multiset difference, order kept).
+function removedLines(before, after) {
+  const left = new Map();
+  for (const line of after.split('\n')) left.set(line, (left.get(line) || 0) + 1);
+  const out = [];
+  for (const line of before.split('\n')) {
+    const n = left.get(line) || 0;
+    if (n > 0) left.set(line, n - 1);
+    else out.push(line);
+  }
+  return out;
+}
+
 // Whether a frontmatter value marks the to-do urgent: "true" in any case (quotes already taken off).
 function isUrgentText(value) {
   return typeof value === 'string' && value.trim().toLowerCase() === 'true';
@@ -2440,10 +2453,24 @@ function urgent(body, res) {
   const scope = scopeValue(body.scope, 'scope');
   const todo = openTodo(dirOfScope(scope), file, expectOf(body), true);
   const before = foldText(todo.text, file);
-  // The last copy, as every reader takes it.
-  if (isUrgentText(parseFrontmatter(before).frontmatter.urgent) !== want) {
-    const words = want ? 'marked it urgent' : 'removed the urgent mark';
-    writeLogged(todo, file, before, setFrontmatterLines(before, [['urgent', want ? 'true' : null]]), autoEntry(logActor(body), words));
+  if (want) {
+    // The last copy, as every reader takes it.
+    if (!isUrgentText(parseFrontmatter(before).frontmatter.urgent)) {
+      writeLogged(todo, file, before, setFrontmatterLines(before, [['urgent', 'true']]), autoEntry(logActor(body), 'marked it urgent'));
+    }
+  } else {
+    // Decided by what removing every urgent line would take out, not by this script's reader: a hand-written
+    // form other readers take as true (`urgent : true`, a value on the next indented line, a block scalar) must
+    // still come off. Lines that never said true (`urgent: false`) are left alone and nothing is logged.
+    // When this script's reader sees a plain value it understands (`urgent: false`, or a union merge whose last
+    // copy is false), that value is the answer, as for every reader.
+    const seen = parseFrontmatter(before).frontmatter.urgent;
+    const unreadable = seen === undefined || /^\s*([|>][-+0-9]*)?\s*$/.test(String(seen));
+    const after = setFrontmatterLines(before, [['urgent', null]]);
+    const was = isUrgentText(seen) || (unreadable && /\btrue\b/i.test(removedLines(before, after).join('\n')));
+    if (after !== before && was) {
+      writeLogged(todo, file, before, after, autoEntry(logActor(body), 'removed the urgent mark'));
+    }
   }
   res.json({ ok: true, file, urgent: want });
 }

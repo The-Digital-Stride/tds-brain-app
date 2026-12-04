@@ -128,6 +128,23 @@ describe('the line that says what narrows the library', () => {
     expect(screen.queryByText(/only ·/)).toBeNull();
   });
 
+  it('puts the keyboard on the chip when Clear (which leaves with its line) is pressed', async () => {
+    const chip = document.createElement('button');
+    chip.id = 'working-on';
+    document.body.append(chip);
+    try {
+      projectChoice.set(rebuildKey as never);
+      host();
+      const clear = await screen.findByRole('button', { name: /^Clear / });
+      clear.focus();
+      fireEvent.click(clear);
+      expect(screen.queryByRole('button', { name: /^Clear / })).toBeNull();
+      expect(document.activeElement).toBe(chip);
+    } finally {
+      chip.remove();
+    }
+  });
+
   it('says nothing for a client alone, or when Working on is off', async () => {
     projectChoice.set('' as never);
     clientChoice.set('client:acme');

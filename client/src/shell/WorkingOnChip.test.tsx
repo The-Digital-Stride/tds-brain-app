@@ -72,6 +72,19 @@ describe('WorkingOnChip in the sheet bar', () => {
     expect(screen.queryByRole('button', { name: /Undo/ })).toBeNull();
   });
 
+  it('after the cross, the keyboard is on the chip button, and the chip does not claim to be expanded', () => {
+    renderBar();
+    act(() => workOnProject('acme/site'));
+    const chip = screen.getByRole('button', { name: /Working on:/ });
+    expect(chip.hasAttribute('aria-expanded')).toBe(false);
+    const cross = screen.getByRole('button', { name: /Stop working on/ });
+    cross.focus();
+    fireEvent.click(cross);
+    expect(screen.queryByRole('button', { name: /Stop working on/ })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Working on:\s*All work/ }));
+    expect((document.activeElement as HTMLElement).id).toBe('working-on');
+  });
+
   it('pressing it opens one picker: All work, clients and projects; choosing a client sets it alone', () => {
     renderBar();
     fireEvent.click(screen.getByRole('button', { name: /Working on:/ }));

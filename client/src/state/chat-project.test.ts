@@ -275,6 +275,14 @@ describe('chatScope', () => {
     });
     expect(scope({ presetClient: null, workingOn: w })).toMatchObject({ client: NONE, source: 'preset' });
   });
+  it('a task chat with no client or project is a preset on Auto, so Working on does not seed it', () => {
+    const w = { client: 'client:acme', project: '' as const };
+    expect(scope({ presetClient: AUTO, workingOn: w })).toMatchObject({
+      project: NO_PROJECT,
+      client: AUTO,
+      source: 'preset',
+    });
+  });
   it('a personal project is No client and is still sent', () => {
     const v = scope({ presetProject: 'personal/diary', presetClient: null });
     expect(v).toMatchObject({ project: 'personal/diary', client: NONE });

@@ -108,7 +108,6 @@ export function WorkingOnChip() {
             id={WORKING_ON_ID}
             className="wo-btn"
             title={full}
-            aria-expanded={false}
             onClick={() => setPicking(true)}
           >
             <span className="wo-prefix">Working on:</span>
@@ -119,7 +118,11 @@ export function WorkingOnChip() {
               type="button"
               className="icon-btn wo-clear"
               aria-label={`Stop working on ${w.label}`}
-              onClick={() => w.clear()}
+              onClick={() => {
+                w.clear();
+                // The ✕ leaves with Working on: the keyboard goes to the chip's own button.
+                document.getElementById(WORKING_ON_ID)?.focus();
+              }}
             >
               <Icon name="close" size={14} />
             </button>

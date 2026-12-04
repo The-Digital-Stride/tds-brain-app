@@ -105,6 +105,31 @@ describe('v0.8: urgent', () => {
     expect(b.sha('todo/a.md')).toBe(before);
   });
 
+  it('takes off hand-written forms the app reads as urgent (space before the colon, value on the next line, block scalar)', () => {
+    const forms = [
+      TASK.replace(
+        'source: added with the todo skill\n',
+        'source: added with the todo skill\nurgent : true\n',
+      ),
+      TASK.replace(
+        'source: added with the todo skill\n',
+        'source: added with the todo skill\nurgent:\n  true\n',
+      ),
+      TASK.replace(
+        'source: added with the todo skill\n',
+        'source: added with the todo skill\nurgent: |\n  true\n',
+      ),
+    ];
+    for (const text of forms) {
+      b.put('todo/a.md', text);
+      expect(urgentOf('todo/a.md')).toBe(true);
+      expect(mark(false).json).toMatchObject({ ok: true, urgent: false });
+      expect(urgentOf('todo/a.md')).toBe(false);
+      expect(entries().map((e) => e.text)).toEqual(['removed the urgent mark']);
+      expect(b.read('todo/a.md')).toBe(TASK);
+    }
+  });
+
   it('reads "true" in any case and in quotes as urgent', () => {
     for (const value of ['TRUE', '"true"', "'True'"]) {
       b.put('todo/a.md', TASK.replace('created: 2026-11-01\n', `created: 2026-11-01\nurgent: ${value}\n`));

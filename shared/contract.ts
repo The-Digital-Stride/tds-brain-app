@@ -1030,6 +1030,7 @@ export interface BrainReaders {
     kind: LibraryKind,
     project: ProjectKey | undefined,
     identity: Identity,
+    scope?: string,
   ): Promise<LibraryRecentResponse>;
   /**
    * The files this person changed (git authorship plus uncommitted files), for `lastMine` on project cards.
@@ -2574,17 +2575,21 @@ export interface MyChanges {
 
 /** At most this many files a Home Recent card can hold (plan 2026-11-25-home-recent-cards). */
 export const LIBRARY_RECENT_MAX = 20;
+/** The shape of a library scope id ("client:acme", "personal", "shared:templates"): no slashes, at most 200 characters. */
+export const LIBRARY_SCOPE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,199}$/;
 
 /**
- * `GET /api/library/recent?kind=image|doc[&project=<ProjectKey>]` → LibraryRecentResponse. Read-only. The files
+ * `GET /api/library/recent?kind=image|doc[&project=<ProjectKey>][&scope=<library scope id>]` → LibraryRecentResponse. Read-only. The files
  * of one kind this person changed (their name on the brain's git history, plus uncommitted files), across every
  * client and shared scope; personal-scope files are never listed (private titles stay off screen unasked).
  * Newest change of theirs first (not file time), ties by path, at most
  * LIBRARY_RECENT_MAX. With `project`, only files whose `item.projects` holds that key, filtered before the cap;
- * with no project index, no files. Same listing gathering as search: cached listings even past freshness
+ * with no project index, no files. With `scope` (e.g. "client:acme"), only that library's files, also before the cap
+ * (Working on a client alone); older servers ignore it, so the client keeps its own filter too. Same listing gathering as search: cached listings even past freshness
  * (refreshing behind), cold scopes built three at a time within the search budget, then `partial: true`.
  * Items carry `projects` like search hits. When the history can't be read: `files: []`, `partial: true`, never
- * the team's files. Bad `kind`, or a `project` failing PROJECT_KEY_PATTERN → 400 `bad-request`.
+ * the team's files. Bad `kind`, a `project` failing PROJECT_KEY_PATTERN, or a `scope` that is not a plain scope id
+ * (LIBRARY_SCOPE_ID_PATTERN) → 400 `bad-request`.
  */
 export interface LibraryRecentResponse {
   files: LibrarySearchHit[];

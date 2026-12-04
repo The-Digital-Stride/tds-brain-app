@@ -61,6 +61,7 @@ import {
   type HomeShortcut,
   homeShortcutKey,
   type Identity,
+  LIBRARY_SCOPE_ID_PATTERN,
   LIBRARY_SEARCH_QUERY,
   type LibraryFile,
   type LibraryItemsResponse,
@@ -2751,6 +2752,10 @@ async function libraryRoute(
     if (project !== null && !isProjectKey(project)) {
       throw new HttpError(400, 'bad-request', 'That project was not understood.');
     }
+    const scope = url.searchParams.get('scope');
+    if (scope !== null && !LIBRARY_SCOPE_ID_PATTERN.test(scope)) {
+      throw new HttpError(400, 'bad-request', 'That library was not understood.');
+    }
     const recent = ctx.brain.libraryRecent;
     const empty: LibraryRecentResponse = { files: [], partial: false };
     const who = recent ? await safe(ctx.brain.identity(), UNKNOWN_IDENTITY) : UNKNOWN_IDENTITY;
@@ -2764,6 +2769,7 @@ async function libraryRoute(
               kind === 'doc' ? 'document' : 'image',
               (project ?? undefined) as ProjectKey | undefined,
               who,
+              scope ?? undefined,
             ),
             empty,
           )

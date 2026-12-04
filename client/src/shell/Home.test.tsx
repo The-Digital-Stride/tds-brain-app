@@ -1666,6 +1666,39 @@ describe('Home: recent cards', () => {
       expect(askedFor('northwind/site').length).toBeGreaterThan(0);
     });
 
+    it('asks the server for the client when Working on is a client alone, and still filters for an older server', async () => {
+      setChoice({ client: 'client:acme', project: '' });
+      api.libraryRecent.mockImplementation(async (k: string) => ({
+        files:
+          k === kind
+            ? [
+                {
+                  ...rfile('o1', 'Northwind file', kind),
+                  scope: { id: 'client:northwind', name: 'Northwind' } as unknown as LibraryScope,
+                },
+                rfile('a1', 'Acme file', kind),
+              ]
+            : [],
+        partial: false,
+      }));
+      await renderHome();
+      expect(await card(name).findByText('Acme file')).toBeTruthy();
+      expect(card(name).queryByText('Northwind file')).toBeNull();
+      expect(
+        api.libraryRecent.mock.calls.filter(
+          (c) => c[0] === kind && c[1] === undefined && c[2] === 'client:acme',
+        ).length,
+      ).toBeGreaterThan(0);
+    });
+
+    it('asks for the project, not the client, when a project is set too', async () => {
+      withProject();
+      projectChoice.set('northwind/site');
+      await renderHome();
+      await waitFor(() => expect(askedFor('northwind/site').length).toBeGreaterThan(0));
+      expect(askedFor('northwind/site').every((c) => c[2] === undefined)).toBe(true);
+    });
+
     it('makes no request while hidden', async () => {
       api.bootstrap.mockResolvedValue({
         ...boot,

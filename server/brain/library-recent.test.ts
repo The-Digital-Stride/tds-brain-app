@@ -78,6 +78,18 @@ describe('library recent', () => {
     expect(r.files[0]?.item.projects).toEqual(['acme/web']);
   });
 
+  it('filters by library before the cap', async () => {
+    const files: Record<string, number> = {};
+    for (let i = 0; i < 25; i++) files[`clients/northwind/n${i}.md`] = 5000 + i;
+    files['clients/acme/old.md'] = 100;
+    const l = lib(brain(files));
+    expect(names(await l.recent('document', undefined, undefined, 'client:acme'))).toEqual(['old.md']);
+    expect((await l.recent('document')).files.map((f) => f.item.name)).not.toContain('old.md');
+    expect(names(await l.recent('document', undefined, undefined, 'client:nobody'))).toEqual([]);
+    // Personal files stay unlisted even when asked for by id.
+    expect(names(await l.recent('document', undefined, undefined, 'personal'))).toEqual([]);
+  });
+
   it('answers no files for a project when there is no project index', async () => {
     const l = lib(brain({ 'clients/acme/a.md': 1000 }));
     expect((await l.recent('document', 'acme/web')).files).toEqual([]);

@@ -7,7 +7,7 @@ import { StateNote } from '../../shell/StateNote.tsx';
 import { UndoLine } from '../../shell/UndoLine.tsx';
 import { useProjectChoice } from '../../state/client-choice.ts';
 import { useProjects } from '../../state/projects.ts';
-import { useWorkingOn, workingOnLabel } from '../../state/working-on.ts';
+import { focusWorkingOnChip, useWorkingOn, workingOnLabel } from '../../state/working-on.ts';
 import { useStore } from '../../store.tsx';
 import { useCopy } from './copy.ts';
 import { FIRST_SHOWN } from './library.ts';
@@ -68,7 +68,11 @@ export function WorkingOnLine({
         className="btn"
         data-variant="quiet"
         data-size="small"
-        onClick={working.clear}
+        onClick={() => {
+          working.clear();
+          // The line goes with it: the keyboard moves to the chip.
+          focusWorkingOnChip();
+        }}
         aria-label={`Clear ${working.label}`}
       >
         Clear

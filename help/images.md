@@ -41,12 +41,10 @@ Images shows the pictures in the Brain that you're allowed to see. You can brows
 - Pictures go in the chosen client's images folder. A PDF or other document goes to [Documents](help:documents) instead, and the message tells you.
 - In **My personal files**, uploads stay on this Mac only.
 - Anyone on the team can upload. You can't drag files in.
-- The project list shows only the chosen client's projects.
-- With **Working on** set, opening a picture from another project keeps it set. A line says the picture is outside that project.
-- Moving to another client clears Working on, because its project belongs to the old client. Press **Undo** to go back.
+- Images has no project filter of its own. **Working on**, in the top bar, is the only one. A line says "{name} only" and has a **Clear** button.
+- Pick another client here and you can browse freely. **Working on** stays as it was. A line says "Outside Working on" and has a **Back to** button.
+- If you pick **Working on** again, Images follows it.
 - You only see what your role lets you see.
-- You can download any picture.
-- Very large libraries may not list every file.
 - To delete a picture, point at it and press its bin. It's kept for 30 days. See [Deleting files](help:deleting-files).
 - The buttons in steps 5 and 6 appear once you tick a picture. With one picture ticked, they say **Ask Claude about it** and **Copy file path**.
 

@@ -39,9 +39,9 @@ Documents shows the files in the Brain that you're allowed to see. You can brows
 - **Upload** opens your file chooser. Pick up to 10 files, 32 MB each: pictures, PDF, Word, Excel, PowerPoint, CSV, Markdown or text.
 - Files are saved in the chosen client's library. In **My personal files**, they stay on this Mac only.
 - Anyone on the team can upload. You can't drag files in.
-- The project list shows only the chosen client's projects.
-- With **Working on** set, opening a file from another project keeps it set. A line says the file is outside that project.
-- Moving to another client clears Working on, because its project belongs to the old client. Press **Undo** to go back.
+- Documents has no project filter of its own. **Working on**, in the top bar, is the only one. A line says "{name} only" and has a **Clear** button.
+- Pick another client here and you can browse freely. **Working on** stays as it was. A line says "Outside Working on" and has a **Back to** button.
+- If you pick **Working on** again, Documents follows it.
 - You only see what your role lets you see.
 - PDFs, text, Markdown and web pages open inside the app.
 - Very large libraries may not list every file.

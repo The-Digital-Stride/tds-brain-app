@@ -1326,15 +1326,27 @@ describe('library routes', () => {
     } as unknown as RouteContext;
     expect(json(await call(ctx, `${ROUTES.libraryRecent}?kind=doc&project=acme/web`))).toEqual(answer);
     await call(ctx, `${ROUTES.libraryRecent}?kind=image`);
+    await call(ctx, `${ROUTES.libraryRecent}?kind=doc&scope=client:acme`);
     expect(asked).toEqual([
-      ['document', 'acme/web', me],
-      ['image', undefined, me],
+      ['document', 'acme/web', me, undefined],
+      ['image', undefined, me, undefined],
+      ['document', undefined, me, 'client:acme'],
     ]);
   });
 
   it('refuses a bad recent kind or project, and any method but GET', async () => {
     const { ctx } = setup();
-    for (const qs of ['', 'kind=video', 'kind=document', 'kind=doc&project=..%2Fx', 'kind=doc&project=']) {
+    for (const qs of [
+      '',
+      'kind=video',
+      'kind=document',
+      'kind=doc&project=..%2Fx',
+      'kind=doc&project=',
+      'kind=doc&scope=',
+      'kind=doc&scope=..%2Fclients',
+      'kind=doc&scope=client:a%2Fb',
+      `kind=doc&scope=client:${'a'.repeat(250)}`,
+    ]) {
       const sent = await call(ctx, `${ROUTES.libraryRecent}?${qs}`);
       expect(sent.status, qs).toBe(400);
       expect(json(sent).error.code).toBe('bad-request');
@@ -1344,6 +1356,9 @@ describe('library routes', () => {
     );
     expect(json(await call(ctx, `${ROUTES.libraryRecent}?kind=doc&project=%20`)).error.message).toBe(
       'That project was not understood.',
+    );
+    expect(json(await call(ctx, `${ROUTES.libraryRecent}?kind=doc&scope=%20`)).error.message).toBe(
+      'That library was not understood.',
     );
     expect((await call(ctx, `${ROUTES.libraryRecent}?kind=image`, 'POST')).status).toBe(405);
   });

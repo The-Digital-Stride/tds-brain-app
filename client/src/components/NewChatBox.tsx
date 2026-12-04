@@ -59,7 +59,13 @@ export function NewChatBox({
   const byHand = activeChat.kind === 'new' && picked?.key === activeChat.key;
   const view = chatScope({
     presetProject: activeChat.kind === 'new' ? (activeChat.project ?? null) : null,
-    presetClient: activeChat.kind === 'new' ? activeChat.client : undefined,
+    // A chat opened from a task is preset: with no client of its own it starts on Auto, never on Working on.
+    presetClient:
+      activeChat.kind === 'new'
+        ? activeChat.client === undefined && activeChat.todoId
+          ? AUTO
+          : activeChat.client
+        : undefined,
     workingOn,
     picks: byHand ? picked?.picks : activeChat.kind === 'new' ? activeChat.picks : undefined,
     cards,

@@ -127,6 +127,15 @@ export function workOnProject(key: ProjectKey): void {
   setWorkingOn({ client: clientForProject(key), project: key });
 }
 
+/**
+ * Puts the keyboard on the chip's button (id `working-on`), which stays when Working on is cleared. Called right
+ * after a Clear whose own button leaves with the line it was in, so focus is not dropped onto the page. Does
+ * nothing when no chip is on screen.
+ */
+export function focusWorkingOnChip(): void {
+  document.getElementById(WORKING_ON_ID)?.focus();
+}
+
 /** Turns Working on off and announces "Working on {label} cleared" through the chip's status region. */
 export function clearWorkingOn(label: string): void {
   setNotice(`Working on ${label} cleared`);

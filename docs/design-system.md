@@ -311,7 +311,12 @@ named here or it isn't one.
 | Cancel | leave without doing it | |
 | Clear filters | a button, everywhere | Show all projects, a Clear link |
 | Clear {project} | undo a picked project, next to Clear filters; the accessible name everywhere | |
-| Clear | the visible label where the project is named just before it: "{project} only · Clear" on Home cards, "Set by Working on (Home) · Clear" in the libraries and the Tasks drawer; its accessible name is "Clear {project}" | |
+| Clear | the visible label where the project is named just before it: "{project} only · Clear" on Home cards, in the libraries and in the Tasks drawer; its accessible name is "Clear {project}" | |
+| Working on | the one app-wide chip in the top bar ("Working on: All work" when off; its ✕ is "Stop working on {label}"); the only project filter | Project filter, Filter to this project |
+| Work on this project | the button on a project page that sets Working on (then "Working on this project"), and the search row | Filter to this project |
+| Outside Working on · Back to {client} | the library line when it browses another client than Working on | |
+| Urgent | the task flag, its checkbox and badge; urgent tasks sit in one group on top and show whatever Working on says | High priority |
+| Chat for | the one picker of a new chat: clients and "Client · Project" pairs | Project, Client |
 | Hide chat | the X on the chat drawer (the chat keeps running) | |
 | Mark as done | complete a task | Mark done |
 | New … / Add … | new: a top-level thing; add: into a list or parent | |
@@ -661,8 +666,9 @@ Chats drawer. Loading, empty and failed lines are `StateNote`; a re-read keeps t
 `.composer-scope` holds pickers only, never loose text. Each is a `.scope-field`: a small visible label and a
 `SearchSelect`.
 
-- **Home's own new chat:** "Working on" (app-wide: it narrows Home's task and file cards, Tasks, Images and Documents; not search) then
-  "Chat for".
+- **Every new chat:** one "Chat for" picker (Auto, No client, each client, then "Client · Project" pairs). It starts from
+  Working on, the chip in the top bar (app-wide: it narrows Home's task and file cards, Tasks, Images and Documents; not search),
+  and changing it never changes Working on.
 - **A chat opened for a project** (a project's page, a task in a project, anything in the drawer): "Project"
   in the first place, filled in and bound to that chat only ("No project", then every live project under its
   client), then "Chat for". Starting a chat never sets "Working on". When such a chat is on Home and

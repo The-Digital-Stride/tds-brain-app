@@ -8,7 +8,7 @@ benefit: Get anywhere in a few key presses, without hunting through drawers.
 roles: all
 related: [keyboard-shortcuts, home, getting-help]
 since: 0.38.0
-reviewed: 2026-11-25
+reviewed: 2026-12-04
 ---
 
 ## What it does
@@ -34,7 +34,7 @@ reviewed: 2026-11-25
 
 - With nothing typed, the box shows places to go and a few of your own tasks and chats.
 - Each group shows its best six matches.
-- Picking a client starts a new chat for that client. Each project shows two rows. **Open project** opens it. **Filter to this project** sets **Working on** to it on Home. You can find a project by its code too.
+- Picking a client starts a new chat for that client. Each project shows two rows. **Open project** opens it. **Work on this project** sets **Working on** to it. You can find a project by its code too.
 - Owners and scouts also get a **Skills** group, with their pinned skills shown before they type. Picking a skill starts a chat with it.
 - **Help** is here too, and help pages show in the results.
 - The slash key needs **Single-key shortcuts** switched on in Settings (**General** tab). **⌘K** works everywhere except an open file. Press Esc to close the file first.

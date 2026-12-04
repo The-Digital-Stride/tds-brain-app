@@ -118,10 +118,18 @@ type RecentFiles = {
  * stay while a new request for the same project runs, and a `partial` answer is asked again every second, up to
  * five more times.
  */
-function useRecentFiles(kind: LibraryKind, project: string, hidden: boolean, libraryVersion: number) {
+function useRecentFiles(
+  kind: LibraryKind,
+  project: string,
+  scope: string,
+  hidden: boolean,
+  libraryVersion: number,
+) {
+  // What was asked for: a project's key, else a client's library id (Working on a client alone), else everything.
+  const place = project || scope;
   const [state, setState] = useState<RecentFiles>({
     files: null,
-    project,
+    project: place,
     failed: false,
     waiting: false,
     complete: false,
@@ -133,20 +141,26 @@ function useRecentFiles(kind: LibraryKind, project: string, hidden: boolean, lib
     let timer: ReturnType<typeof setTimeout> | undefined;
     const attempt = (retried: number) => {
       Promise.resolve()
-        .then(() => api.libraryRecent(kind, project || undefined))
+        .then(() => api.libraryRecent(kind, project || undefined, project ? undefined : scope || undefined))
         .then((r) => {
           if (!current) return;
           const again = r.partial === true && retried < ASYNC_RETRIES;
-          setState({ files: r.files ?? [], project, failed: false, waiting: again, complete: !r.partial });
+          setState({
+            files: r.files ?? [],
+            project: place,
+            failed: false,
+            waiting: again,
+            complete: !r.partial,
+          });
           if (again) timer = setTimeout(() => attempt(retried + 1), ASYNC_RETRY_MS);
         })
         .catch(() => {
           if (!current) return;
           // Another project's rows are not kept under this one.
           setState((s) =>
-            s.project === project
+            s.project === place
               ? { ...s, failed: true, waiting: false }
-              : { files: null, project, failed: true, waiting: false, complete: false },
+              : { files: null, project: place, failed: true, waiting: false, complete: false },
           );
         });
     };
@@ -155,10 +169,10 @@ function useRecentFiles(kind: LibraryKind, project: string, hidden: boolean, lib
       current = false;
       clearTimeout(timer);
     };
-  }, [kind, project, hidden, libraryVersion]);
-  // Rows kept from another project are not shown under this one.
-  const mine = state.project === project ? state.files : null;
-  const here = state.project === project;
+  }, [kind, project, scope, hidden, libraryVersion]);
+  // Rows kept from another project (or library) are not shown under this one.
+  const here = state.project === place;
+  const mine = here ? state.files : null;
   return {
     files: mine,
     failed: here && state.failed,
@@ -255,8 +269,11 @@ export function Home() {
 
   const recentDocsHidden = !isShown('recent-documents', homeHidden);
   const recentImagesHidden = !isShown('recent-images', homeHidden);
-  const recentDocs = useRecentFiles('document', project, recentDocsHidden, libraryVersion);
-  const recentImages = useRecentFiles('image', project, recentImagesHidden, libraryVersion);
+  // A client alone is narrowed on the server, before its 20-file cut; the rows are filtered again below for
+  // an older server that ignores it.
+  const recentScope = w.active ? w.on.client : '';
+  const recentDocs = useRecentFiles('document', project, recentScope, recentDocsHidden, libraryVersion);
+  const recentImages = useRecentFiles('image', project, recentScope, recentImagesHidden, libraryVersion);
 
   // Each card's star keeps focus when its row moves or goes (a favourite taken off leaves the card).
   const todoCard = useRef<HTMLElement>(null);
@@ -483,7 +500,8 @@ export function Home() {
     nouns: [string, string];
     empty: [string, string];
   }) => {
-    // The server narrows to a project; a client alone is narrowed here, by the library each file is in.
+    // The server narrows to a project or a client; an older server doesn't, so a client alone is also narrowed
+    // here, by the library each file is in.
     const rows = (c.list.files ?? [])
       .filter((f) => project !== '' || !w.active || f.scope.id === w.on.client)
       .slice(0, RECENT_MAX);

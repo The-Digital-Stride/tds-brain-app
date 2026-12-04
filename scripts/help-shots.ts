@@ -51,6 +51,7 @@ const FROZEN = '2026-11-20T09:30:00.000Z';
 const VIEWPORT = { width: 1000, height: 760 };
 const VIEWPORTS: Record<string, { width: number; height: number }> = {
   'chats-drawer': { width: 1000, height: 420 },
+  'working-on': { width: 1000, height: 300 },
   'project-chat': { width: 1000, height: 560 },
   'project-chat-save': { width: 1000, height: 560 },
   'project-chat-list': { width: 1000, height: 400 },
@@ -425,6 +426,19 @@ type Scene = (page: Page) => Promise<void>;
 const SCENES: Record<string, Scene> = {
   async 'home-start'(page) {
     await goHome(page);
+  },
+
+  async 'working-on'(page) {
+    // Pick a client from the chip in the top bar; the chip then names it and shows its cross.
+    await goHome(page);
+    await page.locator('#working-on').click();
+    await page.locator('#working-on-select').fill('Acme');
+    await page
+      .getByRole('option', { name: /Acme Heating/ })
+      .first()
+      .click();
+    await page.locator('.wo[data-on]').waitFor();
+    await sleep(300);
   },
 
   async 'home-overview'(page) {

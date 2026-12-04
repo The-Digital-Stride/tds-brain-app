@@ -290,6 +290,15 @@ function Overview({
   const { newChat } = useStore();
   const working = useWorkingOn(clients);
   const workingHere = working.on.project === card.key;
+  // After Stop, the button that replaces it takes the keyboard.
+  const workButton = useRef<HTMLButtonElement>(null);
+  const stopped = useRef(false);
+  useEffect(() => {
+    if (!workingHere && stopped.current) {
+      stopped.current = false;
+      workButton.current?.focus();
+    }
+  }, [workingHere]);
   const checklistWaiting =
     useKeptDraft(
       card.archived ? null : keptDraftKey({ todoId: null, project: card.key, slot: CHECKLIST_SLOT }),
@@ -381,12 +390,25 @@ function Overview({
             <>
               <span>Working on this project</span>
               <span aria-hidden="true"> · </span>
-              <button type="button" className="link-btn" onClick={() => working.clear()}>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  stopped.current = true;
+                  working.clear();
+                }}
+              >
                 Stop
               </button>
             </>
           ) : (
-            <button type="button" className="btn" data-size="small" onClick={() => working.workOn(card.key)}>
+            <button
+              ref={workButton}
+              type="button"
+              className="btn"
+              data-size="small"
+              onClick={() => working.workOn(card.key)}
+            >
               Work on this project
             </button>
           )}

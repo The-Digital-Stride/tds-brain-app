@@ -504,7 +504,7 @@ describe('Log time', () => {
     );
     fireEvent.change(pick, { target: { value: 'wi-2' } });
     // Its tasks are offered next.
-    fireEvent.change(await screen.findByLabelText('Task (optional)'), { target: { value: 'tk-build' } });
+    fireEvent.change(await screen.findByLabelText('Sub-item (optional)'), { target: { value: 'tk-build' } });
     fireEvent.click(screen.getByLabelText('Use this work item next time for this project'));
     fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '20' } });
     fireEvent.change(screen.getByLabelText('Start time (optional)'), { target: { value: '09:30' } });
@@ -566,7 +566,7 @@ describe('the project memory in the browser', () => {
     const pick = screen.getByLabelText('Work item') as HTMLSelectElement;
     await waitFor(() => expect(within(pick).getByRole('option', { name: 'Acme retainer' })).toBeTruthy());
     fireEvent.change(pick, { target: { value: 'wi-1' } });
-    fireEvent.change(await screen.findByLabelText('Task (optional)'), { target: { value: 'tk-nov' } });
+    fireEvent.change(await screen.findByLabelText('Sub-item (optional)'), { target: { value: 'tk-nov' } });
     fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '30' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.timeLog).toHaveBeenCalledTimes(1));

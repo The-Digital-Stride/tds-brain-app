@@ -122,6 +122,20 @@
     min-width: 0;
     padding: var(--sp-12) var(--sp-6) var(--sp-6);
   }
+  /* "{project} only · Clear {project}" under a card head that Working on narrows: one truncating line. */
+  .tray .card > .hint.home-narrowed {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-6);
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .home-narrowed-text,
+  .home-narrowed .btn {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   /* An empty line sits under the card heading, not under the card's edge: the heading has 8px of its own. */
   .tray .card > .hint {
     padding: 0 var(--sp-8);

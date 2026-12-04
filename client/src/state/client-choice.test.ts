@@ -7,6 +7,7 @@ import {
   clientChoice,
   clientForProject,
   clientSlugOf,
+  droppedProject,
   NO_CLIENT,
   projectChoice,
   scopeForClient,
@@ -19,6 +20,18 @@ import { projectsStore } from './projects.ts';
 beforeEach(() => {
   setChoice({ client: '', project: '' });
   projectsStore.reset();
+});
+
+describe('droppedProject', () => {
+  it('records when the project was dropped, and has no age when nothing is held', () => {
+    expect(droppedProject.age()).toBe(0);
+    setChoice({ client: 'client:acme', project: 'acme/site' });
+    clientChoice.set('client:northwind');
+    expect(droppedProject.get()).toEqual({ client: 'client:acme', project: 'acme/site' });
+    expect(droppedProject.age()).toBeGreaterThanOrEqual(0);
+    droppedProject.dismiss();
+    expect(droppedProject.age()).toBe(0);
+  });
 });
 
 describe('clientChoice', () => {

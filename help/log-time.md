@@ -8,7 +8,7 @@ benefit: You record time as you work, so nothing is guessed at the end of the da
 roles: [owner, scout]
 related: [my-day, projects, todos]
 since: 0.100.0
-reviewed: 2026-11-30
+reviewed: 2026-12-04
 ---
 
 Only owners and scouts can use this. Ask one if you need it. The buttons show once Toolbox is connected in My day. A running timer always shows.
@@ -17,7 +17,7 @@ Only owners and scouts can use this. Ask one if you need it. The buttons show on
 
 **Log time** adds time you worked to your day in My day. **Start timer** counts the time for you. Both sit on a task, on a project page and in My day.
 
-![The Log time form on the Boiler quote pack project page, with the Work item and task chosen and 45 minutes entered.](images/log-time.webp)
+![The Log time form on the Boiler quote pack project page, with the Work item and sub-item chosen and 45 minutes entered.](images/log-time.webp)
 
 ## Why it helps
 
@@ -29,7 +29,7 @@ Only owners and scouts can use this. Ask one if you need it. The buttons show on
 
 1. Open a task or a project and press **Log time**.
 2. Check the description. It starts as the task or project name.
-3. Pick the **Work item** (1), and a task if you want one. The list is grouped by client, with **No client** last. Leave **Use this work item next time for this project** ticked (2) and Cortex fills it in next time.
+3. Pick the **Work item** (1), and a sub-item if you want one. The list is grouped by client, with **No client** last. Leave **Use this work item next time for this project** ticked (2) and Cortex fills it in next time.
 4. Type the **Minutes**, and a start time if you know it. Press **Save** (3). The time is in My day.
 5. To time yourself, press **Start timer** instead. A green timer slides in above the page while it runs.
 

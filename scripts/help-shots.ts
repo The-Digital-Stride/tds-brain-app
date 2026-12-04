@@ -796,7 +796,7 @@ const SCENES: Record<string, Scene> = {
     const form = page.locator('form.timelog-form');
     await form.waitFor();
     await form.getByLabel('Work item', { exact: true }).selectOption({ label: 'Brightside Dental' });
-    await form.getByLabel('Task (optional)').selectOption({ label: 'November SEO' });
+    await form.getByLabel('Sub-item (optional)').selectOption({ label: 'November SEO' });
     await form.getByLabel('Minutes').fill('45');
     await sleep(300);
   },

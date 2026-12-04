@@ -111,7 +111,10 @@ describe('todoProjectOptions', () => {
     expect(site).toMatchObject({ label: 'Site', group: 'Acme Heating' });
     expect(site?.terms).toEqual(expect.arrayContaining(['Acme Heating', 'AH', 'site']));
     expect(opts.find((o) => o.value === 'bolt/seo')).toMatchObject({ label: 'SEO', group: 'bolt' });
-    expect(opts.find((o) => o.value === 'personal/diary')).toMatchObject({ label: 'Diary', group: 'Mine' });
+    expect(opts.find((o) => o.value === 'personal/diary')).toMatchObject({
+      label: 'Diary',
+      group: 'My projects',
+    });
   });
 
   it('keeps the current project even when it is closed, so it still shows', () => {
@@ -121,9 +124,13 @@ describe('todoProjectOptions', () => {
 });
 
 describe('filterOptions and todoPlaceParts', () => {
-  it('groups filter options under the client, personal ones under Mine', () => {
+  it('groups filter options under the client, personal ones under My projects', () => {
     const groups = Object.fromEntries(filterOptions(cards, clients).map((o) => [o.value, o.group]));
-    expect(groups).toMatchObject({ 'acme/site': 'Acme', 'bolt/seo': 'Bolt', 'personal/diary': 'Mine' });
+    expect(groups).toMatchObject({
+      'acme/site': 'Acme',
+      'bolt/seo': 'Bolt',
+      'personal/diary': 'My projects',
+    });
   });
 
   it("finds a project by its client's name or alias (Working on is one project list now)", () => {

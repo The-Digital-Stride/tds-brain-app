@@ -310,7 +310,8 @@ named here or it isn't one.
 | Dismiss | put a message away | |
 | Cancel | leave without doing it | |
 | Clear filters | a button, everywhere | Show all projects, a Clear link |
-| Clear {project} | undo a picked project (the libraries, the Tasks drawer), next to Clear filters | |
+| Clear {project} | undo a picked project, next to Clear filters; the accessible name everywhere | |
+| Clear | the visible label where the project is named just before it: "{project} only · Clear" on Home cards, "Set by Working on (Home) · Clear" in the libraries and the Tasks drawer; its accessible name is "Clear {project}" | |
 | Hide chat | the X on the chat drawer (the chat keeps running) | |
 | Mark as done | complete a task | Mark done |
 | New … / Add … | new: a top-level thing; add: into a list or parent | |
@@ -489,7 +490,7 @@ action bar. Sheet padding 12px `--sheet-gutter` 16px, gap 8px (see Alignment).
 Every app declares `search` (global search); a new list or inventory is searchable from Search or jump to. An app's `AppSlot.search` is a `SearchSource` kept outside its lazy UI chunk (`search.ts` in the app's folder), with a hit that opens the item (`SearchActions`); `client/src/shell/apps.test.ts` fails for a `search: null` that has no reason listed. The palette's groups: Go to (derived from the apps), Tasks, Open chats, Skills (owners and scouts only), Clients, Earlier chats, then the apps' own, async ones last. Six per group, with "6 of N" beside the heading when there are more; "Still looking…" beside it while the server builds more; a hit's second line is the client, the scope name or "My personal files".
 
 Those pieces are already assembled in `client/src/apps/shared`: `LibraryTools` (the "Library" picker
-with Mine and Clients groups (a Shared group exists for agency folders but is unused today), search, the app's own controls, together on the right), `FolderCard` (first 60 items,
+with My files and Clients groups (a Shared group exists for agency folders but is unused today), search, the app's own controls, together on the right), `FolderCard` (first 60 items,
 then a quiet small `btn` "Show all N"), `SelectionBar`, `ViewButton` (the inline Open), `DetailActions`,
 `LibraryNotice` (loading, failed with "Try again", empty), `Thumb`, `Viewer`, the data hooks and a
 store factory for state the sheet and the panel share, plus `library.css`. A new app writes its row
@@ -660,7 +661,7 @@ Chats drawer. Loading, empty and failed lines are `StateNote`; a re-read keeps t
 `.composer-scope` holds pickers only, never loose text. Each is a `.scope-field`: a small visible label and a
 `SearchSelect`.
 
-- **Home's own new chat:** "Working on" (app-wide: it narrows Home, Tasks, Images, Documents and search) then
+- **Home's own new chat:** "Working on" (app-wide: it narrows Home's task and file cards, Tasks, Images and Documents; not search) then
   "Chat for".
 - **A chat opened for a project** (a project's page, a task in a project, anything in the drawer): "Project"
   in the first place, filled in and bound to that chat only ("No project", then every live project under its

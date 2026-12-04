@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   attentionFor,
   type LibraryItemsResponse,
@@ -9,10 +9,11 @@ import {
 } from '../../../shared/contract.ts';
 import { isRestricted } from '../../../shared/project-visibility.ts';
 import { api } from '../api.ts';
+import { ProjectDroppedNotice } from '../apps/shared/parts.tsx';
 import { NewChatBox, ProjectPicker } from '../components/NewChatBox.tsx';
 import { dueInWords, isOverdue, todayIso } from '../format.ts';
 import { homeOrderKey } from '../state/card-order.ts';
-import { projectPageRequest, useProjectChoice } from '../state/client-choice.ts';
+import { projectChoice, projectPageRequest, useProjectChoice } from '../state/client-choice.ts';
 import { greeting, summary } from '../state/home.ts';
 import { isShown, resolveShortcut } from '../state/home-layout.ts';
 import {
@@ -223,6 +224,7 @@ export function Home() {
   // are filtered by the current stars, so unpinning a file removes it at once.
   const [pinnedFiles, setPinnedFiles] = useState<LibraryItemsResponse['files'] | null>(null);
   const [filesFailed, setFilesFailed] = useState(false);
+  const [clearedNote, setClearedNote] = useState('');
   // biome-ignore lint/correctness/useExhaustiveDependencies: `fileKey` stands for the list; `libraryVersion` refreshes after a change on disk
   useEffect(() => {
     // A hidden Pinned files card needs no lookup.
@@ -328,6 +330,36 @@ export function Home() {
     ['task-updates'],
   );
   if (!boot) return null;
+
+  // The cards a chosen project narrows say so, and offer to clear it (a hint under the card head).
+  // Nothing until the title is known: no placeholder name to read out.
+  const projectName = projectList?.projects.find((p) => p.key === project)?.title;
+  const clearWorkingOn = (e: MouseEvent<HTMLButtonElement>) => {
+    const card = e.currentTarget.closest('.card');
+    const all = Array.from(card?.querySelectorAll('button') ?? []).find((b) =>
+      /^All /.test(b.textContent ?? ''),
+    );
+    all?.focus();
+    setClearedNote(`Working on ${projectName} cleared`);
+    projectChoice.set('');
+  };
+  const narrowedLine =
+    project && projectName ? (
+      <p className="hint home-narrowed">
+        <span className="home-narrowed-text">{projectName} only</span>
+        <span aria-hidden="true">·</span>
+        <button
+          type="button"
+          className="btn"
+          data-variant="quiet"
+          data-size="small"
+          aria-label={`Clear ${projectName}`}
+          onClick={clearWorkingOn}
+        >
+          Clear
+        </button>
+      </p>
+    ) : null;
 
   const today = todayIso();
   const live = sessions?.live ?? [];
@@ -462,6 +494,7 @@ export function Home() {
             {c.all}
           </button>
         </div>
+        {narrowedLine}
         {rows.length === 0 &&
         (c.list.failed || (c.list.files !== null && !c.list.waiting && !c.list.complete)) ? (
           <StateNote kind="error">Couldn't load {c.title.toLowerCase()}.</StateNote>
@@ -603,6 +636,10 @@ export function Home() {
             </>
           )}
 
+          <span className="visually-hidden" role="status">
+            {clearedNote}
+          </span>
+          <ProjectDroppedNotice returnFocusId="client-select" />
           <div className="tray home-tray" data-odd={shownCards.length % 2 === 1} {...order.trayProps}>
             {order.place([
               {
@@ -682,6 +719,7 @@ export function Home() {
                         All tasks
                       </button>
                     </div>
+                    {narrowedLine}
                     {!todos ? (
                       <StateNote kind="loading" />
                     ) : pinnedTodoRows.length === 0 ? (
@@ -762,6 +800,7 @@ export function Home() {
                         All tasks
                       </button>
                     </div>
+                    {narrowedLine}
                     {!todos ? (
                       <StateNote kind="loading" />
                     ) : updateRows.length === 0 ? (
@@ -826,6 +865,7 @@ export function Home() {
                         All tasks
                       </button>
                     </div>
+                    {narrowedLine}
                     {!todos ? (
                       <StateNote kind="loading" />
                     ) : recentTodoRows.length === 0 ? (
@@ -1059,6 +1099,7 @@ export function Home() {
                         All files
                       </button>
                     </div>
+                    {narrowedLine}
                     {pinnedFiles === null && filesFailed ? (
                       <StateNote kind="error">Couldn't load your pinned files.</StateNote>
                     ) : pinnedFiles === null ? (

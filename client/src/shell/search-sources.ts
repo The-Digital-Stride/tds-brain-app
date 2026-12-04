@@ -279,8 +279,8 @@ function codeQuery(query: string): string {
 
 /**
  * Projects (decision 14): matched on title, the client's name and aliases, and the slug. Archived projects
- * are left out. Choosing one sets the picker ("Filter to this project"), which narrows Home, To-dos,
- * Images, Documents and search.
+ * are left out. Choosing one sets the picker ("Filter to this project"), which narrows Home's task and file
+ * cards, Tasks, Images and Documents (not search).
  */
 const projects: SearchSource = {
   id: 'projects',

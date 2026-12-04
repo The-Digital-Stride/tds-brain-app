@@ -8,7 +8,7 @@ benefit: Go from "I need to do this" to a working chat in one step.
 roles: all
 related: [talking-to-claude, picking-the-client, meetings, customise-home, chats-drawer, todos, updates]
 since: 0.36.0
-reviewed: 2026-11-25
+reviewed: 2026-12-04
 ---
 
 ## What it does
@@ -23,8 +23,8 @@ Home is the first screen you see in TDS Cortex. It has a message box for startin
 
 ## How to use it
 
-1. Click the message box (1). It says "Ask Claude anything about your work".
-2. Type what you need, in plain words.
+1. Click the message box (1).
+2. Type what you need.
 3. Leave **Chat for** (2) on **Auto**. Cortex then works out which client you mean. If it isn't sure, it asks you.
 4. Or pick a client yourself. Choose **No client** if the job isn't about one. If you are busy on one project, set **Working on** to it. See [Picking the client](help:picking-the-client).
 5. Press **Send**.
@@ -36,8 +36,9 @@ Home is the first screen you see in TDS Cortex. It has a message box for startin
 ## Good to know
 
 - To choose what shows here, see [Customise Home](help:customise-home).
+- With **Working on** set, the task and file cards say so.
 - The **Recent** cards list your own newest things: your tasks, chats, and the projects and files you changed. Personal ones stay off.
-- Your chat opens as soon as you send, and you can follow it in the [Chats drawer](help:chats-drawer).
+- Your chat opens as soon as you send. Follow it in the [Chats drawer](help:chats-drawer).
 - Owners and scouts can pick a skill on Home first, and Home starts the chat from that skill.
 - To move a card, drag the grip beside its heading. Or put the keyboard on the grip and use the arrow keys. Once you have moved a card, **Reset card order** puts them back.
 - After an update, a What's new card may show above the message box. Press **Close** to hide it. See [Updates and what's new](help:updates).

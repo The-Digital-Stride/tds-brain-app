@@ -455,7 +455,7 @@ describe('revealTodo (from the global search)', () => {
     expect(fakeShell.state.todoPanel).toMatchObject({ key: 'b.md', mode: 'read' });
   });
 
-  it('keeps the Working on project when the revealed task is in it, and clears it when it is not', async () => {
+  it('keeps Working on when the revealed task is outside it, shows the task with a note, and Clear lifts the filter', async () => {
     const { projectChoice } = await import('../state/client-choice.ts');
     const inside = todo('in.md', 'Inside', { projectMatch: { how: 'key', key: 'acme/site' } });
     const outside = todo('out.md', 'Outside', { projectMatch: { how: 'key', key: 'acme/other' } });
@@ -465,10 +465,70 @@ describe('revealTodo (from the global search)', () => {
     const { rerender } = render(<TodosDrawer />);
     expect(projectChoice.get().project).toBe('acme/site');
     expect(fakeShell.state.todoPanel).toMatchObject({ key: 'in.md', mode: 'read' });
+    expect(screen.queryByText(/Showing a task outside/)).toBeNull();
     ask(outside, 2);
     rerender(<TodosDrawer />);
-    expect(projectChoice.get().project).toBe('');
+    expect(projectChoice.get().project).toBe('acme/site');
     expect(fakeShell.state.todoPanel).toMatchObject({ key: 'out.md', mode: 'read' });
+    // The task shows although the project filter would hide it, with a note above the list.
+    expect(screen.getByText(/Showing a task outside/)).toBeTruthy();
+    expect(screen.getAllByText('Outside', { exact: false }).length).toBeGreaterThan(0);
+    // The existing Clear button lifts the filter, and the note goes with it.
+    fireEvent.click(within(screen.getByText(/Set by Working on/)).getByRole('button', { name: 'Clear' }));
+    expect(projectChoice.get().project).toBe('');
+    expect(screen.queryByText(/Showing a task outside/)).toBeNull();
+    projectChoice.set('');
+  });
+
+  it('ends the exception when Working on changes, the panel closes or the drawer closes', async () => {
+    const { projectChoice } = await import('../state/client-choice.ts');
+    const inside = todo('in.md', 'Inside', { projectMatch: { how: 'key', key: 'acme/site' } });
+    const outside = todo('out.md', 'Outside', { projectMatch: { how: 'key', key: 'acme/other' } });
+    setStore([inside, outside]);
+    projectChoice.set('acme/site');
+    ask(outside, 1);
+    const { rerender } = render(<TodosDrawer />);
+    expect(screen.getByText(/Showing a task outside/)).toBeTruthy();
+    // The note sits in the filter row, next to "Set by Working on", and the row points at it.
+    expect(screen.getByText(/Showing a task outside/).parentElement).toBe(
+      screen.getByText(/Set by Working on/).parentElement,
+    );
+    expect(document.getElementById('todo-outside-note')).toBeTruthy();
+    expect(document.querySelector('[data-panel-for="out.md"]')?.getAttribute('aria-describedby')).toContain(
+      'todo-outside-note',
+    );
+    // Panel closes: the task is no longer excepted.
+    act(() => fakeShell.dispatch({ type: 'close-todo' }));
+    expect(screen.queryByText(/Showing a task outside/)).toBeNull();
+    expect(screen.queryByText('Outside', { exact: false })).toBeNull();
+    // Drawer closes: a later reopen does not bring it back.
+    ask(outside, 2);
+    rerender(<TodosDrawer />);
+    expect(screen.getByText(/Showing a task outside/)).toBeTruthy();
+    act(() => fakeShell.dispatch({ type: 'close-drawer' }));
+    expect(screen.queryByText(/Showing a task outside/)).toBeNull();
+    // Working on changes: the exception ends.
+    act(() => fakeShell.dispatch({ type: 'open-drawer', drawer: 'todos' }));
+    ask(outside, 3);
+    rerender(<TodosDrawer />);
+    expect(screen.getByText(/Showing a task outside/)).toBeTruthy();
+    act(() => projectChoice.set('acme/other'));
+    expect(screen.queryByText(/Showing a task outside/)).toBeNull();
+    projectChoice.set('');
+  });
+
+  it('counts the revealed task in its tab while Working on would hide it', async () => {
+    const { projectChoice } = await import('../state/client-choice.ts');
+    const inside = todo('in.md', 'Inside', { projectMatch: { how: 'key', key: 'acme/site' } });
+    const outside = todo('out.md', 'Outside', { projectMatch: { how: 'key', key: 'acme/other' } });
+    setStore([inside, outside]);
+    projectChoice.set('acme/site');
+    ask(inside);
+    const { rerender } = render(<TodosDrawer />);
+    expect(within(tabs()).getByRole('radio', { name: /^Mine, 1/ })).toBeTruthy();
+    ask(outside, 2);
+    rerender(<TodosDrawer />);
+    expect(within(tabs()).getByRole('radio', { name: /^Mine, 2/ })).toBeTruthy();
     projectChoice.set('');
   });
 

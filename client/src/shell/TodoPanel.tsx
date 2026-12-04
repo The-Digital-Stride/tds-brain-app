@@ -20,6 +20,9 @@ import {
   type TodoItem,
   type TodoScope,
 } from '../../../shared/contract.ts';
+import { RESTRICTED_LABEL } from '../../../shared/project-visibility.ts';
+import { matchedKey } from '../../../shared/projects.ts';
+import type { ProjectCard } from '../../../shared/projects-contract.ts';
 import { splitTodoFiles, todoFileExtras } from '../../../shared/todo-files.ts';
 import { handBackTarget, splitTodoSections } from '../../../shared/todo-updates.ts';
 import { TODO_UPDATE_MAX, type TodoLink, type TodoUpdate } from '../../../shared/todo-updates-contract.ts';
@@ -28,7 +31,7 @@ import { chatForTodo } from '../state/attention.ts';
 import { todoChatProject } from '../state/chat-project.ts';
 import { todoChatClient } from '../state/client-choice.ts';
 import { keptDraftKey, keptDrafts, useKeptDraft } from '../state/kept-drafts.ts';
-import { todoPlaceParts, useProjects } from '../state/projects.ts';
+import { useProjects } from '../state/projects.ts';
 import { type ChangeTodosResult, useStore } from '../store.tsx';
 import { TodoTime } from '../time/TodoTime.tsx';
 import { isFaithful, setTask } from '../todo-doc/index.ts';
@@ -64,6 +67,7 @@ import {
   doneStatusLine,
   firstName,
   handoverLine,
+  placeName,
   teamNote,
   teamStatusLine,
   todoChatDraft,
@@ -412,6 +416,32 @@ function Status({ message, isError }: { message: string; isError: boolean }) {
   );
 }
 
+/**
+ * The place as two facts, "Client" and "Project" (only those present). A matched project gives its client's name and
+ * its own title; a restricted one gives the one fixed label; a loose label or a bare client reads as it is saved.
+ */
+function placeFacts(
+  todo: TodoItem,
+  cards: readonly ProjectCard[] | undefined,
+  clients: readonly { slug: string; name: string }[],
+): { label: string; value: string }[] {
+  if (todo.projectMatch?.how === 'restricted') return [{ label: 'Project', value: RESTRICTED_LABEL }];
+  const key = matchedKey(todo.projectMatch ?? { how: 'none' });
+  const card = key ? cards?.find((c) => c.key === key) : undefined;
+  if (card) {
+    return [
+      ...(card.client ? [{ label: 'Client', value: placeName(card.client, clients) }] : []),
+      { label: 'Project', value: card.title || card.slug },
+    ];
+  }
+  const client = todo.client ? placeName(todo.client, clients) : '';
+  const project = todo.project ? placeName(todo.project, clients) : '';
+  return [
+    ...(client ? [{ label: 'Client', value: client }] : []),
+    ...(project && project !== client ? [{ label: 'Project', value: project }] : []),
+  ];
+}
+
 /** The side strip: the to-do's facts. */
 function Facts({
   todo,
@@ -427,7 +457,7 @@ function Facts({
   const { boot, sessions } = useStore();
   const { list } = useProjects();
   const due = todo.due ? dueInWords(todo.due) : '';
-  const places = todoPlaceParts(todo, list?.projects, boot?.clients ?? []);
+  const places = placeFacts(todo, list?.projects, boot?.clients ?? []);
   const who =
     todo.assignee === null
       ? 'Open to anyone'
@@ -464,7 +494,7 @@ function Facts({
           },
         ]
       : []),
-    ...(places.length > 0 ? [{ label: 'For', value: places.join(', ') }] : []),
+    ...places,
     ...(todo.stage ? [{ label: 'Stage', value: todo.stage }] : []),
     ...(handover ? [{ label: 'Handed over', value: handover }] : []),
     ...(chat ? [{ label: 'Chat', value: 'Has a chat' }] : []),

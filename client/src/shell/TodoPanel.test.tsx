@@ -1063,6 +1063,20 @@ describe('projects in the panel', () => {
     expect(changeTodos).not.toHaveBeenCalled();
   });
 
+  it('reads the place as a Client and a Project, never "For"', async () => {
+    withProjects([todo('l.md', 'Loose job', { client: 'acme', project: 'site-rebuild' })]);
+    mount();
+    await open('Loose job');
+    const facts = document.querySelector('.todo-facts') as HTMLElement;
+    const labels = [...facts.querySelectorAll('dt')].map((d) => d.textContent);
+    expect(labels).toContain('Client');
+    expect(labels).toContain('Project');
+    expect(labels).not.toContain('For');
+    const row = (label: string) =>
+      [...facts.querySelectorAll('div')].find((d) => d.querySelector('dt')?.textContent === label);
+    expect(row('Project')?.querySelector('dd')?.textContent).toBe('Site rebuild');
+  });
+
   it('shows no Project field when the server cannot save one', async () => {
     setStore('on', [todo('a.md', 'First')]);
     mount();

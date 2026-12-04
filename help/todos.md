@@ -8,7 +8,7 @@ benefit: Nothing slips through the cracks, and everyone can see who's doing what
 roles: all
 related: [home, talking-to-claude, skills, asked-of-others, task-updates, task-notices]
 since: 0.36.0
-reviewed: 2026-11-27
+reviewed: 2026-12-04
 ---
 
 ## What it does
@@ -28,7 +28,7 @@ The Tasks drawer shows your tasks and the team's open ones. They live in the Bra
 1. Open the Tasks drawer from the rail.
 2. To make changes, first switch on **Let the app change tasks** in Settings (**General** tab). Until then you can only read the list.
 3. **Mine** shows what is yours. **Open** shows jobs nobody has taken. **Asked** shows what you passed on to others (see Asked of others).
-4. Pick a project in the **Project** filter to see only its tasks, on any tab. A task in a project shows its name. Press the name to filter by it. **Working on** on Home sets this filter too.
+4. Pick a project in the **Project** filter to see only its tasks. A task in a project shows its name. Press it to filter by it. **Working on** on Home sets this filter too. Opening a task from search keeps it set.
 5. Press a task's title to read it in a wide panel. Press **Mark as done** when it's finished.
 6. To add one, press the **+** button (1), type it and press Enter.
 7. To hand a task over, open it, press **Edit** and change who it's assigned to.

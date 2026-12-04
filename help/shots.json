@@ -349,7 +349,7 @@
         "target": "form.myday-form button[type=\"submit\"]"
       }
     ],
-    "alt": "An entry open in the panel, with the Work item set to Brightside Dental and the Task field set to November SEO."
+    "alt": "An entry open in the panel, with the Work item set to Brightside Dental and the Sub-item field set to November SEO."
   },
   {
     "id": "timer-bar",
@@ -404,7 +404,7 @@
         "target": "form.timelog-form button[type=\"submit\"]"
       }
     ],
-    "alt": "The Log time form on the Boiler quote pack project page, with the Work item and task chosen and 45 minutes entered."
+    "alt": "The Log time form on the Boiler quote pack project page, with the Work item and sub-item chosen and 45 minutes entered."
   },
   {
     "id": "help-drawer",

@@ -256,11 +256,13 @@ export function ProjectUpdates({
   const [removing, setRemoving] = useState<string | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
   const [removeMessage, setRemoveMessage] = useState('');
+  // Said once a delete has gone through: focus lands on the next card, which reads as that card, not as "deleted".
+  const [removed, setRemoved] = useState('');
   const textId = useId();
   const errorId = useId();
   const kindLabel = useId();
+  const listHeadId = useId();
   const textRef = useRef<HTMLTextAreaElement>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const dirty = adding && text.trim() !== '';
   const leave = useSheetHold(dirty);
@@ -377,6 +379,7 @@ export function ProjectUpdates({
     if (removeBusy) return;
     setRemoveBusy(true);
     setRemoveMessage('');
+    setRemoved('');
     const res = await change({ kind: 'update-remove', key: card.key, file: item.path, expect: item.version });
     setRemoveBusy(false);
     if (!res.ok) {
@@ -386,15 +389,19 @@ export function ProjectUpdates({
       return;
     }
     setRemoving(null);
+    setRemoved('Update deleted.');
     // Other parts of the same email thread: one of them takes the keyboard next, so a thread keeps its place.
     const siblings = item.emailThread
       ? (page?.updates ?? [])
           .filter((u) => u.emailThread === item.emailThread && u.path !== item.path)
           .map((u) => u.path)
       : [];
+    // Where the card sat, so the keyboard can land on the card that takes its place.
+    const cards = [...(listRef.current?.children ?? [])];
+    const at = cards.findIndex((li) => li.querySelector(`[data-delete="${CSS.escape(item.path)}"]`));
     await load();
-    // The row is gone: put the keyboard on the next part of its thread that can be deleted, else on the card
-    // heading, or the Add button when the card goes too.
+    // The update is gone: put the keyboard on the next part of its thread that can be deleted, else on the card
+    // now in its place (or the one before it), else the Add button when no cards are left.
     requestAnimationFrame(() => {
       for (const path of siblings) {
         const next = listRef.current?.querySelector<HTMLButtonElement>(`[data-delete="${CSS.escape(path)}"]`);
@@ -403,7 +410,9 @@ export function ProjectUpdates({
           return;
         }
       }
-      if (headingRef.current) headingRef.current.focus();
+      const left = listRef.current?.children;
+      const card = left?.[Math.min(Math.max(at, 0), left.length - 1)];
+      if (card instanceof HTMLElement) card.focus();
       else document.querySelector<HTMLButtonElement>(ADD_BUTTON)?.focus();
     });
   };
@@ -615,6 +624,9 @@ export function ProjectUpdates({
             : `${page.unreadable} updates couldn't be read.`}
         </p>
       ) : null}
+      <p className="visually-hidden" role="status">
+        {removed}
+      </p>
       {removeMessage ? (
         <p className="notice" data-level="error" data-shape="box" role="alert">
           {removeMessage}
@@ -623,48 +635,46 @@ export function ProjectUpdates({
       {page.updates.length === 0 ? (
         <StateNote kind="empty">No updates yet.</StateNote>
       ) : (
-        <div className="tray lib-tray">
-          <section className="card proj-card" aria-label="Updates">
-            <div className="card-head">
-              <h3 ref={headingRef} tabIndex={-1}>
-                Updates
-              </h3>
-            </div>
-            <ul className="lib-list" ref={listRef}>
-              {groupUpdates(page.updates).map((row) => {
-                const first = row.parts[0];
-                if (!first) return null;
-                if (!row.thread)
-                  return (
-                    <li key={first.path} className="proj-update-item">
-                      {entry(first, false)}
-                    </li>
-                  );
-                const [latest, ...earlier] = row.parts;
-                if (!latest) return null;
+        <section className="proj-updates" aria-labelledby={listHeadId}>
+          <h3 className="visually-hidden" id={listHeadId}>
+            Updates
+          </h3>
+          {/* One card per update, and one per email conversation, in a one-column tray (design-system.md: a card
+              group sits in a tray). A card takes the keyboard after the one before it is deleted. */}
+          <ul className="tray lib-tray proj-update-tray" ref={listRef}>
+            {groupUpdates(page.updates).map((row) => {
+              const first = row.parts[0];
+              if (!first) return null;
+              if (!row.thread)
                 return (
-                  <li key={`thread:${first.emailThread}`} className="proj-update-item proj-thread">
-                    <EmailThreadHead parts={row.parts} />
-                    {entry(latest, true)}
-                    {earlier.length > 0 ? (
-                      <Fold
-                        title={`Earlier in this thread (${earlier.length})`}
-                        defaultOpen={false}
-                        level={4}
-                      >
-                        {earlier.map((u) => (
-                          <div key={u.path} className="proj-thread-part">
-                            {entry(u, true)}
-                          </div>
-                        ))}
-                      </Fold>
-                    ) : null}
+                  <li key={first.path} className="card proj-update-item" tabIndex={-1}>
+                    {entry(first, false)}
                   </li>
                 );
-              })}
-            </ul>
-          </section>
-        </div>
+              const [latest, ...earlier] = row.parts;
+              if (!latest) return null;
+              return (
+                <li
+                  key={`thread:${first.emailThread}`}
+                  className="card proj-update-item proj-thread"
+                  tabIndex={-1}
+                >
+                  <EmailThreadHead parts={row.parts} />
+                  <div className="proj-thread-part">{entry(latest, true)}</div>
+                  {earlier.length > 0 ? (
+                    <Fold title={`Earlier in this thread (${earlier.length})`} defaultOpen={false} level={4}>
+                      {earlier.map((u) => (
+                        <div key={u.path} className="proj-thread-part">
+                          {entry(u, true)}
+                        </div>
+                      ))}
+                    </Fold>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
       {page.more ? (
         <div className="proj-buttons">

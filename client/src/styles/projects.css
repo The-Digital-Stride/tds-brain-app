@@ -439,10 +439,26 @@
 }
 
 @layer features {
-  /* Updates tab */
+  /* Updates tab: one card per update (and per email conversation), stacked in a one-column tray. */
+  .proj-update-tray {
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0;
+    list-style: none;
+  }
   .proj-update-item {
     display: flex;
     flex-direction: column;
+  }
+  .proj-update-tray > .proj-update-item {
+    padding: var(--sp-6);
+  }
+  /* A Fold in a card (Earlier in this thread, a chat's More) renders an h4: drop the browser's heading margin, which
+     left a blank band at the foot of an email card. */
+  .proj-update-item .fold-head {
+    margin: 0;
+  }
+  .proj-thread > .fold {
+    margin-top: var(--sp-4);
   }
   /* An update row is not a button (its bin is): no lift on hover, like a project to-do row. */
   .line.proj-update {
@@ -546,7 +562,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--sp-4);
-    padding: var(--sp-8) var(--sp-8) 0;
+    padding: var(--sp-8) var(--sp-8) var(--sp-8);
   }
   .proj-thread-part {
     border-top: 1px solid var(--line);

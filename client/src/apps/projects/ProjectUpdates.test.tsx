@@ -359,6 +359,26 @@ describe('the Updates tab', () => {
     expect(screen.getByText("Delete this update? It can't be brought back.")).toBeTruthy();
   });
 
+  it('puts each update on its own card, and moves the keyboard to the next card after a delete', async () => {
+    const a = item({ canRemove: true, summary: 'First.' });
+    const b = item({ path: 'b', version: 'h-b', summary: 'Second.' });
+    const c = item({ path: 'c', version: 'h-c', summary: 'Third.' });
+    api.projectUpdates.mockResolvedValue(reply([a, b, c]));
+    await openUpdates();
+    await screen.findByText('First.');
+    const cards = () => [...document.querySelectorAll('.proj-update-tray > li.card')];
+    expect(cards()).toHaveLength(3);
+    expect(cards().map((li) => li.textContent?.includes('Second.'))).toEqual([false, true, false]);
+    api.changeProject.mockResolvedValue(projectList([SKY]));
+    api.projectUpdates.mockResolvedValue(reply([b, c]));
+    fireEvent.click(screen.getByRole('button', { name: /^Delete update: / }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete update' }));
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    await waitFor(() => expect(document.activeElement).toBe(cards()[0]));
+    expect(document.activeElement?.textContent).toContain('Second.');
+    expect(screen.getByText('Update deleted.').getAttribute('role')).toBe('status');
+  });
+
   it('pages older entries with before, and counts unreadable ones', async () => {
     api.projectUpdates.mockResolvedValueOnce(reply([item()], { more: true, unreadable: 2 }));
     await openUpdates();

@@ -55,6 +55,7 @@ const { ProjectsSheet } = await import('./ProjectsSheet.tsx');
 const { ProjectTodos } = await import('./ProjectTodos.tsx');
 const { projectsStore } = await import('../../state/projects.ts');
 const { keptDrafts } = await import('../../state/kept-drafts.ts');
+const { projectChoice, setChoice } = await import('../../state/client-choice.ts');
 
 const SKY = card({ slug: 'site', title: 'Sky site', owner: 'someone' });
 const ACME = card({ slug: 'boiler', client: 'acme', title: 'Boiler leads', owner: 'me' });
@@ -69,6 +70,7 @@ beforeEach(() => {
   api.projectFiles.mockResolvedValue({ items: [], hidden: 0 });
 });
 afterEach(() => {
+  setChoice({ client: '', project: '' });
   cleanup();
   window.localStorage.clear();
   keptDrafts.reload();
@@ -112,6 +114,48 @@ describe('the list', () => {
     fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'done' } });
     expect(screen.queryByRole('button', { name: /Sky site/ })).toBeNull();
     expect(screen.getByRole('button', { name: /Old job/ })).toBeTruthy();
+  });
+});
+
+describe('Working on, from the list and the project page', () => {
+  it('tags the current project in the list so the tag is not read as part of the name', async () => {
+    await show(projectList([SKY, ACME]));
+    await act(async () => {
+      projectChoice.set('skyseal/site');
+    });
+    const row = screen.getByRole('button', { name: /Sky site/ });
+    const tag = row.querySelector('.badge');
+    expect(tag?.textContent).toBe('Working on');
+    expect(row.querySelector('.visually-hidden')?.textContent).toBe(', ');
+    projectChoice.set('');
+  });
+
+  it('Clear puts the keyboard on the Work on this project button that replaces it', async () => {
+    await show(projectList([SKY]));
+    fireEvent.click(screen.getByRole('button', { name: /Sky site/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Work on this project' }));
+    expect(document.querySelector('.proj-head .badge')?.textContent).toBe('Working on');
+    const stop = await screen.findByRole('button', { name: 'Clear' });
+    stop.focus();
+    fireEvent.click(stop);
+    const work = await screen.findByRole('button', { name: 'Work on this project' });
+    expect(document.activeElement).toBe(work);
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+  });
+});
+
+describe('Work on this project in the header', () => {
+  it('sits in the page header on every tab', async () => {
+    await show(projectList([SKY]));
+    fireEvent.click(screen.getByRole('button', { name: /Sky site/ }));
+    const nav = await screen.findByRole('navigation', { name: 'Project sections' });
+    const tabs = within(nav).getAllByRole('button');
+    expect(tabs.length).toBeGreaterThan(1);
+    for (const tab of tabs.filter((t) => ['Overview', 'Updates', 'Files'].includes(t.textContent ?? ''))) {
+      fireEvent.click(tab);
+      const btn = screen.getByRole('button', { name: 'Work on this project' });
+      expect(btn.closest('.proj-head')).toBeTruthy();
+    }
   });
 });
 

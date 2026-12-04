@@ -34,6 +34,7 @@ vi.mock('../../shell/ShellProvider.tsx', () => ({
 const { DocumentsSheet } = await import('./DocumentsSheet.tsx');
 const { docsStore } = await import('./store.ts');
 const { projectsStore } = await import('../../state/projects.ts');
+const { projectChoice } = await import('../../state/client-choice.ts');
 
 const audit = doc({ id: 'client:acme.d1', title: 'Audit', name: 'audit.pdf' });
 const project = card({ client: 'acme', version: 'v1' });
@@ -74,6 +75,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  projectChoice.set('');
   vi.clearAllMocks();
 });
 
@@ -208,7 +210,8 @@ describe('Upload in Documents', () => {
 });
 
 describe('Documents narrowed to a project', () => {
-  const narrow = () => act(() => docsStore.set({ project: projectKey }));
+  // Narrowed by Working on (the apps have no project filter of their own); the library follows it to Acme.
+  const narrow = () => act(() => projectChoice.set(projectKey as never));
 
   it('sends the project shape with the card version, never the picker scope', async () => {
     api.libraryUpload.mockResolvedValue(

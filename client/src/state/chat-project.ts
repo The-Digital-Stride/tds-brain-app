@@ -1,7 +1,10 @@
+import { isRestricted } from '../../../shared/project-visibility.ts';
 import { matchedKey, movedKey } from '../../../shared/projects.ts';
 import type { ProjectCard, ProjectKey } from '../../../shared/projects-contract.ts';
+import type { PickOption } from '../shell/search-select.ts';
 import { placeName } from '../shell/words.ts';
-import { clientForProject, clientSlugOf } from './client-choice.ts';
+import { clientSlugOf, NO_CLIENT } from './client-choice.ts';
+import type { WorkingOn } from './working-on.ts';
 
 /**
  * The project a to-do's chat is for: its matched key, when that is a live (not archived) card in the list.
@@ -70,21 +73,116 @@ export function chatPlaceWords(
   return [clientName, title].filter(Boolean).join(' · ');
 }
 
-// ---- The scope row (plan 2026-11-26-project-chat-in-place, decisions 3 and 4) -------------------------------------
+// ---- The scope row: one "Chat for" picker (plan 2026-12-04-project-picking-r2, decisions 5 and 6) ---------------------
 
 /** Chat for's values that are not a client: guess it from the message, or no client. */
 export const AUTO = '@auto';
 export const NONE = '@none';
-/** The Project picker's "No project" value in a chat-bound row. */
+/** "No project" in a pair of picks. */
 export const NO_PROJECT = '';
 
 type Cards =
   | readonly Pick<ProjectCard, 'key' | 'client' | 'space' | 'archived' | 'title' | 'slug'>[]
   | undefined;
 type Clients = readonly { slug: string }[];
+/** The pair a chat is filed under: a project ('' = none) and a client (AUTO, NONE or a slug). Kept drafts store this. */
 export interface ScopePicks {
   project: ProjectKey | '';
   client: string;
+}
+
+/**
+ * The one "Chat for" value: AUTO ('@auto'), NONE ('@none'), `client:<slug>` (a client, no project) or
+ * `project:<key>` (a project; its client follows from the card, NONE for a personal one). Only the select's value:
+ * kept drafts and Open full screen keep carrying a `ScopePicks` pair.
+ */
+export type ChatPlaceValue = '@auto' | '@none' | `client:${string}` | `project:${string}`;
+
+const CLIENT_PREFIX = 'client:';
+const PROJECT_PREFIX = 'project:';
+
+/** A pair as the select's value. A project wins (its client is implied); else the client. Pure. */
+export function encodePlace(picks: ScopePicks): ChatPlaceValue {
+  if (picks.project) return `${PROJECT_PREFIX}${picks.project}`;
+  if (picks.client === AUTO) return AUTO;
+  if (picks.client === NONE) return NONE;
+  return `${CLIENT_PREFIX}${picks.client}`;
+}
+
+/**
+ * The pair a select value stands for, or null when it is none: an unknown or archived project, an empty client, a
+ * value that isn't ours. A project brings its own client (NONE for personal). Pure.
+ */
+export function decodePlace(value: string, cards: Cards, clients: Clients): ScopePicks | null {
+  if (value === AUTO) return { project: NO_PROJECT, client: AUTO };
+  if (value === NONE) return { project: NO_PROJECT, client: NONE };
+  if (value.startsWith(CLIENT_PREFIX)) {
+    const slug = value.slice(CLIENT_PREFIX.length);
+    return slug ? { project: NO_PROJECT, client: slug } : null;
+  }
+  if (value.startsWith(PROJECT_PREFIX)) {
+    const card = liveCard(value.slice(PROJECT_PREFIX.length), cards);
+    return card ? { project: card.key, client: ownChoice(card, clients) } : null;
+  }
+  return null;
+}
+
+/** The group a personal project sits under, and the words that lead its label. */
+const PERSONAL_GROUP = 'My projects';
+
+/**
+ * Every place a new chat can be filed: Auto, No client, then each client followed by "Client · Project" for each of
+ * its live projects; personal projects as "My projects · X" (they file under No client). A project whose client isn't
+ * in the list is offered by its own name. Archived projects are left out.
+ */
+export function chatPlaceOptions(
+  cards: readonly (Pick<ProjectCard, 'key' | 'client' | 'space' | 'archived' | 'title' | 'slug'> & {
+    visibility?: ProjectCard['visibility'];
+  })[] = [],
+  clients: readonly { slug: string; name: string; aliases?: readonly string[] }[] = [],
+): PickOption[] {
+  const live = cards.filter((c) => !c.archived);
+  const out: PickOption[] = [
+    { value: AUTO, label: 'Auto' },
+    { value: NONE, label: 'No client' },
+  ];
+  const projectOption = (card: (typeof live)[number], label: string, group: string): PickOption => {
+    const client = clients.find((c) => c.slug === card.client);
+    return {
+      value: encodePlace({ project: card.key, client: ownChoice(card, clients) }),
+      label,
+      group,
+      ...(isRestricted(card) ? { restricted: true } : {}),
+      // Typing the client's name (or an alias) finds its projects too.
+      terms: [
+        card.slug,
+        card.title,
+        card.client ?? '',
+        client?.name ?? '',
+        ...(client?.aliases ?? []),
+      ].filter(Boolean),
+    };
+  };
+  for (const c of clients) {
+    out.push({
+      value: encodePlace({ project: NO_PROJECT, client: c.slug }),
+      label: c.name,
+      terms: [c.slug, ...(c.aliases ?? [])],
+      group: 'Clients',
+    });
+    for (const card of live) {
+      if (card.space === 'personal' || card.client !== c.slug) continue;
+      out.push(projectOption(card, chatPlaceWords(c.slug, card.key, clients, live), 'Clients'));
+    }
+  }
+  for (const card of live) {
+    if (card.space === 'personal') {
+      out.push(projectOption(card, `${PERSONAL_GROUP} · ${card.title || card.slug}`, PERSONAL_GROUP));
+    } else if (!clients.some((c) => c.slug === card.client)) {
+      out.push(projectOption(card, card.title || card.slug, 'Other projects'));
+    }
+  }
+  return out;
 }
 
 export interface ChatScopeInput {
@@ -92,29 +190,25 @@ export interface ChatScopeInput {
   presetProject: ProjectKey | null;
   /** The client the chat was opened with: a slug, null for no client, undefined when it wasn't given. */
   presetClient: string | null | undefined;
-  /** Home's app-wide Working on ('' when none). Read only in an app-bound row. */
-  workingOn: ProjectKey | '';
-  /** 'chat' or 'app', from `NewChat.scope` (fixed when the chat was made). */
-  bound: 'app' | 'chat';
-  /**
-   * The row's picks, or undefined until the person touches a picker. Chat-bound: always a consistent pair, written
-   * only by `pickProject` / `pickClient`. App-bound: only `client` is read (Working on is app-wide).
-   */
+  /** The app-wide Working on, whole: a client alone, or a client and a project. Seeds a chat that has no preset. */
+  workingOn: WorkingOn;
+  /** What the person picked by hand (or a carried pair from Open full screen / a kept draft); undefined until then. */
   picks: ScopePicks | undefined;
   cards: Cards;
   clients: Clients;
 }
 
+/** Where the shown place came from: a hand pick, the chat's own preset, Working on, or nothing (Auto). */
+export type ChatPlaceSource = 'hand' | 'preset' | 'working-on' | 'default';
+
 export interface ChatScopeView {
-  /** 'app': "Working on", writes `projectChoice`. 'chat': "Project", writes this chat's pick only. */
-  bound: 'app' | 'chat';
-  projectLabel: 'Working on' | 'Project';
-  /** The project picker's value: a key, or ''. */
+  /** The project shown ('' for none). */
   project: ProjectKey | '';
-  /** Chat for's value: AUTO, NONE or a client slug. */
+  /** The client shown: AUTO, NONE or a client slug. */
   client: string;
-  /** True when Chat for's value came from the project, not a hand pick (the "Set by …" screen-reader note). */
-  clientSetByProject: boolean;
+  /** The select's value for the pair above. */
+  value: ChatPlaceValue;
+  source: ChatPlaceSource;
   /** The project to send once the final client is known (Auto resolves later). */
   projectFor: (finalClient: string | null) => ProjectKey | null;
 }
@@ -133,82 +227,55 @@ function ownChoice(card: Pick<ProjectCard, 'key' | 'client' | 'space'>, clients:
 }
 
 /**
- * What the scope row shows and sends. App-bound (Home's own chat) is today's Home logic, unchanged. Chat-bound (a chat
- * opened for a project, or in the drawer): the project is this chat's own, the client follows it, and what is sent is
- * what is shown. An archived or unknown key is never shown and never sent.
+ * What the one picker shows and sends. It starts from the chat's own preset (a project page, a task) when it has one,
+ * else from Working on (a client alone, or a client and a project), else Auto; and it follows Working on live until
+ * it is picked by hand. A hand pick never changes Working on. What is sent is what is shown: an archived or unknown
+ * project is never shown and never sent. Auto still resolves to a client only, once the message is read.
  */
 export function chatScope(input: ChatScopeInput): ChatScopeView {
-  const { presetProject, presetClient, workingOn, bound, picks, cards, clients } = input;
-  if (bound === 'app') {
-    // Working on's project starts Chat for on its client (a personal project on No client); a client not in the list
-    // leaves it on Auto.
-    const fromProject = (() => {
-      if (!workingOn) return null;
-      const slug = clientSlugOf(clientForProject(workingOn));
-      if (slug === '') return NONE;
-      return slug && clients.some((c) => c.slug === slug) ? slug : null;
-    })();
-    const initial = presetClient !== undefined ? (presetClient ?? NONE) : (fromProject ?? AUTO);
-    const byHand = picks !== undefined;
-    const candidate = presetProject ?? (workingOn || null);
-    return {
-      bound,
-      projectLabel: 'Working on',
-      project: workingOn,
-      client: byHand ? picks.client : initial,
-      clientSetByProject: !byHand && presetClient === undefined && fromProject !== null,
-      projectFor: (finalClient) => projectIfClientMatches(candidate, cards, clients, finalClient),
-    };
-  }
-
+  const { presetProject, presetClient, workingOn, picks, cards, clients } = input;
   let project: ProjectKey | '' = NO_PROJECT;
-  let client: string;
-  let setByProject = false;
+  let client = AUTO;
+  let source: ChatPlaceSource = 'default';
   if (picks) {
-    project = liveCard(picks.project, cards) ? picks.project : NO_PROJECT;
-    client = picks.client;
-    setByProject = project !== NO_PROJECT;
-  } else {
+    const card = liveCard(picks.project, cards);
+    project = card ? card.key : NO_PROJECT;
+    client = card ? ownChoice(card, clients) : picks.client;
+    source = 'hand';
+  } else if (presetProject !== null || presetClient !== undefined) {
+    source = 'preset';
     const card = liveCard(presetProject, cards);
-    if (card) {
-      const own = ownChoice(card, clients);
+    const own = card ? ownChoice(card, clients) : null;
+    if (card && own !== null && (presetClient === undefined || (presetClient ?? NONE) === own)) {
+      project = card.key;
+      client = own;
+    } else if (presetClient !== undefined) {
       // A client that isn't the project's own (a personal task on a client project) wins, with no project.
-      if (presetClient !== undefined && (presetClient ?? NONE) !== own) {
-        client = presetClient ?? NONE;
-      } else {
-        project = card.key;
-        client = own;
-        setByProject = presetClient === undefined;
-      }
+      client = presetClient ?? NONE;
+    }
+  } else if (workingOn.client !== '' && workingOn.client !== NO_CLIENT) {
+    const card = liveCard(workingOn.project, cards);
+    if (card) {
+      project = card.key;
+      client = ownChoice(card, clients);
+      source = 'working-on';
     } else {
-      client = presetClient !== undefined ? (presetClient ?? NONE) : AUTO;
+      // A client alone (or a project the list doesn't have): a client the list doesn't know leaves Auto.
+      const slug = clientSlugOf(workingOn.client);
+      if (slug === '') {
+        client = NONE;
+        source = 'working-on';
+      } else if (slug && clients.some((c) => c.slug === slug)) {
+        client = slug;
+        source = 'working-on';
+      }
     }
   }
   return {
-    bound,
-    projectLabel: 'Project',
     project,
     client,
-    clientSetByProject: setByProject,
+    value: encodePlace({ project, client }),
+    source,
     projectFor: (finalClient) => projectIfClientMatches(project || null, cards, clients, finalClient),
   };
-}
-
-/** Picking a project sets both: the project and its own client (NONE for personal; NO_PROJECT keeps the client). */
-export function pickProject(
-  key: ProjectKey | '',
-  current: ScopePicks,
-  cards: Cards,
-  clients: Clients,
-): ScopePicks {
-  const card = liveCard(key, cards);
-  return card
-    ? { project: card.key, client: ownChoice(card, clients) }
-    : { project: NO_PROJECT, client: current.client };
-}
-
-/** Picking a client sets both: the client, and NO_PROJECT unless it is the shown project's own client (AUTO clears it). */
-export function pickClient(client: string, current: ScopePicks, cards: Cards, clients: Clients): ScopePicks {
-  const card = liveCard(current.project, cards);
-  return { project: card && ownChoice(card, clients) === client ? card.key : NO_PROJECT, client };
 }

@@ -840,6 +840,10 @@
       width: auto;
     }
   }
+  /* "Client · Project" in the one Chat for picker is longer than a client name alone. */
+  .composer-scope .scope-field {
+    max-width: 440px;
+  }
   /* The model and effort, under a chat's message box: row-meta type, lined up with the typed text. */
   .engine-line {
     margin: -4px 0 0;
@@ -1067,9 +1071,9 @@
     color: var(--navy);
   }
 
-  /* The client chip in the chat's bar. */
+  /* The "Client · Project" chip in the chat's bar (the full words are in its tooltip). */
   .chat-live .sheet-bar .chip {
-    max-width: 220px;
+    max-width: 300px;
     overflow: hidden;
     text-overflow: ellipsis;
   }

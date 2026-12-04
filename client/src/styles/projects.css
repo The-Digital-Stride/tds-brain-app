@@ -77,6 +77,13 @@
     padding-bottom: var(--sp-8);
   }
 
+  /* Working on: the badge and Clear in the page header, where "Work on this project" sits when it is off */
+  .proj-work {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-4);
+  }
+
   /* Rows */
   .proj-row {
     padding: 0;

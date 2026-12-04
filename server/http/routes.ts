@@ -61,6 +61,7 @@ import {
   type HomeShortcut,
   homeShortcutKey,
   type Identity,
+  LIBRARY_SCOPE_ID_PATTERN,
   LIBRARY_SEARCH_QUERY,
   type LibraryFile,
   type LibraryItemsResponse,
@@ -892,10 +893,13 @@ const TODO_HISTORY_BAD_KEY = "That task wasn't understood.";
 const TODO_SWITCHED_OFF =
   "Adding and editing tasks is switched off. Turn on 'Let the app change tasks' in Settings.";
 
-/** Each action's fields besides `kind`: required text, text or null, optional text, or optional `true`. */
+/** Each action's fields besides `kind`: required text, text or null, optional text, optional `true`, or (R2) a required boolean. */
 const TODO_SHAPES: Record<
   TodoAction['kind'],
-  Record<string, 'text' | 'text-or-null' | 'optional-text' | 'optional-text-or-null' | 'optional-true'>
+  Record<
+    string,
+    'text' | 'text-or-null' | 'optional-text' | 'optional-text-or-null' | 'optional-true' | 'boolean'
+  >
 > = {
   add: {
     title: 'text',
@@ -907,6 +911,8 @@ const TODO_SHAPES: Record<
     client: 'optional-text-or-null',
     project: 'optional-text-or-null',
     stage: 'optional-text-or-null',
+    // Project picking R2 (overseer B2): only with TodoList.canUrgent (checked by changeTodo).
+    urgent: 'optional-true',
   },
   edit: {
     id: 'text',
@@ -935,6 +941,8 @@ const TODO_SHAPES: Record<
   update: { id: 'text', text: 'text', expect: 'optional-text', scope: 'optional-text' },
   link: { id: 'text', url: 'text', name: 'optional-text', expect: 'optional-text', scope: 'optional-text' },
   unlink: { id: 'text', url: 'text', expect: 'optional-text', scope: 'optional-text' },
+  // Project picking R2 (decision 3): `urgent` is true or false; changeTodo checks canUrgent.
+  urgent: { id: 'text', urgent: 'boolean', expect: 'optional-text', scope: 'optional-text' },
   // Projects R1 (decisions 5, 6): client, project and stage are all sent; null clears.
   project: {
     id: 'text',
@@ -969,6 +977,11 @@ export function parseTodoAction(body: unknown): TodoAction {
       continue;
     if (type === 'optional-true') {
       if (v !== true) throw bad();
+      action[key] = v;
+      continue;
+    }
+    if (type === 'boolean') {
+      if (typeof v !== 'boolean') throw bad();
       action[key] = v;
       continue;
     }
@@ -2739,6 +2752,10 @@ async function libraryRoute(
     if (project !== null && !isProjectKey(project)) {
       throw new HttpError(400, 'bad-request', 'That project was not understood.');
     }
+    const scope = url.searchParams.get('scope');
+    if (scope !== null && !LIBRARY_SCOPE_ID_PATTERN.test(scope)) {
+      throw new HttpError(400, 'bad-request', 'That library was not understood.');
+    }
     const recent = ctx.brain.libraryRecent;
     const empty: LibraryRecentResponse = { files: [], partial: false };
     const who = recent ? await safe(ctx.brain.identity(), UNKNOWN_IDENTITY) : UNKNOWN_IDENTITY;
@@ -2752,6 +2769,7 @@ async function libraryRoute(
               kind === 'doc' ? 'document' : 'image',
               (project ?? undefined) as ProjectKey | undefined,
               who,
+              scope ?? undefined,
             ),
             empty,
           )

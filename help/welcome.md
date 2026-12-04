@@ -8,7 +8,7 @@ benefit: Get more done with less admin, and share your work with the team withou
 roles: all
 related: [home, talking-to-claude, todos, skills]
 since: 0.36.0
-reviewed: 2026-11-24
+reviewed: 2026-12-04
 ---
 
 TDS Cortex is where you work with Claude, our AI helper, using everything the agency knows. That shared folder of knowledge is called the Brain. The Brain knows. Cortex gets it done.
@@ -27,7 +27,7 @@ Claude already knows our clients, our notes and our way of doing things. You don
 
 ![Home in TDS Cortex, with the Start my day button, the message box, the Chat for picker, and the Meetings, Recent projects and pinned cards.](images/home-overview.webp)
 
-Home is where you start. The big box under the greeting is for your message (1). Inside it is **Chat for** (2), which picks the client. Your meetings and pinned cards sit underneath.
+Home is where you start. The big box under the greeting is for your message (1). Inside it is **Chat for** (2), which picks the client. The **Working on** chip in the top bar narrows your tasks and files to one client or project. Your meetings and pinned cards sit underneath.
 
 ## Take the tour
 

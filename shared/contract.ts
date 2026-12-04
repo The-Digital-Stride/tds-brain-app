@@ -234,6 +234,11 @@ export interface TodoItem extends TodoTimelineFields {
    */
   stage?: string | null;
   /**
+   * Project picking R2 (decision 3): frontmatter `urgent: true` (exactly "true", any case, quotes allowed; the
+   * last copy of a doubled key). Anything else, or no line, is false. Absent from older servers = false.
+   */
+  urgent?: boolean;
+  /**
    * Projects R1 (decision 5): how `project` resolves, by `resolveTodoProject` (shared/projects.ts).
    * Absent from older servers: the client treats absent as `{ how: 'none' }`.
    */
@@ -355,6 +360,12 @@ export interface TodoList extends TodoListUpdateFields {
    */
   canProject?: boolean;
   /**
+   * Project picking R2 (decision 3): the to-do script answers `capabilities` with TODO_URGENT_CAPABILITY
+   * ('urgent', tdsapp-todo 0.8+), so the `urgent` action and `add` with `urgent: true` are understood. False
+   * hides the Urgent toggle. Absent from older servers = false.
+   */
+  canUrgent?: boolean;
+  /**
    * Only in the reply to a `move` change: the to-do's `key` before and after (a name clash at the
    * destination changes the id). Lets a multi-step save address the next step to the new place.
    */
@@ -451,6 +462,8 @@ export interface AskedTodo extends TodoTimelineFields, AskedTodoUpdateFields {
   client?: string | null;
   project?: string | null;
   projectMatch?: TodoProjectMatch;
+  /** Release 2 of project picking: as TodoItem.urgent (frontmatter `urgent: true`). Absent from older servers = false. */
+  urgent?: boolean;
   /**
    * True when the newest pass-on of a waiting task was a hand back (`assigned_back: true`) made by this person:
    * they were given it and returned it. The row then says "Handed back to <name>". Absent otherwise.
@@ -639,6 +652,8 @@ export type TodoAction =
       assignee: string | null;
       scope?: TodoScope;
       details?: string;
+      /** Project picking R2: the new task is marked urgent. Only when TodoList.canUrgent (else `not-allowed`). */
+      urgent?: true;
     } & TodoAddProjectFields)
   /**
    * Release 3: when TodoList.canAttach, `details` is the body WITHOUT its `## Files` section (the client
@@ -682,7 +697,26 @@ export type TodoAction =
   /** Projects R1 (decisions 5, 6): set client, project and stage together. Only when TodoList.canProject. */
   | TodoProjectAction
   /** Task updates (shared/todo-updates-contract.ts): `update`, `link`, `unlink`. */
-  | TodoUpdateAction;
+  | TodoUpdateAction
+  /** Project picking R2 (decision 3): set or clear the Urgent flag. Only when TodoList.canUrgent. */
+  | TodoUrgentAction;
+
+/** The script's `capabilities` feature for the Urgent flag (tdsapp-todo 0.8): TodoList.canUrgent. */
+export const TODO_URGENT_CAPABILITY = 'urgent';
+
+/**
+ * Project picking R2 (decision 3; overseer B1): `urgent: true` writes the frontmatter line `urgent: true`,
+ * `false` removes every copy of it; nothing else in the file changes apart from one `## Updates` entry
+ * ("marked it urgent" / "removed the urgent mark"). No change in state writes nothing. `expect` as for
+ * every change (BCR-01); a personal task needs it.
+ */
+export interface TodoUrgentAction {
+  kind: 'urgent';
+  id: string;
+  urgent: boolean;
+  expect?: string;
+  scope?: TodoScope;
+}
 /*
  * v0.4 rules for `scope` (plan 2026-11-13-todo-handover-search-scope, decisions 2 and 4):
  * - Absent means 'tds', so every v0.3 action shape is unchanged. The server matches the listed to-do
@@ -996,6 +1030,7 @@ export interface BrainReaders {
     kind: LibraryKind,
     project: ProjectKey | undefined,
     identity: Identity,
+    scope?: string,
   ): Promise<LibraryRecentResponse>;
   /**
    * The files this person changed (git authorship plus uncommitted files), for `lastMine` on project cards.
@@ -2540,17 +2575,23 @@ export interface MyChanges {
 
 /** At most this many files a Home Recent card can hold (plan 2026-11-25-home-recent-cards). */
 export const LIBRARY_RECENT_MAX = 20;
+/** The shape of a library scope id ("client:acme", "personal", "shared:templates"): no slashes, at most 200 characters. */
+/** Any library scope id the library can list (client folders may hold spaces, "&" or accents): no slash, backslash or control character, not starting with a space or a dot. Only ever compared with listed ids, never used as a path. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+export const LIBRARY_SCOPE_ID_PATTERN = /^[^/\\\x00-\x20\x7f.][^/\\\x00-\x1f\x7f]{0,199}$/;
 
 /**
- * `GET /api/library/recent?kind=image|doc[&project=<ProjectKey>]` → LibraryRecentResponse. Read-only. The files
+ * `GET /api/library/recent?kind=image|doc[&project=<ProjectKey>][&scope=<library scope id>]` → LibraryRecentResponse. Read-only. The files
  * of one kind this person changed (their name on the brain's git history, plus uncommitted files), across every
  * client and shared scope; personal-scope files are never listed (private titles stay off screen unasked).
  * Newest change of theirs first (not file time), ties by path, at most
  * LIBRARY_RECENT_MAX. With `project`, only files whose `item.projects` holds that key, filtered before the cap;
- * with no project index, no files. Same listing gathering as search: cached listings even past freshness
+ * with no project index, no files. With `scope` (e.g. "client:acme"), only that library's files, also before the cap
+ * (Working on a client alone); older servers ignore it, so the client keeps its own filter too. Same listing gathering as search: cached listings even past freshness
  * (refreshing behind), cold scopes built three at a time within the search budget, then `partial: true`.
  * Items carry `projects` like search hits. When the history can't be read: `files: []`, `partial: true`, never
- * the team's files. Bad `kind`, or a `project` failing PROJECT_KEY_PATTERN → 400 `bad-request`.
+ * the team's files. Bad `kind`, a `project` failing PROJECT_KEY_PATTERN, or a `scope` that is not a plain scope id
+ * (LIBRARY_SCOPE_ID_PATTERN) → 400 `bad-request`.
  */
 export interface LibraryRecentResponse {
   files: LibrarySearchHit[];

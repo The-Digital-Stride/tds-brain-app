@@ -51,6 +51,7 @@ const FROZEN = '2026-11-20T09:30:00.000Z';
 const VIEWPORT = { width: 1000, height: 760 };
 const VIEWPORTS: Record<string, { width: number; height: number }> = {
   'chats-drawer': { width: 1000, height: 420 },
+  'working-on': { width: 1000, height: 300 },
   'project-chat': { width: 1000, height: 560 },
   'project-chat-save': { width: 1000, height: 560 },
   'project-chat-list': { width: 1000, height: 400 },
@@ -167,6 +168,13 @@ const SEEDERS: Record<string, () => Promise<void>> = {
     const day = '2026-10-20';
     await store.add({ day, source: 'summary', measure: 'compacted', tokens: 184_000, dedupeKey: 'demo-a' });
     await store.add({ day, source: 'cache', measure: 'reused', tokens: 1_250_000, dedupeKey: 'demo-b' });
+  },
+  // One Northwind task is urgent, so with Working on set to Acme Heating the Tasks drawer shows its Urgent group.
+  async 'todos-drawer'() {
+    const file = inDemo(join(BRAIN, 'todo', '20261116-review-monthly-report.md'));
+    const text = readFileSync(file, 'utf8');
+    if (!/^urgent:/m.test(text))
+      writeFileSync(file, text.replace(/^client: northwind$/m, 'client: northwind\nurgent: true'));
   },
   // A task Sam has held for a while that Alex has since changed: old enough not to be "New to you", so it shows
   // under Updated. Added here, so no other picture gets the section.
@@ -427,9 +435,24 @@ const SCENES: Record<string, Scene> = {
     await goHome(page);
   },
 
+  async 'working-on'(page) {
+    // Pick a client from the chip in the top bar; the chip then names it and shows its cross.
+    await goHome(page);
+    await page.locator('#working-on').click();
+    await page.locator('#working-on-select').fill('Acme');
+    await page
+      .getByRole('option', { name: /Acme Heating/ })
+      .first()
+      .click();
+    await page.locator('.wo[data-on]').waitFor();
+    await sleep(300);
+  },
+
   async 'home-overview'(page) {
     // Pin a few things so the cards under the message box are not empty.
     await openDrawer(page, 'Tasks');
+    // Most task sections start closed; open them so the first rows can be starred.
+    await page.locator('#drawer').getByRole('button', { name: 'Open all' }).click();
     await page.locator('#drawer .star-btn').nth(0).click();
     await page.locator('#drawer .star-btn').nth(1).click();
     await closeDrawer(page);
@@ -545,6 +568,15 @@ const SCENES: Record<string, Scene> = {
         await openDrawer(page, 'Tasks');
     }
     await page.locator('#drawer .todo-add-btn, #drawer .todo-add-label').first().waitFor();
+    // Working on last (a reload forgets it): Acme Heating narrows the list, and the urgent Northwind task still shows in its group.
+    await page.locator('#working-on').click();
+    await page.locator('#working-on-select').fill('Acme');
+    await page
+      .getByRole('option', { name: /Acme Heating/ })
+      .first()
+      .click();
+    await page.locator('.wo[data-on]').waitFor();
+    await sleep(300);
   },
 
   async 'skills-drawer'(page) {
@@ -646,6 +678,8 @@ const SCENES: Record<string, Scene> = {
   async 'todo-edit'(page) {
     await enableTodoChanges(page);
     await openDrawer(page, 'Tasks');
+    // Most task sections start closed; open them so the first row's Edit shows.
+    await page.locator('#drawer').getByRole('button', { name: 'Open all' }).click();
     await page.locator('#drawer button[aria-label^="Edit "]').first().click();
     // Editing happens in the task panel, beside the drawer.
     await page.locator('.todo-panel form[aria-label^="Edit "]').waitFor();
@@ -655,7 +689,9 @@ const SCENES: Record<string, Scene> = {
   async 'todo-updated'(page) {
     await enableTodoChanges(page);
     await openDrawer(page, 'Tasks');
-    // "New to you" stays in the picture: the page explains how the two sections differ.
+    // "New to you" stays in the picture: the page explains how the two sections differ. Both start closed now
+    // (only Urgent and Today start open), so open them as a person would.
+    await page.locator('#drawer').getByRole('button', { name: 'Open all' }).click();
     await page.locator('#drawer').getByText('Alex added an update', { exact: false }).first().waitFor();
     await sleep(300);
   },
@@ -663,6 +699,8 @@ const SCENES: Record<string, Scene> = {
   async 'todo-updates'(page) {
     await enableTodoChanges(page);
     await openDrawer(page, 'Tasks');
+    // The task sits in "New to you", which starts closed.
+    await page.locator('#drawer').getByRole('button', { name: 'Open all' }).click();
     await page
       .locator('#drawer')
       .getByRole('button', { name: 'Send the boiler quote to Acme Heating', exact: true })

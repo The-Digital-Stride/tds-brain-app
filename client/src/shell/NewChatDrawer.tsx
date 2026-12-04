@@ -8,7 +8,6 @@ import { ChatDrawerHead } from './ChatDrawerHead.tsx';
 import { Confirm } from './Confirm.tsx';
 import { useShell } from './ShellProvider.tsx';
 import { useDrawerHold } from './useDrawerHold.ts';
-import { placeName } from './words.ts';
 
 const FILES_FIRST = 'Send or remove the attached files first.';
 /** Open full screen pressed between Send and the chat starting. */
@@ -100,10 +99,10 @@ export function NewChatDrawer() {
 
   const clients = boot?.clients ?? [];
   const cards = list?.projects;
+  // "Client · Project", the same words the chat shows once it is sent.
   const card = picks?.project ? cards?.find((c) => c.key === picks.project) : undefined;
   const slug = picks && picks.client !== AUTO && picks.client !== NONE ? picks.client : null;
-  const chip = card ? card.title || card.slug : slug ? placeName(slug, clients) : null;
-  const chipTip = chip ? chatPlaceWords(slug, card?.key ?? null, clients, cards) : null;
+  const chip = chatPlaceWords(slug, card?.key ?? null, clients, cards) || null;
 
   const toFullScreen = useCallback(() => {
     const col = column.current;
@@ -149,7 +148,7 @@ export function NewChatDrawer() {
         headingId={headingId}
         title="New chat"
         chip={chip}
-        chipTip={chipTip}
+        chipTip={chip}
         onFullScreen={toFullScreen}
         onHide={() => dispatch({ type: 'close-chat-drawer' })}
         note={note}

@@ -1,8 +1,8 @@
 ---
 name: tdsapp-todo
-description: Change a loose to-do in todo/ the way the Workbench does, with its known weak spots fixed - add one (for someone or open to anyone, or a private one in personal/todo/), edit its title or details, pass it on to someone else (or make it open to anyone), set or clear its due date, delete it, tick it off, move it between TDS and personal, put it in a project (with a stage), link a library file or a web page to it (or take one off), add an update to its log, or hand it back to whoever asked - through one small script, so every tool changes to-do files the same way. USE WHEN asked to add, edit, pass on, re-date, delete or tick a to-do, or someone says "add a to-do", "pass that to Ben", "move the due date", "clear the date", "make it open", "delete that to-do", "tick it off", "make that personal", "add a personal to-do", "attach the quote to that to-do", "link the logo to the to-do", "take that file off the to-do", "put that to-do in the website project", "move it to the Build stage", "add an update to that to-do", "say I've sent the quote", "add this link to the to-do", "hand it back to Ben". Not for project to-dos in projects/<name>/todo.md. The TDS Brain app also runs this script for its to-do controls.
-version: 0.7
-last_updated: 2026-11-27
+description: Change a loose to-do in todo/ the way the Workbench does, with its known weak spots fixed - add one (for someone or open to anyone, or a private one in personal/todo/), edit its title or details, pass it on to someone else (or make it open to anyone), set or clear its due date, delete it, tick it off, move it between TDS and personal, put it in a project (with a stage), link a library file or a web page to it (or take one off), add an update to its log, mark it urgent or take the urgent mark off, or hand it back to whoever asked - through one small script, so every tool changes to-do files the same way. USE WHEN asked to add, edit, pass on, re-date, delete or tick a to-do, or someone says "add a to-do", "pass that to Ben", "move the due date", "clear the date", "make it open", "delete that to-do", "tick it off", "make that personal", "add a personal to-do", "attach the quote to that to-do", "link the logo to the to-do", "take that file off the to-do", "put that to-do in the website project", "move it to the Build stage", "add an update to that to-do", "say I've sent the quote", "add this link to the to-do", "hand it back to Ben", "mark that to-do urgent", "it's not urgent any more". Not for project to-dos in projects/<name>/todo.md. The TDS Brain app also runs this script for its to-do controls.
+version: 0.8
+last_updated: 2026-12-04
 roles: owner, scout, team
 maturity: draft
 members: false
@@ -30,7 +30,7 @@ echo '{"title":"Renew the Acme contract","due":"2026-12-01"}' \
 
 | Command | Fields | What it does |
 |---|---|---|
-| `add` | `title`; optional `due`, `assignee`, `open`, `via`, `by`, `scope`, `body`, `client`, `project`, `stage` | Writes `todo/YYYYMMDD-<slug>.md` dated today, with `created_at` (the UK time), with a name not already used in `todo/`, `personal/todo/` or the `done/` and `deleted/` folders of either. No assignee means the person in `git config user.name`; `open: true` leaves it open to anyone instead. `via` names the tool, written as `source: added from <via>` (`added with the todo skill` when not sent). Records `created_by` (`by`, else the git user). A to-do for someone else is stamped as passed on (see below). `scope: "personal"` writes it to `personal/todo/` instead, always for the person adding it. `body` becomes its details, for anyone it's for. `client`, `project` and `stage` put it straight into a project, with the same checks as `project`. |
+| `add` | `title`; optional `due`, `assignee`, `open`, `via`, `by`, `scope`, `body`, `client`, `project`, `stage`, `urgent` | Writes `todo/YYYYMMDD-<slug>.md` dated today, with `created_at` (the UK time), with a name not already used in `todo/`, `personal/todo/` or the `done/` and `deleted/` folders of either. No assignee means the person in `git config user.name`; `open: true` leaves it open to anyone instead. `via` names the tool, written as `source: added from <via>` (`added with the todo skill` when not sent). Records `created_by` (`by`, else the git user). A to-do for someone else is stamped as passed on (see below). `scope: "personal"` writes it to `personal/todo/` instead, always for the person adding it. `body` becomes its details, for anyone it's for. `client`, `project` and `stage` put it straight into a project, with the same checks as `project`. `urgent: true` marks it urgent (see `urgent`). |
 | `edit` | `file`, `title`; optional `body`, `expect`, `keep_files`, `by`, `by_name`, `via` | Replaces the title. Replaces all the details below the frontmatter only when `body` is sent. When the title really changes, the old one goes under `## Title history` (see below). With `keep_files: true`, `body` is the details without the `## Files` section, and the section already in the file is kept (see below). It never changes the `## Updates` log or the `## Handover history` (see below). If neither the title nor the details really change, nothing is written. |
 | `due` | `file`, `due`; optional `expect`, `by`, `by_name`, `via` | Sets the due date (`YYYY-MM-DD`, a real date), or clears it when empty or null. If it's already that, nothing is written. |
 | `assignee` | `file`, `assignee`; optional `expect`, `by`, `by_name`, `via`, `note`, `back` | Passes it on (a team member's name slug such as `ben-mcadam`), or makes it open to anyone when empty or null. Records who passed it on (see below). If the assignee is already that, nothing is written (and a `note` is refused, as nothing was passed on). `note` adds an update in the same write. `back: true` makes it a hand back to the person who asked (see below). Not for personal to-dos: move it to TDS first. |
@@ -43,9 +43,10 @@ echo '{"title":"Renew the Acme contract","due":"2026-12-01"}' \
 | `update` | `file`, `text`; optional `scope`, `expect`, `by`, `by_name`, `via` | Adds an update (a note from a person) to the to-do's `## Updates` log (see below). |
 | `link` | `file`, `url`; optional `name`, `scope`, `expect`, `by`, `by_name`, `via` | Links a web page (`http://` or `https://` only) in the `## Files` section, named `name` or else the site's name. If that address is already linked, nothing is written. At most 20 links, beside the 20 files. |
 | `unlink` | `file`, `url`; optional `scope`, `expect`, `by`, `by_name`, `via` | Takes every link to that exact address out of the `## Files` section, and the section too once it's empty. If it isn't linked, nothing is written. |
+| `urgent` | `file`, `urgent` (`true` or `false`); optional `scope`, `expect`, `by`, `by_name`, `via` | Marks the to-do urgent (`true` writes the frontmatter line `urgent: true`) or takes the mark off (`false` removes the line), and leaves everything else as it was. A to-do is urgent only when that line says `true`. If it's already that, nothing is written. In the app, an urgent task shows whatever project you're working on. |
 | `roster` | none | Lists the team from `.team-config/roles.json`. |
 | `list` | none | Lists this person's to-dos and the open ones. Each has a `version`. |
-| `capabilities` | none | Says what this script can do: `{"version":"0.7","features":["handover","attach","todo-project-v1","updates-v1","links-v1","scope"]}`. `scope` is there only when personal to-dos are safe to use in this brain (see below). |
+| `capabilities` | none | Says what this script can do: `{"version":"0.8","features":["handover","attach","todo-project-v1","updates-v1","links-v1","urgent","scope"]}`. `scope` is there only when personal to-dos are safe to use in this brain (see below). |
 
 `file` is the file name inside `todo/`, such as `20261201-renew-acme-contract.md`.
 
@@ -129,7 +130,7 @@ this script writes and only ever adds to:
   indented by two spaces. Tabs become spaces, blank lines are dropped, and it can't hold a code block.
 - Every command that really changes an open to-do adds exactly one line: `edit` ("changed the title",
   "changed the details" or both), `due`, `attach`, `detach`, `link`, `unlink`, `project` ("changed the
-  project", never naming it) and `update`. A command that changes nothing writes nothing. Passing on
+  project", never naming it), `urgent` ("marked it urgent" or "removed the urgent mark") and `update`. A command that changes nothing writes nothing. Passing on
   still goes under `## Handover history`; adding writes `created_at` instead.
 - In a personal to-do, the file and link lines leave the name out ("added a file"), so nothing private
   is named if it later moves to the team.
@@ -189,6 +190,7 @@ It says no, with a clear message, rather than quietly changing what you sent:
 - an assignee who isn't on the team in `.team-config/roles.json` (either way of turning their name
   into a slug is accepted; if that file is missing or names nobody, any name is accepted);
 - a due date that doesn't exist, such as `2026-02-31`;
+- for `urgent` (and `add`), an `urgent` that isn't `true` or `false`;
 - `CLAUDE.md`, `README.md` and `AGENTS.md` in `todo/`, in any mix of capitals;
 - a `scope` other than `tds` or `personal`, and any personal request when personal to-dos aren't
   safe to use here (see above);
@@ -248,6 +250,11 @@ refuses a body whose log or handover history says something different from the f
 to save the details of a to-do with a long log until it is updated. An older script answers `update`,
 `link` and `unlink` with `unknown command` and ignores `note` and `back`, so a caller checks
 `capabilities` for `updates-v1` and `links-v1` first.
+
+Everything added in 0.8 is optional too. `add` without `urgent` writes what 0.7 wrote, and every other
+command keeps an `urgent: true` line as it is. An older script answers `urgent` with `unknown command` and
+ignores `urgent` on `add`, so a caller checks `capabilities` for `urgent` first. The new line is plain
+frontmatter: the Workbench, the Reminders sync and older apps skip it.
 
 The `todo` skill stays for one release as a stand-in: its script just runs this one, so an older
 copy of the app still works. Use `tdsapp-todo`.

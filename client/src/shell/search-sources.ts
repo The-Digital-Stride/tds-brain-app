@@ -320,7 +320,7 @@ const projects: SearchSource = {
       (p) => ({
         id: `${p.key}#filter`,
         label: projectText(p, ctx.clients),
-        hint: 'Filter to this project',
+        hint: 'Work on this project',
         icon: 'bullets',
         ...(isRestricted(p) ? { restricted: true } : {}),
         run: (a) => a.filterToProject?.(p.key),

@@ -39,8 +39,6 @@ export function ImagesSheet() {
         scopes: data.scopes,
         scope: data.scope,
         onScope: (scope) => imagesStore.set({ scope }),
-        project: s.project ?? '',
-        onProject: (project) => imagesStore.set({ project }),
       }}
       onChoose={open}
       onOpen={view}

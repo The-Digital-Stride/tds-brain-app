@@ -8,12 +8,14 @@ benefit: Claude uses the right client's notes, so answers fit the job.
 roles: all
 related: [home, talking-to-claude, project-chats, settings, pinned]
 since: 0.38.0
-reviewed: 2026-11-26
+reviewed: 2026-12-04
 ---
 
 ## What it does
 
-Each new chat can be about one client. The **Chat for** picker, inside the message box on Home, tells Claude which one. Claude then reads that client's notes. If **Working on** is set to a project, Chat for starts on that project's client, and the chat is for that project too. A chat started from a project or one of its tasks has a **Project** picker in the message box, already set to that project. Pick a different client and Project changes to **No project**, so you can see the chat is no longer for it.
+Each new chat can be about one client. The **Chat for** picker, inside the message box, tells Claude which one. Claude then reads that client's notes. The list holds each client, then its projects as "Client · Project". A chat for a project is filed under that project. The chat shows the same "Client · Project" before and after you press **Send**.
+
+Chat for starts from **Working on**, the chip in the top bar. A chat opened from a project or task starts on that project. Change Chat for and only that chat changes. **Working on** stays as it was.
 
 ## Why it helps
 
@@ -25,7 +27,7 @@ Each new chat can be about one client. The **Chat for** picker, inside the messa
 
 1. Click the **Chat for** picker on Home.
 2. Leave it on **Auto** to let Cortex guess from your first message.
-3. Or pick a client by name. You can type to search the list.
+3. Or pick a client or a "Client · Project" by name. You can type to search the list.
 4. Choose **No client** if the job isn't about one.
 5. Type your message and press **Send**.
 
@@ -36,7 +38,8 @@ If Cortex isn't sure, it asks **Which client is this for?** Pick a name, pick **
 ## Good to know
 
 - Auto only works on the first message of a new chat. Cortex first looks for a client's name in your message. If it can't tell, it sends that message and the client list to Jev, a TypeSafe service, to work it out.
-- If you pick a client or **No client** yourself, nothing is sent to Jev. Nor is it when Working on set the client.
+- If you pick a client, a project or **No client** yourself, nothing is sent to Jev. Nor is it when **Working on** set it.
+- Auto picks a client only, never a project.
 - The picker remembers the clients you used recently.
 - You can read this note in Settings, on the **General** tab, under **Working out the client**.
 

@@ -1,15 +1,17 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ASKED_DONE_DAYS, type AskedTodo, type AskedTodoList } from '../../../shared/contract.ts';
 import { dueInWords, isOverdue } from '../format.ts';
+import { isUrgent } from '../state/todo-filter.ts';
 import { Fold } from './Fold.tsx';
 import { ProjectChip } from './ProjectChip.tsx';
 import { StateNote } from './StateNote.tsx';
+import { UrgentBadge } from './UrgentBadge.tsx';
 import { askedMeta, cap, updateWhen } from './words.ts';
 
 /** How the separate "asked of others" request is going. */
 export type AskedState = 'loading' | 'loaded' | 'failed';
 
-/** Where an asked to-do belongs, as its row shows it: a project chip that filters by it, else plain words. */
+/** Where an asked to-do belongs, as its row shows it: a project chip that opens its page, else plain words. */
 export interface AskedPlace {
   chip: { key: string; label: string; short?: string } | null;
   places: string[];
@@ -38,8 +40,11 @@ function AskedRow({
   onProject,
   line,
   seen,
+  outside,
 }: {
   todo: AskedTodo;
+  /** Shown only because it is urgent: the Working on label it is outside of (for screen readers). */
+  outside?: string | null;
   /** Set in the Updated fold: the same dot as a new row, and the newest change. */
   line?: AskedUpdate['line'];
   /** The row's change has been seen this visit: no dot. */
@@ -52,6 +57,9 @@ function AskedRow({
   const due = todo.due ? dueInWords(todo.due) : '';
   const chip = onProject ? (place?.chip ?? null) : null;
   const places = chip ? [] : (place?.places ?? []);
+  // A finished task is never marked: Urgent is about what is still to do.
+  const urgent = todo.state === 'waiting' && isUrgent(todo);
+  const urgentId = useId();
   return (
     <li className="todo" data-panel-open={open ? 'true' : undefined}>
       <div className="todo-main">
@@ -63,6 +71,7 @@ function AskedRow({
             className="line-title todo-open"
             data-panel-for={todo.key}
             aria-haspopup="dialog"
+            aria-describedby={urgent ? urgentId : undefined}
             onClick={() => onOpen(todo)}
           >
             {todo.title}
@@ -77,6 +86,7 @@ function AskedRow({
         </p>
       ) : null}
       <div className="todo-foot">
+        {urgent ? <UrgentBadge id={urgentId} outside={outside ?? null} /> : null}
         <span className="line-meta todo-meta">
           <span className="todo-meta-item">{askedMeta(todo)}</span>
           {due && todo.state === 'waiting' ? (
@@ -115,6 +125,7 @@ export function AskedList({
   filteredBy = null,
   placeOf,
   onProject,
+  outside,
   updated = [],
   onMarkSeen,
   state,
@@ -127,8 +138,10 @@ export function AskedList({
   filteredBy?: string | null;
   /** Where each row belongs, as the other tabs show it. Without it, rows don't say. */
   placeOf?: (t: AskedTodo) => AskedPlace;
-  /** Filters the drawer by a row's project; absent while a project filter is on. */
+  /** Opens a row's project page; absent while Working on holds a project (every row is in it). */
   onProject?: (key: string) => void;
+  /** The Working on label an urgent row is outside of, or null: only for screen readers. */
+  outside?: (t: AskedTodo) => string | null;
   /** The tasks with a change since the person looked (waiting and done), newest first: shown at the top. */
   updated?: AskedUpdate[];
   /** "Mark all as seen" on the Updated fold. */
@@ -189,6 +202,7 @@ export function AskedList({
           onOpen={onOpen}
           place={placeOf ? placeOf(t) : null}
           onProject={onProject}
+          outside={outside ? outside(t) : null}
         />
       ))}
     </ul>
@@ -240,6 +254,7 @@ export function AskedList({
                 onOpen={onOpen}
                 place={placeOf ? placeOf(todo) : null}
                 onProject={onProject}
+                outside={outside ? outside(todo) : null}
               />
             ))}
           </ul>

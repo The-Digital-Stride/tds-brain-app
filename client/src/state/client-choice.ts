@@ -28,58 +28,10 @@ export function clientForProject(key: string): string {
   return client === 'personal' ? 'personal' : `client:${client}`;
 }
 
-/**
- * A "Working on" project that was dropped because the client changed (a project can't belong to another
- * client). Held so the screen can offer Undo: it restores the client and the project together. Cleared
- * by Undo, by dismissing, or when a project is chosen again.
- */
-let dropped: Choice | null = null;
-/** When it was dropped (ms since the epoch), so a notice mounted later can tell the Undo window is over. */
-let droppedAt = 0;
-const droppedListeners = new Set<() => void>();
-
-function setDropped(next: Choice | null): void {
-  if (next === dropped) return;
-  dropped = next;
-  droppedAt = next ? Date.now() : 0;
-  for (const l of [...droppedListeners]) l();
-}
-
 function publish(next: Choice): void {
   if (next.client === state.client && next.project === state.project) return;
   state = next;
-  if (next.project) setDropped(null);
   for (const l of [...listeners]) l();
-}
-
-export const droppedProject = {
-  get: (): Choice | null => dropped,
-  /** Milliseconds since it was dropped; 0 when nothing is held. */
-  age: (): number => (dropped ? Date.now() - droppedAt : 0),
-  /** The person let go of a held Undo: like every undo line, the clock runs again from the full time. */
-  restart(): void {
-    if (dropped) droppedAt = Date.now();
-  },
-  subscribe(listener: () => void): () => void {
-    droppedListeners.add(listener);
-    return () => {
-      droppedListeners.delete(listener);
-    };
-  },
-  /** Puts the client and the project back together. */
-  undo(): void {
-    if (!dropped) return;
-    const back = dropped;
-    setDropped(null);
-    setChoice(back);
-  },
-  dismiss(): void {
-    setDropped(null);
-  },
-};
-
-export function useDroppedProject(): Choice | null {
-  return useSyncExternalStore(droppedProject.subscribe, droppedProject.get);
 }
 
 /** Sets client and project together. A project must belong to the client: otherwise the client wins and the project clears. */
@@ -92,8 +44,6 @@ export const clientChoice = {
   get: (): string => state.client,
   /** Choosing a different client clears the project; choosing the same one keeps it. */
   set(next: string): void {
-    // Moving to another client drops the project: keep it so Undo can bring it back.
-    if (state.project && next !== state.client) setDropped({ client: state.client, project: state.project });
     publish({ client: next, project: next === state.client ? state.project : '' });
   },
   subscribe(listener: () => void): () => void {
@@ -146,11 +96,6 @@ export function takeProjectPageRequest(): string {
 /** A project was moved: if Home's "Working on" was the old key, follow it to the new one instead of clearing. */
 export function followMovedProject(oldKey: string, newKey: string): void {
   if (state.project === oldKey) projectChoice.set(newKey);
-}
-
-/** Clears the picker's project, keeping its client. */
-export function clearPickedProject(): void {
-  projectChoice.set('');
 }
 
 export function useClientChoice(): string {

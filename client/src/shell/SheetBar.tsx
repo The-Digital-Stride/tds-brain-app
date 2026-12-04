@@ -2,12 +2,13 @@ import type { SheetBarProps } from './contract.ts';
 import { Icon } from './Icon.tsx';
 import { PanelToggle } from './PanelToggle.tsx';
 import { useShell } from './ShellProvider.tsx';
+import { WorkingOnChip } from './WorkingOnChip.tsx';
 
 const onMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /**
  * The bar across the top of every sheet: the page's one `h1`, an optional lead-in ("Chats / …"),
- * whatever the sheet adds on the right, then the button that opens the palette, and last (top
+ * whatever the sheet adds on the right, Working on's chip, then the button that opens the palette, and last (top
  * right, always) the right panel's toggle when the sheet has a panel.
  */
 export function SheetBar({ title, crumb, titleHidden, panel, children }: SheetBarProps) {
@@ -30,6 +31,7 @@ export function SheetBar({ title, crumb, titleHidden, panel, children }: SheetBa
         </h1>
       </div>
       {children}
+      <WorkingOnChip />
       <button
         type="button"
         className="jump"

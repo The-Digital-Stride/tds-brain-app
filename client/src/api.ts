@@ -431,13 +431,13 @@ export const api = {
       undefined,
       opts,
     ),
-  /** Home's Recent documents / images: the newest files of one kind, optionally one project's. */
-  libraryRecent: (kind: LibraryKind, project?: string, opts?: SendOptions) =>
+  /** Home's Recent documents / images: the newest files of one kind, optionally one project's or one library's. */
+  libraryRecent: (kind: LibraryKind, project?: string, scope?: string, opts?: SendOptions) =>
     request<LibraryRecentResponse>(
       'GET',
       `${ROUTES.libraryRecent}?kind=${kind === 'document' ? 'doc' : 'image'}${
         project ? `&project=${encodeURIComponent(project)}` : ''
-      }`,
+      }${scope ? `&scope=${encodeURIComponent(scope)}` : ''}`,
       undefined,
       undefined,
       opts,

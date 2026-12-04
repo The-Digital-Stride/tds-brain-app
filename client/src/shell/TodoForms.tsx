@@ -14,6 +14,7 @@ import { splitTodoSections } from '../../../shared/todo-updates.ts';
 import { dueInWords } from '../format.ts';
 import { useProjectChoice } from '../state/client-choice.ts';
 import { assignNote, todoProjectOptions, useProjects } from '../state/projects.ts';
+import { isUrgent } from '../state/todo-filter.ts';
 import { useStore } from '../store.tsx';
 import { Icon } from './Icon.tsx';
 import { SearchSelect } from './SearchSelect.tsx';
@@ -208,6 +209,39 @@ export function useAssignGate(projectKey: string | null | undefined): AssignGate
 }
 
 /**
+ * The Urgent box, on the add form and the editor (only when TodoList.canUrgent). An urgent task always shows in the
+ * Tasks drawer and on Home, whatever Working on is set to.
+ */
+export function UrgentField({
+  id,
+  checked,
+  onChange,
+}: {
+  id: string;
+  checked: boolean;
+  onChange: (urgent: boolean) => void;
+}) {
+  return (
+    <div className="form-field">
+      <div className="todo-urgent-row">
+        <input
+          id={id}
+          type="checkbox"
+          className="tick"
+          checked={checked}
+          aria-describedby={`${id}-hint`}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        <label htmlFor={id}>Urgent</label>
+      </div>
+      <p className="hint" id={`${id}-hint`}>
+        Urgent tasks always show, even when Working on would hide them.
+      </p>
+    </div>
+  );
+}
+
+/**
  * The "Add a to-do" form, with every field showing from the start wherever it is opened: title, due date, who
  * it's for, project and stage, details. Enter in the title adds it (to you, with no date, unless set). The lock on
  * the title line keeps it personal. Esc cancels.
@@ -220,6 +254,7 @@ export function AddTodoForm({
   canUsePersonal,
   canAttach = false,
   canProject = false,
+  canUrgent = false,
   startPersonal,
   startProject = '',
   onAdd,
@@ -237,6 +272,8 @@ export function AddTodoForm({
   canAttach?: boolean;
   /** TodoList.canProject: shows Project and Stage, and sends them with the new to-do. */
   canProject?: boolean;
+  /** TodoList.canUrgent: shows the Urgent box, and sends `urgent: true` with the new task when it is ticked. */
+  canUrgent?: boolean;
   /** Start as personal (the Personal filter is showing). Ignored unless canUsePersonal. */
   startPersonal: boolean;
   /** The drawer's project filter: a new to-do starts in it. Else the app-wide picker's project. */
@@ -256,6 +293,7 @@ export function AddTodoForm({
   const picked = useProjectChoice();
   const [project, setProject] = useState(canProject ? startProject || picked : '');
   const [stage, setStage] = useState('');
+  const [urgent, setUrgent] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   useEffect(() => titleRef.current?.focus(), []);
   const hasTitle = title.trim() !== '';
@@ -281,6 +319,7 @@ export function AddTodoForm({
       assignee: assignee === '' ? null : assignee,
       ...(personal ? { scope: 'personal' as const } : {}),
       ...(hasDetails ? { details: details.trim() } : {}),
+      ...(canUrgent && urgent ? { urgent: true as const } : {}),
       ...(projectKey
         ? { client: clientOfKey(projectKey), project: projectKey, ...(stage ? { stage } : {}) }
         : {}),
@@ -372,6 +411,7 @@ export function AddTodoForm({
           }}
         />
       ) : null}
+      {canUrgent ? <UrgentField id={`${uid}-urgent`} checked={urgent} onChange={setUrgent} /> : null}
       {canAttach ? (
         <div className="form-field">
           <span className="label">Details (optional)</span>
@@ -413,7 +453,7 @@ export function AddTodoForm({
 }
 
 /**
- * Builds the actions for a save: only changed fields, in the order edit, due, move, project, assignee. Personal
+ * Builds the actions for a save: only changed fields, in the order edit, due, move, project, urgent, assignee. Personal
  * to-dos send `scope: 'personal'` on every step; TDS steps keep the old shape. After a `move` the later
  * steps address the to-do where it now lives.
  */
@@ -424,6 +464,7 @@ export function buildEditActions(
   canAttach = false,
   canProject = false,
   canUpdate = false,
+  canUrgent = false,
 ): TodoAction[] {
   const actions: TodoAction[] = [];
   const at = (scope: TodoScope) => (scope === 'personal' ? { scope } : {});
@@ -482,6 +523,16 @@ export function buildEditActions(
       });
     }
   }
+  // Urgent (R2): only when the script knows it. Sent after the project step and before a pass-on, on the scope the
+  // task lives in by then.
+  if (canUrgent && (draft.urgent ?? isUrgent(todo)) !== isUrgent(todo)) {
+    actions.push({
+      kind: 'urgent',
+      id: todo.id,
+      urgent: draft.urgent ?? isUrgent(todo),
+      ...at(draft.scope),
+    });
+  }
   if (draft.assignee !== (todo.assignee ?? '')) {
     // An optional note for the person it goes to (only with updates on, and only to a person, not to nobody).
     const note = canUpdate && draft.assignee !== '' ? (draft.note ?? '').trim() : '';
@@ -513,6 +564,8 @@ export interface EditDraft {
    */
   project?: string;
   stage?: string;
+  /** Urgent (R2): absent until the person ticks the box, which reads as "unchanged". */
+  urgent?: boolean;
   /** A note for the person it is passed to (updates on); sent with the pass-on, as an update. */
   note?: string;
   /** TodoItem.version when the editor opened (or the fresh one adopted after a 'changed' refusal). */

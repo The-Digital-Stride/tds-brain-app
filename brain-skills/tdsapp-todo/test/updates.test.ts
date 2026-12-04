@@ -152,9 +152,9 @@ describe('v0.7: both readers agree (shared/todo-updates.fixtures.json, shared/to
 });
 
 describe('v0.7: capabilities', () => {
-  it('lists updates-v1 and links-v1, version 0.7', () => {
+  it('lists updates-v1 and links-v1 (version 0.8 from project picking R2)', () => {
     const r = run('capabilities', {});
-    expect(r.json.version).toBe('0.7');
+    expect(r.json.version).toBe('0.8');
     expect(r.json.features).toEqual(
       expect.arrayContaining([TODO_UPDATES_CAPABILITY, TODO_LINKS_CAPABILITY, 'handover', 'attach']),
     );

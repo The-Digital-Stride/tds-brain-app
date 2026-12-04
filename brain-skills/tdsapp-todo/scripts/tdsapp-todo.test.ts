@@ -1392,10 +1392,10 @@ describe('the skill files', () => {
   const skill = (rel: string) =>
     appParse(readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8')).data;
 
-  it('tdsapp-todo is v0.7, open to the whole team, and keeps its USE WHEN triggers', () => {
+  it('tdsapp-todo is v0.8, open to the whole team, and keeps its USE WHEN triggers', () => {
     expect(skill('../SKILL.md')).toMatchObject({
       name: 'tdsapp-todo',
-      version: '0.7',
+      version: '0.8',
       roles: 'owner, scout, team',
       maturity: 'draft',
       members: 'false',
@@ -1419,8 +1419,8 @@ describe('v0.4: capabilities', () => {
     expect(run('capabilities')).toEqual({
       code: 0,
       json: {
-        version: '0.7',
-        features: ['handover', 'attach', 'todo-project-v1', 'updates-v1', 'links-v1', 'scope'],
+        version: '0.8',
+        features: ['handover', 'attach', 'todo-project-v1', 'updates-v1', 'links-v1', 'urgent', 'scope'],
       },
     });
   });
@@ -1428,13 +1428,13 @@ describe('v0.4: capabilities', () => {
   it('offers scope in a git brain only when git ignores personal/todo/', () => {
     gitInit(false);
     expect(run('capabilities').json).toEqual({
-      version: '0.7',
-      features: ['handover', 'attach', 'todo-project-v1', 'updates-v1', 'links-v1'],
+      version: '0.8',
+      features: ['handover', 'attach', 'todo-project-v1', 'updates-v1', 'links-v1', 'urgent'],
     });
     writeFileSync(join(root, '.gitignore'), 'personal/\n');
     expect(run('capabilities').json).toEqual({
-      version: '0.7',
-      features: ['handover', 'attach', 'todo-project-v1', 'updates-v1', 'links-v1', 'scope'],
+      version: '0.8',
+      features: ['handover', 'attach', 'todo-project-v1', 'updates-v1', 'links-v1', 'urgent', 'scope'],
     });
   });
 
@@ -1444,8 +1444,8 @@ describe('v0.4: capabilities', () => {
     mkdirSync(join(root, 'personal'));
     symlinkSync(elsewhere, join(root, 'personal', 'todo'));
     expect(run('capabilities').json).toEqual({
-      version: '0.7',
-      features: ['handover', 'attach', 'todo-project-v1', 'updates-v1', 'links-v1'],
+      version: '0.8',
+      features: ['handover', 'attach', 'todo-project-v1', 'updates-v1', 'links-v1', 'urgent'],
     });
   });
 });
@@ -1932,8 +1932,8 @@ describe('v0.4: personal to-dos never land where git syncs them (review fix)', (
   };
   const noScope = () =>
     expect(run('capabilities').json).toEqual({
-      version: '0.7',
-      features: ['handover', 'attach', 'todo-project-v1', 'updates-v1', 'links-v1'],
+      version: '0.8',
+      features: ['handover', 'attach', 'todo-project-v1', 'updates-v1', 'links-v1', 'urgent'],
     });
   const refused = (r: RunResult) => {
     expect(r.code).toBe(2);
@@ -1994,8 +1994,8 @@ describe('v0.4: personal to-dos never land where git syncs them (review fix)', (
       'personal/*\n!personal/todo/\npersonal/todo/*\n!personal/todo/*share*.md\n',
     );
     expect(run('capabilities').json).toEqual({
-      version: '0.7',
-      features: ['handover', 'attach', 'todo-project-v1', 'updates-v1', 'links-v1', 'scope'],
+      version: '0.8',
+      features: ['handover', 'attach', 'todo-project-v1', 'updates-v1', 'links-v1', 'urgent', 'scope'],
     });
     putPersonal('share-a.md', SAMPLE);
     put('share-b.md', SAMPLE);
@@ -2018,8 +2018,8 @@ describe('v0.4: personal to-dos never land where git syncs them (review fix)', (
     // Pointed at another repository, git would say personal/todo/ isn't ignored; the brain is no repo.
     const env = { GIT_DIR: join(other, '.git'), GIT_WORK_TREE: root };
     expect(run('capabilities', {}, { env }).json).toEqual({
-      version: '0.7',
-      features: ['handover', 'attach', 'todo-project-v1', 'updates-v1', 'links-v1', 'scope'],
+      version: '0.8',
+      features: ['handover', 'attach', 'todo-project-v1', 'updates-v1', 'links-v1', 'urgent', 'scope'],
     });
   });
 

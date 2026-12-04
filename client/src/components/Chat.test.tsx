@@ -17,7 +17,11 @@ const h = vi.hoisted(() => ({
   hideChatDrawer: vi.fn(),
   expandChatDrawer: vi.fn(),
   chatDrawer: null as string | null,
-  live: { sdkSessionId: null as string | null, project: undefined as string | undefined },
+  live: {
+    sdkSessionId: null as string | null,
+    project: undefined as string | undefined,
+    client: null as string | null,
+  },
   projects: null as unknown,
   openChat: vi.fn(),
 }));
@@ -41,7 +45,7 @@ vi.mock('../store.tsx', () => ({
     boot: {
       prefs: { pins: [], lastClient: null },
       skills: [],
-      clients: [],
+      clients: [{ slug: 'acme', name: 'Acme Heating' }],
       usedOften: [],
       identity: { role: 'team' },
       brain: { path: '/brain' },
@@ -53,7 +57,7 @@ vi.mock('../store.tsx', () => ({
         {
           id: 's1',
           title: 'T',
-          client: null,
+          client: h.live.client,
           sdkSessionId: h.live.sdkSessionId,
           project: h.live.project,
           lastActivityAt: h.lastActivityAt,
@@ -148,7 +152,7 @@ afterEach(() => {
   h.expandChatDrawer.mockClear();
   h.setSkillLevel.mockClear();
   h.dismissLevelOffer.mockClear();
-  h.live = { sdkSessionId: null, project: undefined };
+  h.live = { sdkSessionId: null, project: undefined, client: null };
   h.projects = null;
   h.openChat.mockClear();
   h.openView.mockClear();
@@ -691,6 +695,76 @@ describe('the context meter and summarising line', () => {
   });
 });
 
+describe('the chat keeps its "Client · Project" label after Send (plan 2026-12-04-project-picking-r2, decision 6)', () => {
+  const projects = {
+    canSaveChat: false,
+    projects: [
+      {
+        key: 'acme/site',
+        title: 'Site rebuild',
+        slug: 'site',
+        client: 'acme',
+        space: 'client',
+        card: 'ok',
+        archived: false,
+      },
+      {
+        key: 'personal/diary',
+        title: 'Diary',
+        slug: 'diary',
+        client: null,
+        space: 'personal',
+        card: 'ok',
+        archived: false,
+      },
+    ],
+  };
+  const chip = () => document.querySelector('.sheet-bar .chip')?.textContent ?? null;
+
+  it('the full-screen bar says client and project, with the full words in the tooltip', () => {
+    h.chat = chatState('idle');
+    h.live.client = 'acme';
+    h.live.project = 'acme/site';
+    h.projects = projects;
+    render(sheet());
+    expect(chip()).toBe('Acme Heating · Site rebuild');
+    expect(document.querySelector('.sheet-bar .chip')?.getAttribute('data-tip')).toBe(
+      'Acme Heating · Site rebuild',
+    );
+  });
+  it('a client with no project is the client alone; a personal project is its name; neither shows no chip', () => {
+    h.chat = chatState('idle');
+    h.live.client = 'acme';
+    h.projects = projects;
+    const { unmount } = render(sheet());
+    expect(chip()).toBe('Acme Heating');
+    unmount();
+    h.live.client = null;
+    h.live.project = 'personal/diary';
+    const second = render(sheet());
+    expect(chip()).toBe('Diary');
+    second.unmount();
+    h.live.project = undefined;
+    render(sheet());
+    expect(chip()).toBeNull();
+  });
+  it('the drawer head says the same words', () => {
+    h.chat = chatState('idle');
+    h.chatDrawer = 's1';
+    h.live.client = 'acme';
+    h.live.project = 'acme/site';
+    h.projects = projects;
+    render(
+      <ShellProvider>
+        <ChatView placement="drawer" />
+      </ShellProvider>,
+    );
+    expect(document.querySelector('.chat-drawer-head .chip')?.textContent).toBe(
+      'Acme Heating · Site rebuild',
+    );
+  });
+});
+
 describe('Save to project', () => {
   const SDK = '6127dcf1-a50e-43e0-bc6d-f370942a7e48';
   const card = (key: string, title: string) => ({
@@ -781,7 +855,7 @@ describe('Save to project', () => {
 
   it("uses the chat's own live project without asking", () => {
     h.chat = chatState('idle');
-    h.live = { sdkSessionId: SDK, project: 'acme/seo' };
+    h.live = { sdkSessionId: SDK, project: 'acme/seo', client: null };
     h.projects = list(true);
     render(sheet());
     fireEvent.click(save() as HTMLElement);

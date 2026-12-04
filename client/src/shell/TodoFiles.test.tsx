@@ -35,7 +35,7 @@ vi.mock('../todo-doc/index.ts', async () => (await import('./todo-test-kit.tsx')
 const { askedStoreFields } = await import('./todo-test-kit.tsx');
 
 const { ShellProvider, useShell } = await import('./ShellProvider.tsx');
-const { TodosDrawer } = await import('./TodosDrawer.tsx');
+const { TodosDrawer, resetTodoFolds } = await import('./TodosDrawer.tsx');
 
 let api: ShellApi;
 function Probe() {
@@ -157,6 +157,7 @@ const pickFiles = (files: File[]) =>
 const addFile = () => fireEvent.click(screen.getByRole('button', { name: 'Add a file' }));
 
 beforeEach(() => {
+  resetTodoFolds();
   window.localStorage.clear();
   window.innerWidth = 1280;
   changeTodos.mockReset();

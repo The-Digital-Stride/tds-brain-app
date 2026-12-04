@@ -385,8 +385,8 @@ export function createBrainReaders(
     },
     libraryScopes: () => library.scopes(),
     librarySearch: (q, kind) => library.search(q, kind),
-    libraryRecent: async (kind, project, identity) =>
-      library.recent(kind, project, await myChanges.read(root, identity)),
+    libraryRecent: async (kind, project, identity, scope) =>
+      library.recent(kind, project, await myChanges.read(root, identity), scope),
     myChanges: (identity) => myChanges.read(root, identity),
     library: (scope) => library.list(scope),
     libraryFile: (id) => library.file(id),

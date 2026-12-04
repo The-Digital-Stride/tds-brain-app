@@ -8,28 +8,28 @@ benefit: You ask Claude about a project without losing your place in it.
 roles: all
 related: [projects, project-chat-list, picking-the-client, saving-chats-to-projects, drafting-emails, talking-to-claude]
 since: 0.91.0
-reviewed: 2026-11-26
+reviewed: 2026-12-04
 ---
 
 ## What it does
 
-A chat you start from a project opens beside the project's page. You stay in the project. The message box is already set to that project and its client, and the chat stays beside the page after you send.
+A chat you start from a project opens beside the project's page. You stay in the project. The message box is already set to that project, and the chat stays beside the page after you send.
 
 ## Why it helps
 
 - You keep the brief, tasks and files in view while you talk to Claude.
-- You don't pick the project or the client again.
+- You don't pick the project again.
 - Files Claude makes in the chat are saved to the project.
 
 ## How to use it
 
 1. Open a project and press **New chat for this project**.
-2. Check **Project** (1) and **Chat for** (2). Both are filled in for you.
+2. Check **Chat for** (1). It is filled in with this project, as "Client · Project".
 3. Type your message and press **Send**. The reply appears above, in the same place.
-4. Press **Open full screen** (3) for more room. Your message and both pickers go with you.
-5. Press **Hide chat** (4) to close it. A chat you have sent keeps running. The project's [**Chats** tab](help:project-chat-list) lists it.
+4. Press **Open full screen** (2) for more room. Your message and **Chat for** go with you.
+5. Press **Hide chat** (3) to close it. A chat you have sent keeps running. The project's [**Chats** tab](help:project-chat-list) lists it.
 
-![A new chat open beside a project, with Project and Chat for already filled in.](images/project-chat.webp)
+![A new chat open beside a project, with Chat for already filled in.](images/project-chat.webp)
 
 On the project's **Tasks** tab, a task's chat button opens its chat the same way.
 
@@ -45,9 +45,9 @@ To finish a message later, leave the chat. When Cortex asks about your text, pre
 - It is kept in this browser, for you only. Attached files can't be saved.
 - On a task's chat button, point at it to see **Open saved message**.
 - Changing tab inside the project keeps the chat and your text.
-- Pick another client in **Chat for** and **Project** changes to **No project**. The chat is then not for the project.
+- Pick another client or project in **Chat for** and the chat is filed there instead.
 - On a narrow window the chat sits over the page, not beside it.
-- A project's chat doesn't change **Working on** on Home.
+- A project's chat doesn't change **Working on**.
 
 ## Try this
 

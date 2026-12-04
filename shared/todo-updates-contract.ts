@@ -58,6 +58,7 @@ export const TODO_UPDATES_SHOWN_MAX = 200;
  *   attach     "added a file: <link name>"        detach   "removed a file: <link name>"
  *   link       "added a link: <link name>"        unlink   "removed a link: <link name>"
  *   project    "changed the project"              (never names the project, client or stage)
+ *   urgent     "marked it urgent" | "removed the urgent mark"   (0.8, project picking R2 decision 3)
  * In a personal task (`personal/todo/`) the file and link entries leave the name out ("added a file",
  * "removed a link"), so nothing private is named in a file that might later move to the team.
  * `assignee` writes no entry here (its line goes under `## Handover history`, as before; with `back: true` it
@@ -125,6 +126,8 @@ export type TodoEntryAction =
   | 'files'
   | 'links'
   | 'project'
+  /** 0.8 (project picking R2): "marked it urgent" / "removed the urgent mark". */
+  | 'urgent'
   | 'assignee'
   | 'handback';
 

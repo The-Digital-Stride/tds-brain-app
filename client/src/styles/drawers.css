@@ -143,6 +143,10 @@
     flex: 0 1 auto;
     min-width: 0;
   }
+  /* The Urgent badge leads a task row's bottom line. */
+  .todo-urgent {
+    flex: none;
+  }
   .todo-meta-item {
     white-space: nowrap;
   }
@@ -221,6 +225,12 @@
   .todo-filters {
     flex-wrap: wrap;
     gap: var(--sp-8);
+  }
+  /* Open all / Collapse all, above the task sections, at the right. */
+  .todo-folds-bar {
+    display: flex;
+    justify-content: flex-end;
+    margin-block-end: var(--sp-4);
   }
   /* With no filter beside it, the add button is a labelled quiet button, right-aligned like the +. */
   .todo-add-label {

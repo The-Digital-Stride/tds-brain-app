@@ -131,6 +131,13 @@ describe('the task update shapes pass the real request gate and the route check'
       },
     ],
     ['assignee handed back, no note', { kind: 'assignee', id: 'a.md', assignee: 'ben-mcadam', back: true }],
+    // Project picking R2 (decision 3; overseer B2): the Urgent flag.
+    ['urgent on', { kind: 'urgent', id: 'a.md', urgent: true, expect: version }],
+    [
+      'urgent off, personal',
+      { kind: 'urgent', id: 'a.md', urgent: false, scope: 'personal', expect: version },
+    ],
+    ['add marked urgent', { kind: 'add', title: 'Hot', due: null, assignee: 'sam-example', urgent: true }],
   ];
 
   for (const [name, action] of shapes) {
@@ -139,6 +146,20 @@ describe('the task update shapes pass the real request gate and the route check'
       expect(parseTodoAction(JSON.parse(JSON.stringify(action)))).toEqual(action);
     });
   }
+
+  it('refuses an urgent that is not a boolean, and add with urgent other than true', () => {
+    expect(gate(ROUTES.changeTodo)).toEqual({ action: 'allow' });
+    for (const body of [
+      { kind: 'urgent', id: 'a.md', urgent: 'true' },
+      { kind: 'urgent', id: 'a.md', urgent: null },
+      { kind: 'urgent', id: 'a.md' },
+      { kind: 'urgent', id: 'a.md', urgent: true, extra: 1 },
+      { kind: 'add', title: 'Hot', due: null, assignee: null, urgent: false },
+      { kind: 'add', title: 'Hot', due: null, assignee: null, urgent: 'true' },
+    ]) {
+      expect(() => parseTodoAction(body), JSON.stringify(body)).toThrow();
+    }
+  });
 
   it('complete with a note (Add update and mark as done)', () => {
     expect(gate(ROUTES.completeTodo)).toEqual({ action: 'allow' });

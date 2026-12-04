@@ -720,6 +720,80 @@
     box-shadow: none;
   }
 
+  /* Working on: the chip after the title on every sheet */
+  .wo {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-4);
+    min-width: 0;
+    max-width: 100%;
+  }
+  .wo-btn,
+  .wo-clear {
+    display: flex;
+    align-items: center;
+    height: 32px;
+    border: 0;
+    border-radius: var(--r-10);
+    background: var(--tint-1);
+    color: var(--iron);
+    font-size: var(--fs-control);
+    cursor: pointer;
+  }
+  .wo-btn {
+    gap: var(--sp-4);
+    min-width: 0;
+    padding: 0 var(--sp-10);
+  }
+  .wo-label {
+    min-width: 0;
+    max-width: 240px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .wo[data-on] .wo-btn {
+    background: var(--tint-2);
+    color: var(--navy);
+  }
+  .wo[data-on] .wo-label {
+    font-weight: 600;
+  }
+  .wo-clear {
+    flex: none;
+    justify-content: center;
+    width: 32px;
+    padding: 0;
+  }
+  .wo-btn:hover,
+  .wo-clear:hover {
+    background: var(--tint-2);
+    box-shadow: var(--lift-0);
+    color: var(--navy);
+  }
+  .wo-btn:active,
+  .wo-clear:active {
+    background: var(--tint-3);
+    box-shadow: none;
+  }
+  .wo-pick {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-6);
+    width: 340px;
+    max-width: 100%;
+  }
+  .wo-pick-label {
+    flex: none;
+    color: var(--iron);
+    font-size: var(--fs-control);
+  }
+  .wo-pick > :last-child {
+    flex: 1;
+    min-width: 0;
+  }
+
   /* Lines any sheet can show (SheetNotices) */
   .update-notes {
     flex-basis: 100%;
@@ -746,6 +820,9 @@
   /* Narrow windows ------------------------------------------------------------------------------ */
   /* A tight sheet: the palette button keeps its icon (and its aria-label) only. */
   @container sheet (max-width: 699px) {
+    .wo-label {
+      max-width: 160px;
+    }
     .jump {
       padding: 0 9px;
     }

@@ -673,7 +673,7 @@ describe('the Projects group', () => {
     expect(ids('h204k7')).toEqual(['acme-heating/website-rebuild']);
   });
 
-  it('opens the project page first, with "Filter to this project" as the second action', () => {
+  it('opens the project page first, with "Work on this project" as the second action', () => {
     const [open, filter] = hits('projects', 'website', withProjects());
     expect(open?.label).toBe('Acme Heating · Website rebuild');
     expect(open?.hint).toBe('Open project');
@@ -681,7 +681,7 @@ describe('the Projects group', () => {
     open?.run({ openView } as unknown as SearchActions);
     expect(openView).toHaveBeenCalledWith('app:projects');
     expect(projectPageRequest.get()).toBe('acme-heating/website-rebuild');
-    expect(filter?.hint).toBe('Filter to this project');
+    expect(filter?.hint).toBe('Work on this project');
     const filterToProject = vi.fn();
     filter?.run({ filterToProject } as unknown as SearchActions);
     expect(filterToProject).toHaveBeenCalledWith('acme-heating/website-rebuild');

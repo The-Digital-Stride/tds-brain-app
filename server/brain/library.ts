@@ -198,8 +198,14 @@ export interface Library {
   /**
    * The newest files of one kind for Home's Recent cards (see LibraryRecentResponse). Never throws. With `mine`
    * only files this person changed, newest change of theirs first; unreadable history → `partial: true` and none.
+   * With `scope` (a library scope id such as "client:acme"), only that library's files, before the cap.
    */
-  recent(kind: LibraryKind, project?: ProjectKey, mine?: MyChanges): Promise<LibraryRecentResponse>;
+  recent(
+    kind: LibraryKind,
+    project?: ProjectKey,
+    mine?: MyChanges,
+    scope?: string,
+  ): Promise<LibraryRecentResponse>;
   scopes(): Promise<LibraryScope[]>;
   list(scope: string): Promise<LibraryListing | null>;
   file(id: string): Promise<LibraryFile | null>;
@@ -1393,13 +1399,16 @@ export function createLibrary(root: string, opts: LibraryOptions): Library {
     kind: LibraryKind,
     project?: ProjectKey,
     mine?: MyChanges,
+    onlyScope?: string,
   ): Promise<LibraryRecentResponse> {
     if (mine && !mine.readable) return { files: [], partial: true };
     const view = await serveView();
     const keys = view.keys;
     if (project && !keys) return { files: [], partial: false };
     // Personal files are never listed unasked, so their folder is never built for this either.
-    const { listings, partial } = await gatherListings((scope) => scope.kind !== 'personal');
+    const { listings, partial } = await gatherListings(
+      (scope) => scope.kind !== 'personal' && (onlyScope === undefined || scope.id === onlyScope),
+    );
     const matched: { hit: LibrarySearchHit; at: number }[] = [];
     for (const { scope, items } of listings) {
       const info: LibraryScope = { id: scope.id, name: scope.name, kind: scope.kind };
@@ -1452,9 +1461,9 @@ export function createLibrary(root: string, opts: LibraryOptions): Library {
       }
     },
 
-    async recent(kind, project, mine) {
+    async recent(kind, project, mine, scope) {
       try {
-        return await recent(kind, project, mine);
+        return await recent(kind, project, mine, scope);
       } catch {
         return { files: [], partial: !!mine };
       }

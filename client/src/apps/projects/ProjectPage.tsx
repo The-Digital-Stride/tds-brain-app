@@ -17,6 +17,7 @@ import { projectChatPlace } from '../../state/chat-project.ts';
 import { keptDraftKey, useKeptDraft } from '../../state/kept-drafts.ts';
 import { useProjects } from '../../state/projects.ts';
 import { saveChatRequest, savingChat, takeSaveChatRequest } from '../../state/save-chat-request.ts';
+import { useWorkingOn } from '../../state/working-on.ts';
 import { useStore } from '../../store.tsx';
 import { LogTimeForm, TimeButtons, TimeLogged } from '../../time/LogTime.tsx';
 import { canUploadToProject, UploadButton, useFilePicker, useLibraryUpload } from '../shared/upload.tsx';
@@ -675,6 +676,17 @@ export function ProjectPage({
       setAddingUpdate(false);
       onTab('updates');
     });
+  const working = useWorkingOn(clients);
+  const workingHere = working.on.project === card.key;
+  // After Clear, the button that replaces it takes the keyboard.
+  const workButton = useRef<HTMLButtonElement>(null);
+  const stopped = useRef(false);
+  useEffect(() => {
+    if (!workingHere && stopped.current) {
+      stopped.current = false;
+      workButton.current?.focus();
+    }
+  }, [workingHere]);
   const chooseTab = (next: ProjectTab) => held(() => onTab(next));
   // Add a to-do opens the same full form as the To-dos drawer, in its panel, with this project filled in.
   const addTodo = () => {
@@ -718,6 +730,35 @@ export function ProjectPage({
           {card.title}
           {isRestricted(card) ? <RestrictedBadge /> : null}
         </h2>
+        {!card.archived ? (
+          workingHere ? (
+            <span className="proj-head-end proj-work">
+              <span className="badge">Working on</span>
+              <button
+                type="button"
+                className="btn"
+                data-variant="quiet"
+                data-size="small"
+                onClick={() => {
+                  stopped.current = true;
+                  working.clear();
+                }}
+              >
+                Clear
+              </button>
+            </span>
+          ) : (
+            <button
+              ref={workButton}
+              type="button"
+              className="btn proj-head-end"
+              data-size="small"
+              onClick={() => working.workOn(card.key)}
+            >
+              Work on this project
+            </button>
+          )
+        ) : null}
         {!card.archived ? (
           <TimeButtons
             spot={timeSpot}

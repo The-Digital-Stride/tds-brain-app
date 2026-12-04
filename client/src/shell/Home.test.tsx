@@ -55,7 +55,7 @@ class FakeEventSource {
 }
 
 const { App } = await import('../App.tsx');
-const { clientChoice, projectChoice } = await import('../state/client-choice.ts');
+const { clientChoice, projectChoice, setChoice } = await import('../state/client-choice.ts');
 const { projectsStore } = await import('../state/projects.ts');
 
 const skill = (name: string, title: string): SkillInfo => ({
@@ -300,21 +300,24 @@ describe('Home', () => {
     expect(api.clientGuess).not.toHaveBeenCalled();
   });
 
-  it("does not read or write the apps' client choice, nor the last client", async () => {
-    clientChoice.set('client:northwind');
+  it('Chat for starts from Working on (not the last client), and a hand pick never writes either', async () => {
     api.bootstrap.mockResolvedValue({ ...boot, prefs: { ...boot.prefs, lastClient: 'acme' } });
     await renderHome();
     expect(select().value).toBe('Auto');
+    cleanup();
+    clientChoice.set('client:northwind');
+    await renderHome();
+    expect(select().value).toBe('Northwind');
     pickOption('Chat for', 'Acme Heating');
+    expect(select().value).toBe('Acme Heating');
     expect(clientChoice.get()).toBe('client:northwind');
   });
 
-  it("Working on sits in the message box, first, and starts Chat for on its project's client", async () => {
+  it('Working on seeds the one Chat for, which has no separate Working on or Project picker', async () => {
     projectChoice.set('northwind/site');
     const box = await renderHome();
-    const working = screen.getByRole('combobox', { name: 'Working on' });
-    expect(working.closest('.home-composer .composer-scope')).toBeTruthy();
-    expect(working.compareDocumentPosition(select()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('combobox', { name: 'Working on' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Project' })).toBeNull();
     expect(select().value).toBe('Northwind');
     expect(select().getAttribute('aria-describedby')).toBe('client-select-why');
     typeAndSend(box, 'Hello there');
@@ -357,19 +360,19 @@ describe('Home', () => {
     });
     afterEach(() => projectsStore.reset());
 
-    it('shows "<project> only · Clear <project>" on the cards it narrows, and Clear clears Working on', async () => {
+    it('shows "<label> only · Clear <label>" on the cards it narrows, and Clear clears Working on', async () => {
       projectChoice.set('northwind/site');
       await renderHome();
       await waitFor(() => expect(api.projects).toHaveBeenCalled());
       for (const name of ['Pinned tasks', 'Task updates', 'Recent tasks', 'Pinned files']) {
-        await waitFor(() => expect(card(name).getByText('Site rebuild only')).toBeTruthy());
+        await waitFor(() => expect(card(name).getByText('Northwind · Site rebuild only')).toBeTruthy());
       }
-      expect(screen.queryAllByText('Site rebuild only').length).toBeGreaterThanOrEqual(4);
+      expect(screen.queryAllByText('Northwind · Site rebuild only').length).toBeGreaterThanOrEqual(4);
       // Cards it doesn't narrow say nothing.
       expect(within(screen.getByRole('region', { name: 'Pinned chats' })).queryByText(/only/)).toBeNull();
-      fireEvent.click(card('Pinned tasks').getByRole('button', { name: 'Clear Site rebuild' }));
+      fireEvent.click(card('Pinned tasks').getByRole('button', { name: 'Clear Northwind · Site rebuild' }));
       expect(projectChoice.get().project).toBe('');
-      await waitFor(() => expect(screen.queryByText('Site rebuild only')).toBeNull());
+      await waitFor(() => expect(screen.queryByText('Northwind · Site rebuild only')).toBeNull());
     });
 
     it('Recent documents and Recent images show the line too', async () => {
@@ -377,8 +380,10 @@ describe('Home', () => {
       await renderHome();
       await waitFor(() => expect(api.projects).toHaveBeenCalled());
       for (const name of ['Recent documents', 'Recent images']) {
-        await waitFor(() => expect(card(name).getByText('Site rebuild only')).toBeTruthy());
-        expect(card(name).getByRole('button', { name: 'Clear Site rebuild' }).textContent).toBe('Clear');
+        await waitFor(() => expect(card(name).getByText('Northwind · Site rebuild only')).toBeTruthy());
+        expect(card(name).getByRole('button', { name: 'Clear Northwind · Site rebuild' }).textContent).toBe(
+          'Clear',
+        );
       }
     });
 
@@ -395,10 +400,14 @@ describe('Home', () => {
     it("Clear moves focus to the card's All button and announces it", async () => {
       projectChoice.set('northwind/site');
       await renderHome();
-      await waitFor(() => expect(card('Pinned tasks').getByText('Site rebuild only')).toBeTruthy());
-      fireEvent.click(card('Pinned tasks').getByRole('button', { name: 'Clear Site rebuild' }));
+      await waitFor(() =>
+        expect(card('Pinned tasks').getByText('Northwind · Site rebuild only')).toBeTruthy(),
+      );
+      fireEvent.click(card('Pinned tasks').getByRole('button', { name: 'Clear Northwind · Site rebuild' }));
       expect(document.activeElement).toBe(card('Pinned tasks').getByRole('button', { name: 'All tasks' }));
-      expect(screen.getByText('Working on Site rebuild cleared').getAttribute('role')).toBe('status');
+      expect(screen.getByText('Working on Northwind · Site rebuild cleared').getAttribute('role')).toBe(
+        'status',
+      );
     });
 
     it('shows no line when Working on is not set', async () => {
@@ -407,14 +416,63 @@ describe('Home', () => {
       expect(screen.queryByText(/ only$/)).toBeNull();
     });
 
-    it('offers Undo after a project is dropped, and Undo brings client and project back', async () => {
+    it('has no Undo: clearing Working on is announced, and nothing is held back', async () => {
       projectChoice.set('northwind/site');
       await renderHome();
-      await waitFor(() => expect(api.projects).toHaveBeenCalled());
-      act(() => clientChoice.set('client:acme'));
-      expect((await screen.findAllByText('Working on Site rebuild cleared.')).length).toBeGreaterThan(0);
-      fireEvent.click(screen.getByRole('button', { name: 'Undo clearing Working on Site rebuild' }));
-      expect(projectChoice.get()).toEqual({ client: 'client:northwind', project: 'northwind/site' });
+      await waitFor(() =>
+        expect(card('Pinned tasks').getByText('Northwind · Site rebuild only')).toBeTruthy(),
+      );
+      fireEvent.click(card('Pinned tasks').getByRole('button', { name: 'Clear Northwind · Site rebuild' }));
+      expect(projectChoice.get()).toEqual({ client: '', project: '' });
+      expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull();
+      expect(screen.getAllByText('Working on Northwind · Site rebuild cleared').length).toBeGreaterThan(0);
+    });
+
+    it('a client alone narrows the task cards to that client, and says so', async () => {
+      api.todos.mockResolvedValue({
+        ...todoList,
+        mine: [
+          todo('t-a.md', 'Northwind thing', dayOffset(0), 'northwind'),
+          todo('t-late.md', 'Acme thing', dayOffset(0), 'acme'),
+        ],
+      });
+      setChoice({ client: 'client:northwind', project: '' });
+      await renderHome();
+      await waitFor(() => expect(card('Pinned tasks').getByText('Northwind only')).toBeTruthy());
+      expect(card('Pinned tasks').getByText('Northwind thing')).toBeTruthy();
+      expect(card('Pinned tasks').queryByText('Acme thing')).toBeNull();
+      expect(card('Recent tasks').queryByText('Acme thing')).toBeNull();
+      // Clearing is the chip's clear: client and project both let go.
+      fireEvent.click(card('Pinned tasks').getByRole('button', { name: 'Clear Northwind' }));
+      expect(projectChoice.get()).toEqual({ client: '', project: '' });
+      await waitFor(() => expect(card('Pinned tasks').getByText('Acme thing')).toBeTruthy());
+    });
+
+    it('lets an urgent task through Working on, marked Urgent and read as outside; others stay hidden', async () => {
+      api.todos.mockResolvedValue({
+        ...todoList,
+        mine: [
+          todo('t-a.md', 'Northwind thing', dayOffset(0), 'northwind'),
+          { ...todo('t-late.md', 'Acme chase', dayOffset(0), 'acme'), urgent: true },
+          todo('t-today.md', 'Acme chore', dayOffset(0), 'acme'),
+        ],
+      });
+      setChoice({ client: 'client:northwind', project: '' });
+      await renderHome();
+      await waitFor(() => expect(card('Pinned tasks').getByText('Acme chase')).toBeTruthy());
+      expect(card('Pinned tasks').queryByText('Acme chore')).toBeNull();
+      const row = card('Pinned tasks').getByText('Acme chase').closest('li') as HTMLElement;
+      expect(within(row).getByText('Urgent').textContent).toContain('outside Northwind');
+      expect(card('Recent tasks').queryByText('Acme chore')).toBeNull();
+      // The card says why a task from outside is there.
+      expect(card('Pinned tasks').getByText('Northwind only, plus urgent tasks')).toBeTruthy();
+    });
+
+    it('uses no project picker of its own: Working on is set from the chip', async () => {
+      projectChoice.set('northwind/site');
+      await renderHome();
+      expect(document.querySelector('.home-scope')).toBeNull();
+      expect(screen.queryByRole('combobox', { name: 'Project' })).toBeNull();
     });
   });
 
@@ -572,59 +630,53 @@ describe('Home', () => {
       projectMatch: { how: 'key' as const, key: 'northwind/site' },
     });
 
-    // The chat's own Project picker, inside the message box (Home's cards have a Project filter too).
-    const chatProject = () =>
-      (
-        within(document.querySelector('.home-composer') as HTMLElement).getByRole('combobox', {
-          name: 'Project',
-        }) as HTMLInputElement
-      ).value;
-    it('a chat for a project shows a filled Project picker and no loose text', async () => {
+    it('a chat for a project shows that pair in Chat for, with no Project or Working on picker', async () => {
       withProjects();
       api.todos.mockResolvedValue({ ...todoList, mine: [projectTask()] });
       await renderHome();
       await waitFor(() => expect(api.projects).toHaveBeenCalled());
       await act(async () => {});
       await startChatFromPanel(/^Northwind thing/);
-      await waitFor(() => expect(chatProject()).toBe('Site rebuild'));
-      expect(select().value).toBe('Northwind');
+      await waitFor(() => expect(select().value).toBe('Northwind · Site rebuild'));
+      expect(screen.queryByRole('combobox', { name: 'Project' })).toBeNull();
       expect(screen.queryByRole('combobox', { name: 'Working on' })).toBeNull();
       expect(document.querySelector('[data-testid="home-project"]')).toBeNull();
       expect(screen.queryByText(/^Project:/)).toBeNull();
-      // Picking another client says so in view: Project goes to No project, and nothing is sent for it.
+      // Picking another place replaces the pair: nothing is sent for the project.
       pickOption('Chat for', 'Acme Heating');
-      expect(chatProject()).toBe('No project');
+      expect(select().value).toBe('Acme Heating');
       fireEvent.click(screen.getByRole('button', { name: 'Send' }));
       await waitFor(() => expect(api.startSession).toHaveBeenCalledTimes(1));
       expect(api.startSession.mock.calls[0]?.[0]).not.toHaveProperty('project');
     });
 
-    it('with Working on set, the chat for a project keeps its Working on line under the box', async () => {
+    it("with Working on set, the chat for a project keeps the project's pair, and Working on is untouched", async () => {
       withProjects();
       api.todos.mockResolvedValue({ ...todoList, mine: [projectTask()] });
       await renderHome();
       await waitFor(() => expect(api.projects).toHaveBeenCalled());
       await act(async () => {});
       await startChatFromPanel(/^Northwind thing/);
-      await waitFor(() => expect(chatProject()).toBe('Site rebuild'));
-      expect(document.querySelector('.home-scope')).toBeNull();
+      await waitFor(() => expect(select().value).toBe('Northwind · Site rebuild'));
       act(() => projectChoice.set('personal/diary'));
-      const working = await screen.findByRole('combobox', { name: 'Working on' });
-      expect(working.closest('.home-scope')).toBeTruthy();
-      expect(working.closest('.composer-scope')).toBeNull();
-      // Starting the chat never wrote it: the project's own pick is the chat's.
-      expect(chatProject()).toBe('Site rebuild');
+      // The chat's own project wins over Working on, and starting the chat never wrote it.
+      expect(select().value).toBe('Northwind · Site rebuild');
       expect(projectChoice.get().project).toBe('personal/diary');
+    });
+
+    it('Working on a project seeds Chat for with "Client · Project"; a personal one with "My projects · X"', async () => {
+      withProjects();
+      projectChoice.set('northwind/site');
+      await renderHome();
+      await waitFor(() => expect(select().value).toBe('Northwind · Site rebuild'));
+      cleanup();
+      projectChoice.set('personal/diary');
+      await renderHome();
+      await waitFor(() => expect(select().value).toBe('My projects · Diary'));
     });
   });
 
-  it('a personal project starts Chat for on No client; a client not in the list leaves Auto', async () => {
-    projectChoice.set('personal/diary');
-    await renderHome();
-    expect(select().value).toBe('No client');
-    cleanup();
-    projectChoice.set('');
-    clientChoice.set('');
+  it('a Working on client that is not in the list leaves Chat for on Auto', async () => {
     projectChoice.set('gone/site');
     await renderHome();
     expect(select().value).toBe('Auto');
@@ -861,14 +913,14 @@ describe('Home', () => {
     expect(select().getAttribute('aria-describedby')).toBeNull();
   });
 
-  it('locks Working on with Chat for while the client question is open', async () => {
+  it('locks Chat for while the client question is open', async () => {
     api.clientGuess.mockResolvedValue({ kind: 'ask', options: [] });
     // A client not in the list leaves Chat for on Auto, so the question is asked.
     projectChoice.set('gone/site');
     const box = await renderHome();
     typeAndSend(box, 'Vague');
     await screen.findByText('Answer the question above, or Cancel to change your message.');
-    expect((screen.getByRole('combobox', { name: 'Working on' }) as HTMLInputElement).disabled).toBe(true);
+    expect(select().disabled).toBe(true);
   });
 
   it('never sends /clear: it just empties the box', async () => {
@@ -1616,6 +1668,39 @@ describe('Home: recent cards', () => {
       expect(askedFor('northwind/site').length).toBeGreaterThan(0);
     });
 
+    it('asks the server for the client when Working on is a client alone, and still filters for an older server', async () => {
+      setChoice({ client: 'client:acme', project: '' });
+      api.libraryRecent.mockImplementation(async (k: string) => ({
+        files:
+          k === kind
+            ? [
+                {
+                  ...rfile('o1', 'Northwind file', kind),
+                  scope: { id: 'client:northwind', name: 'Northwind' } as unknown as LibraryScope,
+                },
+                rfile('a1', 'Acme file', kind),
+              ]
+            : [],
+        partial: false,
+      }));
+      await renderHome();
+      expect(await card(name).findByText('Acme file')).toBeTruthy();
+      expect(card(name).queryByText('Northwind file')).toBeNull();
+      expect(
+        api.libraryRecent.mock.calls.filter(
+          (c) => c[0] === kind && c[1] === undefined && c[2] === 'client:acme',
+        ).length,
+      ).toBeGreaterThan(0);
+    });
+
+    it('asks for the project, not the client, when a project is set too', async () => {
+      withProject();
+      projectChoice.set('northwind/site');
+      await renderHome();
+      await waitFor(() => expect(askedFor('northwind/site').length).toBeGreaterThan(0));
+      expect(askedFor('northwind/site').every((c) => c[2] === undefined)).toBe(true);
+    });
+
     it('makes no request while hidden', async () => {
       api.bootstrap.mockResolvedValue({
         ...boot,
@@ -1671,7 +1756,7 @@ describe('Home: recent cards', () => {
       projectChoice.set('northwind/site');
       await renderHome();
       await waitFor(() => expect(askedFor('northwind/site').length).toBe(1));
-      act(() => projectChoice.set(''));
+      act(() => setChoice({ client: '', project: '' }));
       expect(await card(name).findByText('Other project file')).toBeTruthy();
       await act(async () => {
         release({ files: [rfile('f9', 'Stale file', kind)], partial: false });

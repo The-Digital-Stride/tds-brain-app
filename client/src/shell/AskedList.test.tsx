@@ -40,6 +40,38 @@ const view = (
 
 afterEach(cleanup);
 
+describe('AskedList urgent rows', () => {
+  const urgentList = (): AskedTodoList => ({
+    waiting: [{ ...asked('u.md', 'Chase it'), urgent: true } as AskedTodo, asked('a.md', 'Send the quote')],
+    done: [{ ...done('Ben McAdam'), urgent: true } as AskedTodo],
+    historyRead: true,
+  });
+
+  it('badges a waiting urgent task, says "outside" to screen readers when asked to, and never badges a finished one', () => {
+    render(
+      <AskedList
+        list={urgentList()}
+        state="loaded"
+        onRetry={vi.fn()}
+        openKey={null}
+        onOpen={vi.fn()}
+        outside={(t) => (t.id === 'u.md' ? 'Acme · Site' : null)}
+      />,
+    );
+    const badges = screen.getAllByText('Urgent');
+    expect(badges).toHaveLength(1);
+    expect(badges[0]?.textContent).toBe('Urgent, outside Acme · Site');
+    expect(badges[0]?.closest('li')?.textContent).toContain('Chase it');
+  });
+
+  it('says plain "Urgent" for a task inside Working on', () => {
+    render(
+      <AskedList list={urgentList()} state="loaded" onRetry={vi.fn()} openKey={null} onOpen={vi.fn()} />,
+    );
+    expect(screen.getByText('Urgent').textContent).toBe('Urgent');
+  });
+});
+
 describe('AskedList', () => {
   it('leads with the quiet line and shows who has each waiting task and since when', () => {
     view(full());

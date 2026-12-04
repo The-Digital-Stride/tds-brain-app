@@ -146,14 +146,16 @@ afterEach(() => {
 });
 
 describe('the unsent chat in the drawer', () => {
-  it('has the New chat header with the project chip, both pickers filled and the empty-state line', async () => {
+  it('has the New chat header with the "Client · Project" chip, the one picker filled and the empty-state line', async () => {
     await open();
     const region = screen.getByRole('region', { name: 'New chat' });
     expect(within(region).getByRole('heading', { level: 2, name: 'New chat' })).toBeTruthy();
-    await waitFor(() => expect(region.querySelector('.chip')?.textContent).toBe('Site rebuild'));
+    await waitFor(() =>
+      expect(region.querySelector('.chip')?.textContent).toBe('Acme Heating · Site rebuild'),
+    );
     expect(region.querySelector('.chip')?.getAttribute('data-tip')).toBe('Acme Heating · Site rebuild');
-    expect(pickerText('Project')).toBe('Site rebuild');
-    expect(pickerText('Chat for')).toBe('Acme Heating');
+    expect(pickerText('Chat for')).toBe('Acme Heating · Site rebuild');
+    expect(screen.queryByRole('combobox', { name: 'Project' })).toBeNull();
     expect(screen.queryByRole('combobox', { name: 'Working on' })).toBeNull();
     expect(
       within(region).getByRole('heading', { level: 3, name: 'What would you like to do?' }),
@@ -211,10 +213,15 @@ describe('the unsent chat in the drawer', () => {
     await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 
-  it('Open full screen carries the text and both picks to Home', async () => {
+  it('Open full screen carries the text and the pick to Home', async () => {
     await open();
-    pickOption('Project', 'Diary');
-    expect(pickerText('Chat for')).toBe('No client');
+    pickOption('Chat for', 'My projects · Diary');
+    expect(pickerText('Chat for')).toBe('My projects · Diary');
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'New chat' }).querySelector('.chip')?.textContent).toBe(
+        'Diary',
+      ),
+    );
     type('Carry me');
     fireEvent.click(screen.getByRole('button', { name: 'Open full screen' }));
     await waitFor(() => expect(store.newChatDrawer).toBeNull());
@@ -353,9 +360,9 @@ describe('Save for later', () => {
     expect(document.activeElement).toBe(within(ask).getByRole('button', { name: 'Keep writing' }));
   });
 
-  it('keeps the words and both picks, closes the chat, and the same button brings them back', async () => {
+  it('keeps the words and the pick, closes the chat, and the same button brings them back', async () => {
     await open();
-    pickOption('Project', 'Diary');
+    pickOption('Chat for', 'My projects · Diary');
     type('Half a thought');
     hide();
     await saveForLater();
@@ -366,8 +373,7 @@ describe('Save for later', () => {
     });
     await reopen();
     expect(box().value).toBe('Half a thought');
-    expect(pickerText('Project')).toBe('Diary');
-    expect(pickerText('Chat for')).toBe('No client');
+    expect(pickerText('Chat for')).toBe('My projects · Diary');
     expect(
       screen.getByText('Your message was saved for later. Nothing is sent until you press Send.'),
     ).toBeTruthy();

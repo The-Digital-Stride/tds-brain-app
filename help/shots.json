@@ -32,6 +32,14 @@
     "alt": "The message box on Home, with Chat for set to Auto."
   },
   {
+    "id": "working-on",
+    "scene": "working-on",
+    "crop": ".sheet-bar",
+    "pad": 6,
+    "callouts": [],
+    "alt": "The top bar, with the Working on chip set to Acme Heating."
+  },
+  {
     "id": "chats-drawer",
     "scene": "chats-drawer",
     "crop": "#drawer",
@@ -52,22 +60,18 @@
     "callouts": [
       {
         "n": 1,
-        "target": ".chat-drawer .project-select"
-      },
-      {
-        "n": 2,
         "target": ".chat-drawer .client-select"
       },
       {
-        "n": 3,
+        "n": 2,
         "target": ".chat-drawer [aria-label=\"Open full screen\"]"
       },
       {
-        "n": 4,
+        "n": 3,
         "target": ".chat-drawer [aria-label=\"Hide chat\"]"
       }
     ],
-    "alt": "A new chat open beside a project, with Project and Chat for already filled in."
+    "alt": "A new chat open beside a project, with Chat for already filled in."
   },
   {
     "id": "project-chat-save",
@@ -135,7 +139,7 @@
   {
     "id": "todos-drawer",
     "scene": "todos-drawer",
-    "crop": "#drawer",
+    "crop": "body",
     "pad": 0,
     "callouts": [
       {
@@ -143,7 +147,7 @@
         "target": "#drawer .todo-add-btn, #drawer .todo-add-label"
       }
     ],
-    "alt": "The Tasks drawer with the Mine tab open."
+    "alt": "The Tasks drawer with the Mine tab open, Working on set to Acme Heating, and an Urgent group at the top."
   },
   {
     "id": "skills-drawer",

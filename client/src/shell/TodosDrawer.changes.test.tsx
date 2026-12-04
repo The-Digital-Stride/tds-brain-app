@@ -17,7 +17,7 @@ const { askedStoreFields } = await import('./todo-test-kit.tsx');
 
 const { fakeShell, sent } = await import('./todo-test-kit.tsx');
 
-const { TodosDrawer } = await import('./TodosDrawer.tsx');
+const { TodosDrawer, resetTodoFolds } = await import('./TodosDrawer.tsx');
 
 const todo = (over: Partial<TodoItem> = {}): TodoItem => ({
   id: 't1.md',
@@ -96,6 +96,7 @@ const openEdit = async (title = 'Renew contract') => {
 };
 
 beforeEach(() => {
+  resetTodoFolds();
   canAddOpen = false;
   canUsePersonal = false;
   changeTodos.mockReset();

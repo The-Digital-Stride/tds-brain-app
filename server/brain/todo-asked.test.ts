@@ -115,6 +115,7 @@ describe('asked of others', () => {
         attachments: [],
         client: null,
         project: null,
+        urgent: false,
         updates: [],
         updatesMore: false,
         updateExtras: [],
@@ -160,6 +161,21 @@ describe('asked of others', () => {
     });
     expect(failed.waiting[0]?.project).toBe('acme/relaunch');
     expect(failed.waiting[0]).not.toHaveProperty('projectMatch');
+  });
+
+  it('carries the Urgent flag on a waiting task (project picking R2)', async () => {
+    const root = brainWith({
+      'todo/20261110-urgent.md': fm([
+        'title: Call the client back',
+        'assignee: alex-sample',
+        'assigned_to: alex-sample',
+        'assigned_by: sam-example',
+        'assigned_at: 2026-11-10T09:00:00+00:00',
+        'urgent: true',
+      ]),
+    });
+    const list = await createAskedTodos(fakeGit('').run).list(root, sam, NOW);
+    expect(list.waiting[0]?.urgent).toBe(true);
   });
 
   it('a stamp naming someone else means not asked by me, whatever git says', async () => {

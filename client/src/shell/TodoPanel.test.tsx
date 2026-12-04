@@ -30,7 +30,7 @@ vi.mock('../todo-doc/index.ts', async () => (await import('./todo-test-kit.tsx')
 const { askedStoreFields } = await import('./todo-test-kit.tsx');
 
 const { ShellProvider, useShell } = await import('./ShellProvider.tsx');
-const { TodosDrawer, PANEL_WAIT_MS } = await import('./TodosDrawer.tsx');
+const { TodosDrawer, PANEL_WAIT_MS, resetTodoFolds } = await import('./TodosDrawer.tsx');
 
 let api: ShellApi;
 function Probe() {
@@ -152,6 +152,7 @@ const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 beforeEach(() => {
+  resetTodoFolds();
   window.localStorage.clear();
   window.innerWidth = 1280;
   changeTodos.mockReset();
@@ -1636,6 +1637,8 @@ describe('task change notices', () => {
   };
   const me = { slug: 'sam-example', name: '' };
   const rowOf = (title: string) => titleButton(title).closest('li') as HTMLElement;
+  /** The Updated section starts closed, like every section but Urgent and Today: open it as a person would. */
+  const openUpdated = () => fireEvent.click(screen.getByRole('button', { name: /^Updated\s*\d/ }));
   const foldHeads = () => [...document.querySelectorAll('.fold-title')].map((e) => e.textContent);
   const askedTask = (id: string, title: string, over: Partial<AskedTodo> = {}) =>
     asked(id, title, { updates: [entry('On it.', 20)], ...over });
@@ -1652,6 +1655,7 @@ describe('task change notices', () => {
     it('lists the changed tasks under "New to you", newest change first, each with its line, and not again below', () => {
       withNotices(two());
       mount();
+      openUpdated();
       expect(foldHeads()[0]).toBe('Updated');
       const updated = [...document.querySelectorAll('.fold')].find(
         (f) => f.querySelector('.fold-title')?.textContent === 'Updated',
@@ -1672,6 +1676,7 @@ describe('task change notices', () => {
     it('gives each row the dot a new row has, and says "Updated." to a screen reader', () => {
       withNotices(two());
       mount();
+      openUpdated();
       const row = rowOf('First');
       expect(row.querySelector('.todo-new')).toBeTruthy();
       expect(within(row).getByText('Updated.').className).toContain('visually-hidden');
@@ -1762,6 +1767,7 @@ describe('task change notices', () => {
       const t = todo('a.md', 'First', { updates: [entry('One.', 30)] });
       withNotices([t, todo('c.md', 'Third')]);
       const view = mount();
+      openUpdated();
       // Before it is opened, the row has its dot and its hidden word.
       expect(
         screen.getByRole('button', { name: 'First' }).closest('li')?.querySelector('.todo-new'),
@@ -1901,6 +1907,7 @@ describe('task change notices', () => {
         [quiet.id]: lookedMark({ kind: 'held', todo: quiet }, me, new Date()),
       });
       mount();
+      openUpdated();
       await open('First');
       press('n');
       expect(heading()).toBe('Second');

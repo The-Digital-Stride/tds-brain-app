@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AskedTodo, AskedTodoList, TodoItem } from '../../../shared/contract.ts';
 import { card, projectList } from '../apps/projects/testing.ts';
 
-// The drawer's project filter across Mine, Open and Asked, and the row chips that set it (Ian, 2026-11-21).
+// Working on as the drawer's only project filter across Mine, Open and Asked, the row chips that open project pages, and
+// urgent tasks cutting through (project picking R2).
 
 const store = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 const api = vi.hoisted(() => ({ projects: vi.fn(), todoHistory: vi.fn() }));
@@ -21,8 +22,11 @@ const { askedStoreFields } = await import('./todo-test-kit.tsx');
 
 const { fakeShell } = await import('./todo-test-kit.tsx');
 const { projectsStore } = await import('../state/projects.ts');
-const { projectChoice, clientChoice } = await import('../state/client-choice.ts');
-const { TodosDrawer } = await import('./TodosDrawer.tsx');
+const { projectChoice, clientChoice, projectPageRequest, setChoice } = await import(
+  '../state/client-choice.ts'
+);
+const { workingOnNotice } = await import('../state/working-on.ts');
+const { TodosDrawer, resetTodoFolds } = await import('./TodosDrawer.tsx');
 const { looseProjectLabel, todoProjectKey } = await import('../state/todo-filter.ts');
 const { todoPlaceParts, todoProjectChip } = await import('../state/projects.ts');
 const { todoChatProject } = await import('../state/chat-project.ts');
@@ -124,6 +128,7 @@ const ASKED: AskedTodoList = {
 };
 
 beforeEach(() => {
+  resetTodoFolds();
   fakeShell.reset();
   api.projects.mockResolvedValue(projectList([SITE, SEO]));
   projectsStore.apply(projectList([SITE, SEO]));
@@ -141,28 +146,36 @@ afterEach(() => {
   projectsStore.reset();
   act(() => projectChoice.set(''));
   clientChoice.set('');
+  projectPageRequest.set('');
+  workingOnNotice.clear();
 });
 
 const tabs = () => screen.getAllByRole('radio').map((r) => r.textContent);
+const openView = () => store.current.openView as ReturnType<typeof vi.fn>;
 
 describe('project chips on rows', () => {
-  it('shows a known project as a chip that filters the drawer by it; a client alone stays words', async () => {
+  it('shows a known project as a chip that opens its page; a client alone stays words', () => {
     render(<TodosDrawer />);
-    const chip = screen.getByRole('button', { name: 'Filter by project: Acme · Website' });
-    expect(chip.getAttribute('data-tip')).toBe('Filter by Acme · Website');
+    const chip = screen.getByRole('button', { name: 'Open project: Acme · Website' });
+    expect(chip.getAttribute('data-tip')).toBe('Open Acme · Website');
     // Ring the bank is in no project: its client is plain words, not a button.
-    expect(screen.queryByRole('button', { name: /Filter by project: Acme$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Open project: Acme$/ })).toBeNull();
     fireEvent.click(chip);
-    expect(screen.queryByText('Write the brief', { exact: false })).toBeNull();
-    expect(screen.getByText('Fix the header', { exact: false })).toBeTruthy();
-    // Filtered to one project, no row names it at all (they would all say the same): the select says it once.
-    expect(screen.queryByRole('button', { name: /^Filter by project/ })).toBeNull();
-    expect(screen.queryByText('Acme · Website', { exact: false })).toBeNull();
-    // The chip went with the filter: the keyboard is on the Project select, which now shows it.
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Project' })),
-    );
-    // The client select steps aside while a project (which names its client) is on.
+    // It opens the project's page and filters nothing: every task is still listed.
+    expect(projectPageRequest.get()).toBe('acme/site');
+    expect(openView()).toHaveBeenCalledWith('app:projects');
+    expect(screen.getByText('Write the brief', { exact: false })).toBeTruthy();
+    expect(projectChoice.get().project).toBe('');
+    expect(screen.queryByRole('combobox', { name: 'Project' })).toBeNull();
+  });
+
+  it('names no project on rows inside the project Working on holds: the chip in the top bar says it once', () => {
+    projectChoice.set('acme/site');
+    render(<TodosDrawer />);
+    const row = screen.getByText('Fix the header', { exact: false }).closest('li') as HTMLElement;
+    expect(screen.queryByRole('button', { name: /^Open project/ })).toBeNull();
+    expect(row.textContent).not.toContain('Acme · Website');
+    // A client select would be a second filter: it steps aside while Working on is on.
     expect(screen.queryByRole('combobox', { name: 'Client' })).toBeNull();
   });
 
@@ -170,9 +183,194 @@ describe('project chips on rows', () => {
     render(<TodosDrawer />);
     await waitFor(() => expect(tabs()).toEqual(['Mine, 3', 'Open, 1', 'Asked, 2', 'Done']));
     expect(screen.getByText('3 more belong to other people.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Filter by project: Acme · Website' }));
+    act(() => projectChoice.set('acme/site'));
     expect(tabs()).toEqual(['Mine, 1', 'Open, 0', 'Asked, 1', 'Done']);
     expect(screen.queryByText(/more belong to other people/)).toBeNull();
+  });
+});
+
+describe('Working on is the only project filter', () => {
+  it('has no Project select and no "Set by Working on" line; it says "<label> only" with a Clear that clears Working on', async () => {
+    projectChoice.set('acme/site');
+    render(<TodosDrawer />);
+    expect(screen.queryByRole('combobox', { name: 'Project' })).toBeNull();
+    expect(screen.queryByText(/Set by Working on/)).toBeNull();
+    const line = screen.getByText(/Acme · Website only/);
+    fireEvent.click(within(line).getByRole('button', { name: 'Clear Acme · Website' }));
+    // The same clear as the chip's ✕: announced, nothing held for Undo.
+    expect(projectChoice.get()).toEqual({ client: '', project: '' });
+    expect(workingOnNotice.get()).toBe('Working on Acme · Website cleared');
+    expect(screen.queryByText(/ only/)).toBeNull();
+    // The keyboard moves on to the first filter now Working on has let go (the client select comes back).
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Client' })),
+    );
+  });
+
+  it('narrows to that client with a client alone: its tasks, by client or by one of its projects', () => {
+    setChoice({ client: 'client:acme', project: '' });
+    render(<TodosDrawer />);
+    expect(screen.getByText('Fix the header', { exact: false })).toBeTruthy();
+    expect(screen.getByText('Ring the bank', { exact: false })).toBeTruthy();
+    expect(screen.queryByText('Write the brief', { exact: false })).toBeNull();
+    expect(screen.getByText(/Acme only/)).toBeTruthy();
+    expect(tabs()).toEqual(['Mine, 2', 'Open, 0', 'Asked, 1', 'Done']);
+  });
+});
+
+describe('urgent tasks', () => {
+  const urgentStore = (extra: Partial<TodoItem> = {}) => {
+    setStore(
+      [
+        todo('m1.md', 'Fix the header', { client: 'acme', project: 'acme/site', ...inProject('acme/site') }),
+        todo('u1.md', 'Chase the invoice', {
+          client: 'bolt',
+          project: 'bolt/seo',
+          ...inProject('bolt/seo'),
+          urgent: true,
+          ...extra,
+        }),
+        todo('m3.md', 'Ring the bank', { client: 'acme' }),
+      ],
+      [todo('o1.md', 'Open SEO thing', { client: 'bolt', project: 'bolt/seo', ...inProject('bolt/seo') })],
+    );
+  };
+
+  it('shows an urgent task outside Working on, in an Urgent group at the top, marked and read as outside', () => {
+    urgentStore();
+    projectChoice.set('acme/site');
+    render(<TodosDrawer />);
+    // The task outside Working on that is not urgent stays hidden; the urgent one shows.
+    expect(screen.queryByText('Ring the bank', { exact: false })).toBeNull();
+    const row = screen.getByText('Chase the invoice').closest('li') as HTMLElement;
+    expect(within(row).getByText('Urgent').textContent).toContain('outside Acme · Website');
+    expect(within(row).getByText('Urgent').getAttribute('data-tone')).toBe('bad');
+    // The title says it too when it is focused.
+    const title = within(row).getByRole('button', { name: 'Chase the invoice' });
+    const said = (title.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent)
+      .join(' ');
+    expect(said).toContain('Urgent, outside Acme · Website');
+    // One group at the top, and the task shows once.
+    const heading = screen.getAllByRole('button', {
+      name: /^(Urgent|Overdue|Today|This week|Later|No date)/,
+    })[0];
+    expect(heading?.textContent).toContain('Urgent');
+    expect(screen.getAllByText('Chase the invoice')).toHaveLength(1);
+    // An urgent task outside Working on names its own project (the others are all in the one in the top bar).
+    expect(within(row).getByRole('button', { name: 'Open project: Bolt · SEO audit' })).toBeTruthy();
+    expect(tabs()[0]).toBe('Mine, 2');
+  });
+
+  it('marks an urgent task inside Working on too, but does not say "outside"', () => {
+    urgentStore();
+    projectChoice.set('bolt/seo');
+    render(<TodosDrawer />);
+    const row = screen.getByText('Chase the invoice').closest('li') as HTMLElement;
+    expect(within(row).getByText('Urgent').textContent).toBe('Urgent');
+  });
+
+  it('leads Open as well, and marks nothing when no task is urgent', () => {
+    urgentStore();
+    render(<TodosDrawer />);
+    fireEvent.click(screen.getByRole('radio', { name: /^Open/ }));
+    expect(screen.queryByText('Urgent')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /^Mine/ }));
+    expect(screen.getByRole('button', { name: /^Urgent/ })).toBeTruthy();
+    setStore([todo('x.md', 'Plain', {})]);
+    cleanup();
+    render(<TodosDrawer />);
+    expect(screen.queryByText('Urgent')).toBeNull();
+  });
+
+  it('marks an asked task and lets it through Working on; a finished one never cuts through', async () => {
+    store.current = {
+      ...store.current,
+      asked: {
+        waiting: [
+          ...ASKED.waiting,
+          {
+            ...asked('a3.md', 'Chase the urgent logo', {
+              client: 'bolt',
+              project: 'bolt/seo',
+              ...inProject('bolt/seo'),
+            }),
+            urgent: true,
+          } as AskedTodo,
+        ],
+        done: [
+          {
+            ...asked('a4.md', 'Finished urgent job', {
+              state: 'done',
+              client: 'bolt',
+              project: 'bolt/seo',
+              ...inProject('bolt/seo'),
+            }),
+            urgent: true,
+          } as AskedTodo,
+        ],
+        historyRead: true,
+      },
+    };
+    projectChoice.set('acme/site');
+    render(<TodosDrawer />);
+    fireEvent.click(screen.getByRole('radio', { name: /^Asked/ }));
+    const row = (await screen.findByText('Chase the urgent logo')).closest('li') as HTMLElement;
+    expect(within(row).getByText('Urgent').textContent).toContain('outside Acme · Website');
+    expect(screen.queryByText('Send SEO notes')).toBeNull();
+    expect(screen.queryByText('Finished urgent job')).toBeNull();
+  });
+
+  it('shows the Urgent box in the editor and the add form only when the script knows urgent', async () => {
+    urgentStore();
+    store.current = { ...store.current, todos: { ...(store.current.todos as object), canUrgent: true } };
+    render(<TodosDrawer />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a task' }));
+    await screen.findByRole('form', { name: 'Add a task' });
+    expect(screen.getByRole('checkbox', { name: 'Urgent' })).toBeTruthy();
+    cleanup();
+    store.current = { ...store.current, todos: { ...(store.current.todos as object), canUrgent: false } };
+    fakeShell.reset();
+    render(<TodosDrawer />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a task' }));
+    await screen.findByRole('form', { name: 'Add a task' });
+    expect(screen.queryByRole('checkbox', { name: 'Urgent' })).toBeNull();
+  });
+
+  it('adds an urgent task with urgent: true through the usual change path', async () => {
+    urgentStore();
+    store.current = { ...store.current, todos: { ...(store.current.todos as object), canUrgent: true } };
+    render(<TodosDrawer />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a task' }));
+    await screen.findByRole('form', { name: 'Add a task' });
+    fireEvent.change(screen.getByLabelText('What needs doing?'), { target: { value: 'Call back' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Urgent' }));
+    fireEvent.submit(screen.getByRole('form', { name: 'Add a task' }));
+    const changeTodos = store.current.changeTodos as ReturnType<typeof vi.fn>;
+    await waitFor(() => expect(changeTodos).toHaveBeenCalled());
+    expect(changeTodos.mock.calls[0]?.[0]?.[0]).toMatchObject({
+      kind: 'add',
+      title: 'Call back',
+      urgent: true,
+    });
+  });
+
+  it('saves the Urgent box in the editor as an urgent action', async () => {
+    urgentStore();
+    store.current = { ...store.current, todos: { ...(store.current.todos as object), canUrgent: true } };
+    render(<TodosDrawer />);
+    fireEvent.click(screen.getByRole('button', { name: /^Later/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit "Fix the header"' }));
+    const box = (await screen.findByRole('checkbox', { name: 'Urgent' })) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const changeTodos = store.current.changeTodos as ReturnType<typeof vi.fn>;
+    await waitFor(() => expect(changeTodos).toHaveBeenCalled());
+    expect(changeTodos.mock.calls[0]?.[0]).toEqual([
+      expect.objectContaining({ kind: 'urgent', id: 'm1.md', urgent: true }),
+    ]);
   });
 });
 
@@ -185,11 +383,11 @@ describe('a task in a project this person cannot see', () => {
     render(<TodosDrawer />);
     const row = screen.getByText('Quiet job').closest('li') as HTMLElement;
     expect(within(row).getByText('Restricted project')).toBeTruthy();
-    // The client is not named beside it, and nothing about the row can be pressed to filter by it.
+    // The client is not named beside it, and nothing about the row can be pressed to open it.
     expect(within(row).queryByText(/Acme/)).toBeNull();
     expect(within(row).queryByRole('button', { name: /Restricted project/ })).toBeNull();
     expect(within(row).queryByRole('link')).toBeNull();
-    expect(within(row).queryByRole('button', { name: /^Filter by project/ })).toBeNull();
+    expect(within(row).queryByRole('button', { name: /^Open project/ })).toBeNull();
   });
 
   it('reads as no project to the tidy-up and the chip rules', () => {
@@ -216,7 +414,7 @@ describe('a task in a project this person cannot see', () => {
     fireEvent.click(screen.getByRole('radio', { name: /^Asked/ }));
     const row = (await screen.findByText('Hidden ask')).closest('li') as HTMLElement;
     expect(within(row).getByText('Restricted project')).toBeTruthy();
-    expect(within(row).queryByRole('button', { name: /Restricted project|Filter by project/ })).toBeNull();
+    expect(within(row).queryByRole('button', { name: /Restricted project|Open project/ })).toBeNull();
   });
 });
 
@@ -232,53 +430,46 @@ describe('the Asked tab', () => {
     expect(screen.queryByText('Chase the logo')).toBeNull();
   });
 
-  it('filters by a chip on its own rows', async () => {
+  it('opens a project page from a chip on its own rows', async () => {
     render(<TodosDrawer />);
     fireEvent.click(screen.getByRole('radio', { name: /^Asked/ }));
     const row = (await screen.findByText('Chase the logo')).closest('li') as HTMLElement;
-    fireEvent.click(within(row).getByRole('button', { name: 'Filter by project: Acme · Website' }));
-    expect(screen.getByText('Chase the logo')).toBeTruthy();
-    expect(screen.queryByText('Send SEO notes')).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: 'Open project: Acme · Website' }));
+    expect(projectPageRequest.get()).toBe('acme/site');
+    expect(openView()).toHaveBeenCalledWith('app:projects');
+    // Nothing is filtered.
+    expect(screen.getByText('Send SEO notes')).toBeTruthy();
   });
 
   it('says why it is empty when nothing asked of others is in the project, with Clear filters', async () => {
     store.current = { ...store.current, asked: { ...ASKED, waiting: [ASKED.waiting[0] as AskedTodo] } };
+    projectChoice.set('bolt/seo');
     render(<TodosDrawer />);
-    fireEvent.click(screen.getByRole('button', { name: 'Filter by project: Bolt · SEO audit' }));
     fireEvent.click(screen.getByRole('radio', { name: /^Asked/ }));
     expect(
       await screen.findByText("None of the tasks you've asked of others are in Bolt · SEO audit."),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(screen.getByText('Chase the logo')).toBeTruthy();
+    expect(projectChoice.get().project).toBe('');
   });
 });
 
 describe('review fixes', () => {
-  it("doesn't repeat the filtered project on Asked rows (the Mine tab does the same)", async () => {
+  it("doesn't repeat the Working on project on Asked rows (the Mine tab does the same)", async () => {
+    projectChoice.set('acme/site');
     render(<TodosDrawer />);
-    fireEvent.click(screen.getByRole('button', { name: 'Filter by project: Acme · Website' }));
     fireEvent.click(screen.getByRole('radio', { name: /^Asked/ }));
     const row = (await screen.findByText('Chase the logo')).closest('li') as HTMLElement;
-    expect(within(row).queryByRole('button', { name: /^Filter by project/ })).toBeNull();
+    expect(within(row).queryByRole('button', { name: /^Open project/ })).toBeNull();
     expect(row.textContent).not.toContain('Acme · Website');
   });
 
-  it('gives an archived project no chip: the Project filter cannot show it', () => {
+  it('gives an archived project no chip: nothing can open it from a row', () => {
     projectsStore.apply(projectList([{ ...SITE, archived: true }, SEO]));
     render(<TodosDrawer />);
-    expect(screen.queryByRole('button', { name: 'Filter by project: Acme · Website' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Filter by project: Bolt · SEO audit' })).toBeTruthy();
-  });
-
-  it('moves the keyboard to the Project select when Clear lets the Working on project go', async () => {
-    projectChoice.set('acme/site');
-    render(<TodosDrawer />);
-    const why = screen.getByText(/Set by Working on/);
-    fireEvent.click(within(why).getByRole('button', { name: 'Clear' }));
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Project' })),
-    );
+    expect(screen.queryByRole('button', { name: 'Open project: Acme · Website' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Open project: Bolt · SEO audit' })).toBeTruthy();
   });
 });
 
@@ -288,17 +479,17 @@ describe('Add a task from a project page', () => {
       fakeShell.dispatch({ type: 'open-todo', key: null, mode: 'add', start: { project, personal: false } });
     });
 
-  it('filters the list beside the form to that project, leaving Working on alone', async () => {
+  it('leaves the list alone (Working on is the only filter) and starts the form in that project', async () => {
     render(<TodosDrawer />);
     expect(screen.getByText('Write the brief', { exact: false })).toBeTruthy();
     addFrom('acme/site');
     await screen.findByRole('form', { name: 'Add a task' });
-    expect(screen.queryByText('Write the brief', { exact: false })).toBeNull();
+    expect(screen.getByText('Write the brief', { exact: false })).toBeTruthy();
     expect(screen.getByText('Fix the header', { exact: false })).toBeTruthy();
     expect(projectChoice.get().project).toBe('');
   });
 
-  it('keeps a different Working on project: the list stays on it', async () => {
+  it('keeps Working on: the list stays on its project', async () => {
     projectChoice.set('bolt/seo');
     render(<TodosDrawer />);
     addFrom('acme/site');
@@ -306,14 +497,13 @@ describe('Add a task from a project page', () => {
     expect(screen.getByText('Write the brief', { exact: false })).toBeTruthy();
     expect(screen.queryByText('Fix the header', { exact: false })).toBeNull();
     expect(projectChoice.get().project).toBe('bolt/seo');
-    projectChoice.set('');
   });
 });
 
-describe('adding while filtered', () => {
-  it('starts the new task in the project the drawer is filtered to', async () => {
+describe('adding while Working on', () => {
+  it('starts the new task in the project Working on holds', async () => {
+    projectChoice.set('acme/site');
     render(<TodosDrawer />);
-    fireEvent.click(screen.getByRole('button', { name: 'Filter by project: Acme · Website' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add a task' }));
     await screen.findByRole('form', { name: 'Add a task' });
     fireEvent.change(screen.getByLabelText('What needs doing?'), { target: { value: 'New bit' } });

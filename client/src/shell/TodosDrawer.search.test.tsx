@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TodoHandover, TodoItem, TodoList } from '../../../shared/contract.ts';
+import { todayIso } from '../format.ts';
 import { pickOption } from '../test/pick.ts';
 
 const store = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
@@ -17,7 +18,7 @@ const { askedStoreFields } = await import('./todo-test-kit.tsx');
 
 const { fakeShell } = await import('./todo-test-kit.tsx');
 
-const { TodosDrawer } = await import('./TodosDrawer.tsx');
+const { TodosDrawer, resetTodoFolds } = await import('./TodosDrawer.tsx');
 
 const recent = new Date(Date.now() - 86_400_000).toISOString();
 const handover = (over: Partial<TodoHandover> = {}): TodoHandover => ({
@@ -118,11 +119,18 @@ const openEdit = async (title = 'Renew contract') => {
 };
 
 beforeEach(() => {
+  resetTodoFolds();
   for (const f of Object.values(fns)) f.mockReset();
   fns.changeTodos.mockResolvedValue({ done: 1 });
   setStore([todo('a.md', 'Renew contract')]);
 });
-afterEach(cleanup);
+afterEach(async () => {
+  cleanup();
+  // Working on lives outside React: a test that sets it must not leave it on for the next.
+  const { projectChoice, clientChoice } = await import('../state/client-choice.ts');
+  act(() => projectChoice.set(''));
+  clientChoice.set('');
+});
 beforeEach(() => fakeShell.reset());
 
 describe('adding a task', () => {
@@ -242,20 +250,17 @@ describe('filters', () => {
     render(<TodosDrawer />);
     // Nothing is in that project: the list is empty and the reason is on screen.
     expect(screen.getByText('No tasks match.')).toBeTruthy();
-    expect(screen.getByText(/Set by Working on \(Home\)/)).toBeTruthy();
-    const select = screen.getByRole('combobox', { name: 'Project' });
-    expect(select.hasAttribute('disabled')).toBe(true);
-    // The locked select says why.
-    expect(select.getAttribute('aria-describedby')).toBe('todo-project-why');
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    expect(projectChoice.get().project).toBe('');
-    expect(clientChoice.get()).toBe('client:acme');
-    expect(screen.getByText('Renew contract', { exact: false })).toBeTruthy();
+    expect(screen.getByText(/ only/)).toBeTruthy();
+    // Working on is the only project filter: the drawer has no Project select of its own.
+    expect(screen.queryByRole('combobox', { name: 'Project' })).toBeNull();
     expect(screen.queryByText(/Set by Working on/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(projectChoice.get()).toEqual({ client: '', project: '' });
+    expect(screen.getByText('Renew contract', { exact: false })).toBeTruthy();
+    expect(screen.queryByText(/ only/)).toBeNull();
     act(() => projectChoice.set('acme/site'));
-    const chip = screen.getByText(/Set by Working on/);
-    fireEvent.click(within(chip).getByRole('button', { name: 'Clear' }));
-    expect(projectChoice.get().project).toBe('');
+    fireEvent.click(within(screen.getByText(/ only/)).getByRole('button', { name: /^Clear / }));
+    expect(projectChoice.get()).toEqual({ client: '', project: '' });
     clientChoice.set('');
   });
 
@@ -437,7 +442,8 @@ describe('revealTodo (from the global search)', () => {
     setStore([late, target]);
     ask(target);
     render(<TodosDrawer />);
-    expect(screen.getByRole('button', { name: /^Overdue/ }).getAttribute('aria-expanded')).toBe('true');
+    // Only the group holding the revealed task opens; Overdue starts closed like every group but Today.
+    expect(screen.getByRole('button', { name: /^Overdue/ }).getAttribute('aria-expanded')).toBe('false');
     expect(screen.getByRole('button', { name: /^No date/ }).getAttribute('aria-expanded')).toBe('true');
     expect(fakeShell.state.todoPanel).toMatchObject({ key: 'n.md', mode: 'read' });
   });
@@ -473,8 +479,8 @@ describe('revealTodo (from the global search)', () => {
     // The task shows although the project filter would hide it, with a note above the list.
     expect(screen.getByText(/Showing a task outside/)).toBeTruthy();
     expect(screen.getAllByText('Outside', { exact: false }).length).toBeGreaterThan(0);
-    // The existing Clear button lifts the filter, and the note goes with it.
-    fireEvent.click(within(screen.getByText(/Set by Working on/)).getByRole('button', { name: 'Clear' }));
+    // The line's Clear button lifts the filter, and the note goes with it.
+    fireEvent.click(within(screen.getByText(/ only/)).getByRole('button', { name: /^Clear / }));
     expect(projectChoice.get().project).toBe('');
     expect(screen.queryByText(/Showing a task outside/)).toBeNull();
     projectChoice.set('');
@@ -489,9 +495,9 @@ describe('revealTodo (from the global search)', () => {
     ask(outside, 1);
     const { rerender } = render(<TodosDrawer />);
     expect(screen.getByText(/Showing a task outside/)).toBeTruthy();
-    // The note sits in the filter row, next to "Set by Working on", and the row points at it.
+    // The note sits in the filter row, next to the "… only" line, and the row points at it.
     expect(screen.getByText(/Showing a task outside/).parentElement).toBe(
-      screen.getByText(/Set by Working on/).parentElement,
+      screen.getByText(/ only/).parentElement,
     );
     expect(document.getElementById('todo-outside-note')).toBeTruthy();
     expect(document.querySelector('[data-panel-for="out.md"]')?.getAttribute('aria-describedby')).toContain(
@@ -769,39 +775,40 @@ describe('personal tasks', () => {
 describe('which sections start open', () => {
   const expanded = (name: RegExp) => screen.getByRole('button', { name }).getAttribute('aria-expanded');
 
-  it('opens only the top date group when nothing is new', () => {
+  it('opens only Today when no section is Urgent', () => {
+    setStore([
+      todo('late.md', 'Late thing', { due: '2000-01-01' }),
+      todo('now.md', 'Today thing', { due: todayIso() }),
+      todo('later.md', 'Later thing', { due: '2999-01-01' }),
+      todo('none.md', 'Undated thing', { due: null }),
+    ]);
+    render(<TodosDrawer />);
+    expect(expanded(/^Today\s*\d/)).toBe('true');
+    expect(expanded(/^Overdue/)).toBe('false');
+    expect(expanded(/^Later/)).toBe('false');
+    expect(expanded(/^No date/)).toBe('false');
+  });
+
+  it('starts every date group closed when nothing is due today', () => {
     setStore([
       todo('late.md', 'Late thing', { due: '2000-01-01' }),
       todo('later.md', 'Later thing', { due: '2999-01-01' }),
       todo('none.md', 'Undated thing', { due: null }),
     ]);
     render(<TodosDrawer />);
-    expect(expanded(/^Overdue/)).toBe('true');
+    expect(expanded(/^Overdue/)).toBe('false');
     expect(expanded(/^Later/)).toBe('false');
     expect(expanded(/^No date/)).toBe('false');
   });
 
-  it('opens only "New to you" when there is something new, and the top date group once it is cleared', () => {
+  it('starts "New to you" closed, like the date groups', () => {
     setStore([
       todo('late.md', 'Late thing', { due: '2000-01-01' }),
       todo('new.md', 'Handed over', { due: null, handover: handover() }),
     ]);
-    const { rerender } = render(<TodosDrawer />);
-    expect(expanded(/^New to you\s*\d/)).toBe('true');
+    render(<TodosDrawer />);
+    expect(expanded(/^New to you\s*\d/)).toBe('false');
     expect(expanded(/^Overdue/)).toBe('false');
-    // Seen elsewhere (another tab or Home): "New to you" goes, and Overdue becomes the top group.
-    setStore(
-      [
-        todo('late.md', 'Late thing', { due: '2000-01-01' }),
-        todo('new.md', 'Handed over', { due: null, handover: handover() }),
-      ],
-      {},
-      { 'new.md': recent },
-    );
-    rerender(<TodosDrawer />);
-    expect(screen.queryByRole('button', { name: /^New to you\s*\d/ })).toBeNull();
-    expect(expanded(/^Overdue/)).toBe('true');
-    expect(expanded(/^No date/)).toBe('false');
   });
 });
 
@@ -838,6 +845,7 @@ describe('Pinned', () => {
     setStore([late, later, undated]);
     starred(['none.md', 'later.md']);
     render(<TodosDrawer />);
+    fireEvent.click(screen.getByRole('button', { name: /^Pinned/ }));
     const fav = section(/^Pinned/);
     const titles = within(fav)
       .getAllByRole('button', { name: /^Start a chat on this:/ })
@@ -846,6 +854,7 @@ describe('Pinned', () => {
     expect(screen.getAllByText('Later thing', { exact: false })).toHaveLength(1);
     expect(screen.queryByRole('heading', { name: /^No date/ })).toBeNull();
     expect(star('Later thing').getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: /^Overdue/ }));
     expect(star('Late thing').getAttribute('aria-pressed')).toBe('false');
     // The first section of the page is Pinned.
     expect(document.querySelector('.fold h3')?.textContent).toMatch(/^Pinned/);
@@ -888,6 +897,7 @@ describe('Pinned', () => {
     setStore([late, fresh, other]);
     starred(['n.md']);
     render(<TodosDrawer />);
+    fireEvent.click(screen.getByRole('button', { name: /^Pinned/ }));
     const fav = section(/^Pinned/);
     expect(within(fav).getByText('Fresh from Ben', { exact: false })).toBeTruthy();
     expect(fav.querySelector('[data-new="true"]')).not.toBeNull();
@@ -909,47 +919,51 @@ describe('Pinned', () => {
     ).toEqual(['m.md', 'n.md']);
   });
 
-  it('opens Pinned and the section under it, and only those', () => {
+  it('starts Pinned and the section under it closed, like the rest', () => {
     setStore([late, later, undated]);
     starred(['later.md']);
     const { unmount } = render(<TodosDrawer />);
-    expect(expanded(/^Pinned/)).toBe('true');
-    expect(expanded(/^Overdue/)).toBe('true');
+    expect(expanded(/^Pinned/)).toBe('false');
+    expect(expanded(/^Overdue/)).toBe('false');
     expect(expanded(/^No date/)).toBe('false');
     unmount();
     // With something new, the section under Pinned is "New to you".
     setStore([late, todo('n.md', 'Fresh from Ben', { handover: handover() })]);
     starred(['late.md']);
     render(<TodosDrawer />);
-    expect(expanded(/^Pinned/)).toBe('true');
-    expect(expanded(/^New to you\s*\d/)).toBe('true');
+    expect(expanded(/^Pinned/)).toBe('false');
+    expect(expanded(/^New to you\s*\d/)).toBe('false');
   });
 
-  it('keeps a section closed by hand closed when the list re-renders', () => {
+  it('keeps a section opened by hand open when the list re-renders', () => {
     setStore([late, later, undated]);
     starred(['later.md']);
     const { rerender } = render(<TodosDrawer />);
+    expect(expanded(/^Overdue/)).toBe('false');
     fireEvent.click(screen.getByRole('button', { name: /^Overdue/ }));
-    expect(expanded(/^Overdue/)).toBe('false');
+    expect(expanded(/^Overdue/)).toBe('true');
     rerender(<TodosDrawer />);
-    expect(expanded(/^Overdue/)).toBe('false');
+    expect(expanded(/^Overdue/)).toBe('true');
   });
 
-  it('starts every section at its default again after a trip to the other tab or a filter', () => {
+  it('keeps the choices for each tab, and sets a filter apart from them', () => {
     const a = todo('late.md', 'Late thing', { due: '2000-01-01', client: 'acme' });
     const b = todo('later.md', 'Later thing', { due: '2999-01-01', client: 'bolt' });
     setStore([a, b]);
     render(<TodosDrawer />);
     const overdue = () => screen.getByRole('button', { name: /^Overdue/ });
-    fireEvent.click(overdue());
     expect(overdue().getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(overdue());
+    expect(overdue().getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(screen.getByRole('radio', { name: /^Open,/ }));
     fireEvent.click(screen.getByRole('radio', { name: /^Mine/ }));
     expect(overdue().getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(overdue());
     pickOption('Client', 'Acme');
-    pickOption('Client', 'All clients');
+    // A filter of the drawer's own opens every section.
     expect(overdue().getAttribute('aria-expanded')).toBe('true');
+    pickOption('Client', 'All clients');
+    expect(overdue().getAttribute('aria-expanded')).toBe('false');
   });
 
   it('opens the top date group when the only new task is starred, as there is no "New to you"', () => {
@@ -957,7 +971,7 @@ describe('Pinned', () => {
     starred(['n.md']);
     render(<TodosDrawer />);
     expect(screen.queryByRole('heading', { name: /^New to you/ })).toBeNull();
-    expect(expanded(/^Overdue/)).toBe('true');
+    expect(expanded(/^Overdue/)).toBe('false');
     expect(expanded(/^No date/)).toBe('false');
   });
 
@@ -965,6 +979,7 @@ describe('Pinned', () => {
     setStore([late, undated]);
     starred(['none.md']);
     const { rerender } = render(<TodosDrawer />);
+    fireEvent.click(screen.getByRole('button', { name: /^Pinned/ }));
     star('Undated thing').focus();
     fireEvent.click(star('Undated thing'));
     expect(fns.toggleFavouriteTodo).toHaveBeenCalledWith('none.md');
@@ -978,6 +993,7 @@ describe('Pinned', () => {
   it('opens Pinned when a task is starred, and focus follows it there', () => {
     setStore([late, undated]);
     const { rerender } = render(<TodosDrawer />);
+    fireEvent.click(screen.getByRole('button', { name: /^Overdue/ }));
     star('Late thing').focus();
     fireEvent.click(star('Late thing'));
     starred(['late.md']);

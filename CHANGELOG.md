@@ -2,6 +2,13 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here; for a pull request merged on GitHub, the Release workflow (`.github/workflows/release.yml`) does the same through a small release PR. See `scripts/bump-version.ts`.
 
+## v0.107.2 — 2026-12-04
+
+- **fix**: keep Working on set, show what it filters, one set of words for client and project
+- **fix**: review fixes for Working on notes, Undo timing and Home clear buttons
+- **fix**: a released Undo hold gives the full time again
+- **fix**: Undo holds while a file is open, one Sub-item label
+
 ## v0.107.1 — 2026-12-04
 
 - **fix**: show each project update on its own card

@@ -1000,26 +1000,26 @@ describe('projects and tasks', () => {
     return within(await screen.findByRole('form', { name: 'Edit entry' }));
   };
   const taskNames = (f: ReturnType<typeof within>) =>
-    Array.from((f.getByLabelText('Task') as HTMLSelectElement).options).map((o) => o.text);
+    Array.from((f.getByLabelText('Sub-item') as HTMLSelectElement).options).map((o) => o.text);
 
   it('lists only top-level items, and shows Task only for a project that has tasks', async () => {
     withTasks();
     const f = await open();
     const items = Array.from((f.getByLabelText('Work item') as HTMLSelectElement).options).map((o) => o.text);
     expect(items).toEqual(['None', 'Acme retainer', 'Acme website build', 'TDS admin']);
-    expect(f.getByLabelText('Task')).toBeTruthy();
+    expect(f.getByLabelText('Sub-item')).toBeTruthy();
     fireEvent.change(f.getByLabelText('Work item'), { target: { value: 'wi-3' } });
-    expect(f.queryByLabelText('Task')).toBeNull();
+    expect(f.queryByLabelText('Sub-item')).toBeNull();
   });
 
   it("offers a retainer only the day's month and month-less tasks, plus the current task", async () => {
     withTasks();
     const f = await open();
     // The day is 2026-11-28 (November): October's task is left out.
-    expect(taskNames(f)).toEqual(['No task (whole project)', 'November SEO', 'Reporting']);
+    expect(taskNames(f)).toEqual(['No sub-item (whole work item)', 'November SEO', 'Reporting']);
     // A project shows all its tasks.
     fireEvent.change(f.getByLabelText('Work item'), { target: { value: 'wi-2' } });
-    expect(taskNames(f)).toEqual(['No task (whole project)', 'Homepage design']);
+    expect(taskNames(f)).toEqual(['No sub-item (whole work item)', 'Homepage design']);
   });
 
   it("always shows the entry's current task, whatever its month", async () => {
@@ -1032,7 +1032,7 @@ describe('projects and tasks', () => {
     );
     const f = await open();
     expect((f.getByLabelText('Work item') as HTMLSelectElement).value).toBe('wi-1');
-    expect((f.getByLabelText('Task') as HTMLSelectElement).value).toBe('tk-oct');
+    expect((f.getByLabelText('Sub-item') as HTMLSelectElement).value).toBe('tk-oct');
     expect(taskNames(f)).toContain('October SEO');
   });
 
@@ -1051,7 +1051,7 @@ describe('projects and tasks', () => {
   it('finds a task as "Project › Task" and picking the first match fills both fields', async () => {
     withMany();
     const f = await open();
-    fireEvent.change(f.getByLabelText('Find a project or task'), { target: { value: 'website home' } });
+    fireEvent.change(f.getByLabelText('Find a work item'), { target: { value: 'website home' } });
     const list = f.getByRole('list', { name: 'Matches' });
     const buttons = within(list).getAllByRole('button');
     // No client names here (an older Toolbox): a flat list, the task under its project, named in full for a screen reader.
@@ -1061,8 +1061,8 @@ describe('projects and tasks', () => {
     ]);
     fireEvent.click(buttons[0] as HTMLElement);
     expect((f.getByLabelText('Work item') as HTMLSelectElement).value).toBe('wi-2');
-    expect((f.getByLabelText('Task') as HTMLSelectElement).value).toBe('tk-build');
-    expect((f.getByLabelText('Find a project or task') as HTMLInputElement).value).toBe('');
+    expect((f.getByLabelText('Sub-item') as HTMLSelectElement).value).toBe('tk-build');
+    expect((f.getByLabelText('Find a work item') as HTMLInputElement).value).toBe('');
   });
 
   const withClients = () => {
@@ -1093,7 +1093,7 @@ describe('projects and tasks', () => {
   it('search by client name lists its projects with tasks under them, in a labelled group', async () => {
     withClients();
     const f = await open();
-    fireEvent.change(f.getByLabelText('Find a project or task'), { target: { value: 'brightside' } });
+    fireEvent.change(f.getByLabelText('Find a work item'), { target: { value: 'brightside' } });
     const group = within(f.getByRole('list', { name: 'Matches' })).getByRole('group', {
       name: 'Brightside Dental',
     });
@@ -1111,20 +1111,20 @@ describe('projects and tasks', () => {
     // The client heading is not a button, so it cannot be picked.
     expect(f.queryByRole('button', { name: 'Brightside Dental' })).toBeNull();
     fireEvent.click(f.getByRole('button', { name: 'Acme website build › Homepage design' }));
-    expect((f.getByLabelText('Task') as HTMLSelectElement).value).toBe('tk-build');
+    expect((f.getByLabelText('Sub-item') as HTMLSelectElement).value).toBe('tk-build');
   });
 
   it('hides search with 8 or fewer projects', async () => {
     withTasks();
     const f = await open();
-    expect(f.queryByLabelText('Find a project or task')).toBeNull();
+    expect(f.queryByLabelText('Find a work item')).toBeNull();
   });
 
   it('shows search after the Task field when the list is longer', async () => {
     withMany();
     const g = await open();
-    const find = g.getByLabelText('Find a project or task');
-    const task = g.getByLabelText('Task');
+    const find = g.getByLabelText('Find a work item');
+    const task = g.getByLabelText('Sub-item');
     expect(task.compareDocumentPosition(find) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -1132,7 +1132,7 @@ describe('projects and tasks', () => {
     withTasks();
     api.timeChangeEntry.mockResolvedValue(day());
     const f = await open();
-    fireEvent.change(f.getByLabelText('Task'), { target: { value: 'tk-nov' } });
+    fireEvent.change(f.getByLabelText('Sub-item'), { target: { value: 'tk-nov' } });
     fireEvent.click(f.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.timeChangeEntry).toHaveBeenCalled());
     expect(api.timeChangeEntry).toHaveBeenCalledWith('2026-11-28', ID, {
@@ -1159,7 +1159,7 @@ describe('projects and tasks', () => {
       task: r.hasAttribute('data-task'),
     }));
     expect(document.querySelector('[data-task] dt .visually-hidden')?.textContent).toContain(
-      'task of Acme retainer',
+      'part of Acme retainer',
     );
     expect(rows).toEqual([
       { name: 'Acme retainer', time: '1:15', task: false },
@@ -1173,10 +1173,10 @@ describe('projects and tasks', () => {
     const f = await open();
     expect(
       f.getByText(
-        /Couldn't refresh projects from Toolbox\. Showing the list saved at \d\d:\d\d\. Press Refresh to try again\./,
+        /Couldn't refresh work items from Toolbox\. Showing the list saved at \d\d:\d\d\. Press Refresh to try again\./,
       ),
     ).toBeTruthy();
-    expect(screen.getAllByText(/Couldn't refresh projects from Toolbox/).length).toBe(2);
+    expect(screen.getAllByText(/Couldn't refresh work items from Toolbox/).length).toBe(2);
   });
 
   it('says nothing about the list when it is fresh', async () => {

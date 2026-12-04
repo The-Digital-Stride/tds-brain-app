@@ -111,7 +111,7 @@ describe('ImagesSheet', () => {
             g.getAttribute('aria-labelledby') &&
             document.getElementById(g.getAttribute('aria-labelledby') ?? '')?.textContent,
         ),
-    ).toEqual(['Mine', 'Clients']);
+    ).toEqual(['My files', 'Clients']);
     fireEvent.keyDown(picker, { key: 'Escape' });
   });
 

@@ -101,7 +101,7 @@ function Totals({
                   {workItemName(k.workItemId, items)}
                   <span className="visually-hidden">
                     {' '}
-                    (task of {workItemName(t.workItemId, items) ?? 'this project'})
+                    (part of {workItemName(t.workItemId, items) ?? 'this work item'})
                   </span>
                 </dt>
                 <dd>

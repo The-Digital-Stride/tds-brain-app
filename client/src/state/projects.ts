@@ -123,7 +123,7 @@ export function filterOptions(
 }
 
 /**
- * One project as a picker option: its own name, under its client's heading ("Mine" for a personal
+ * One project as a picker option: its own name, under its client's heading ("My projects" for a personal
  * one), so a long name still fits the box once chosen.
  */
 function projectOption(
@@ -135,7 +135,7 @@ function projectOption(
     value: c.key,
     label: c.title || c.slug,
     ...(isRestricted(c) ? { restricted: true } : {}),
-    group: c.space === 'personal' ? 'Mine' : (client?.name ?? c.client ?? 'Other'),
+    group: c.space === 'personal' ? 'My projects' : (client?.name ?? c.client ?? 'Other'),
     // Typing the client's name (or an alias) finds its projects too.
     terms: [c.slug, c.title, c.client ?? '', client?.name ?? '', ...(client?.aliases ?? [])].filter(Boolean),
   };

@@ -337,6 +337,58 @@ describe('Home', () => {
     expect(clientChoice.get()).toBe('client:northwind');
   });
 
+  describe('Working on narrows cards and says so', () => {
+    const projectCard = (key: string, client: string | null, title: string) => ({
+      key,
+      space: client === null ? 'personal' : 'client',
+      slug: key.split('/')[1],
+      client,
+      folder: `clients/${client}/projects/${key.split('/')[1]}`,
+      archived: false,
+      status: 'active',
+      title,
+    });
+    beforeEach(() => {
+      projectsStore.reset();
+      api.projects.mockResolvedValue({
+        projects: [projectCard('northwind/site', 'northwind', 'Site rebuild')],
+        duplicates: [],
+      });
+    });
+    afterEach(() => projectsStore.reset());
+
+    it('shows "<project> only · Clear <project>" on the cards it narrows, and Clear clears Working on', async () => {
+      projectChoice.set('northwind/site');
+      await renderHome();
+      await waitFor(() => expect(api.projects).toHaveBeenCalled());
+      for (const name of ['Pinned tasks', 'Task updates', 'Recent tasks', 'Pinned files']) {
+        await waitFor(() => expect(card(name).getByText('Site rebuild only')).toBeTruthy());
+      }
+      expect(screen.queryAllByText('Site rebuild only').length).toBeGreaterThanOrEqual(4);
+      // Cards it doesn't narrow say nothing.
+      expect(within(screen.getByRole('region', { name: 'Pinned chats' })).queryByText(/only/)).toBeNull();
+      fireEvent.click(card('Pinned tasks').getByRole('button', { name: 'Clear Site rebuild' }));
+      expect(projectChoice.get().project).toBe('');
+      await waitFor(() => expect(screen.queryByText('Site rebuild only')).toBeNull());
+    });
+
+    it('shows no line when Working on is not set', async () => {
+      await renderHome();
+      await act(async () => {});
+      expect(screen.queryByText(/ only$/)).toBeNull();
+    });
+
+    it('offers Undo after a project is dropped, and Undo brings client and project back', async () => {
+      projectChoice.set('northwind/site');
+      await renderHome();
+      await waitFor(() => expect(api.projects).toHaveBeenCalled());
+      act(() => clientChoice.set('client:acme'));
+      expect((await screen.findAllByText('Working on Site rebuild cleared.')).length).toBeGreaterThan(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Undo clearing Working on Site rebuild' }));
+      expect(projectChoice.get()).toEqual({ client: 'client:northwind', project: 'northwind/site' });
+    });
+  });
+
   describe('Recent projects card', () => {
     const card = (key: string, title: string, at: string | null, status = 'active') => ({
       key,

@@ -455,7 +455,7 @@ describe('revealTodo (from the global search)', () => {
     expect(fakeShell.state.todoPanel).toMatchObject({ key: 'b.md', mode: 'read' });
   });
 
-  it('keeps the Working on project when the revealed task is in it, and clears it when it is not', async () => {
+  it('keeps Working on when the revealed task is outside it, shows the task with a note, and Clear lifts the filter', async () => {
     const { projectChoice } = await import('../state/client-choice.ts');
     const inside = todo('in.md', 'Inside', { projectMatch: { how: 'key', key: 'acme/site' } });
     const outside = todo('out.md', 'Outside', { projectMatch: { how: 'key', key: 'acme/other' } });
@@ -465,10 +465,18 @@ describe('revealTodo (from the global search)', () => {
     const { rerender } = render(<TodosDrawer />);
     expect(projectChoice.get().project).toBe('acme/site');
     expect(fakeShell.state.todoPanel).toMatchObject({ key: 'in.md', mode: 'read' });
+    expect(screen.queryByText(/Showing a task outside/)).toBeNull();
     ask(outside, 2);
     rerender(<TodosDrawer />);
-    expect(projectChoice.get().project).toBe('');
+    expect(projectChoice.get().project).toBe('acme/site');
     expect(fakeShell.state.todoPanel).toMatchObject({ key: 'out.md', mode: 'read' });
+    // The task shows although the project filter would hide it, with a note above the list.
+    expect(screen.getByText(/Showing a task outside/)).toBeTruthy();
+    expect(screen.getAllByText('Outside', { exact: false }).length).toBeGreaterThan(0);
+    // The existing Clear button lifts the filter, and the note goes with it.
+    fireEvent.click(within(screen.getByText(/Set by Working on/)).getByRole('button', { name: 'Clear' }));
+    expect(projectChoice.get().project).toBe('');
+    expect(screen.queryByText(/Showing a task outside/)).toBeNull();
     projectChoice.set('');
   });
 

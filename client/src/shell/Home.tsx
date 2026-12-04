@@ -9,10 +9,11 @@ import {
 } from '../../../shared/contract.ts';
 import { isRestricted } from '../../../shared/project-visibility.ts';
 import { api } from '../api.ts';
+import { ProjectDroppedNotice } from '../apps/shared/parts.tsx';
 import { NewChatBox, ProjectPicker } from '../components/NewChatBox.tsx';
 import { dueInWords, isOverdue, todayIso } from '../format.ts';
 import { homeOrderKey } from '../state/card-order.ts';
-import { projectPageRequest, useProjectChoice } from '../state/client-choice.ts';
+import { projectChoice, projectPageRequest, useProjectChoice } from '../state/client-choice.ts';
 import { greeting, summary } from '../state/home.ts';
 import { isShown, resolveShortcut } from '../state/home-layout.ts';
 import {
@@ -329,6 +330,24 @@ export function Home() {
   );
   if (!boot) return null;
 
+  // The cards a chosen project narrows say so, and offer to clear it (a hint under the card head).
+  const projectName = projectList?.projects.find((p) => p.key === project)?.title ?? 'This project';
+  const narrowedLine = project ? (
+    <p className="hint home-narrowed">
+      <span className="home-narrowed-text">{projectName} only</span>
+      <span aria-hidden="true">·</span>
+      <button
+        type="button"
+        className="btn"
+        data-variant="quiet"
+        data-size="small"
+        onClick={() => projectChoice.set('')}
+      >
+        Clear {projectName}
+      </button>
+    </p>
+  ) : null;
+
   const today = todayIso();
   const live = sessions?.live ?? [];
   const mine = todos?.mine ?? [];
@@ -462,6 +481,7 @@ export function Home() {
             {c.all}
           </button>
         </div>
+        {narrowedLine}
         {rows.length === 0 &&
         (c.list.failed || (c.list.files !== null && !c.list.waiting && !c.list.complete)) ? (
           <StateNote kind="error">Couldn't load {c.title.toLowerCase()}.</StateNote>
@@ -603,6 +623,7 @@ export function Home() {
             </>
           )}
 
+          <ProjectDroppedNotice />
           <div className="tray home-tray" data-odd={shownCards.length % 2 === 1} {...order.trayProps}>
             {order.place([
               {
@@ -682,6 +703,7 @@ export function Home() {
                         All tasks
                       </button>
                     </div>
+                    {narrowedLine}
                     {!todos ? (
                       <StateNote kind="loading" />
                     ) : pinnedTodoRows.length === 0 ? (
@@ -762,6 +784,7 @@ export function Home() {
                         All tasks
                       </button>
                     </div>
+                    {narrowedLine}
                     {!todos ? (
                       <StateNote kind="loading" />
                     ) : updateRows.length === 0 ? (
@@ -826,6 +849,7 @@ export function Home() {
                         All tasks
                       </button>
                     </div>
+                    {narrowedLine}
                     {!todos ? (
                       <StateNote kind="loading" />
                     ) : recentTodoRows.length === 0 ? (
@@ -1059,6 +1083,7 @@ export function Home() {
                         All files
                       </button>
                     </div>
+                    {narrowedLine}
                     {pinnedFiles === null && filesFailed ? (
                       <StateNote kind="error">Couldn't load your pinned files.</StateNote>
                     ) : pinnedFiles === null ? (

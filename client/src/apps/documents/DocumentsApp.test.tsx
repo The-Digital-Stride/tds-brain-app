@@ -160,7 +160,7 @@ describe('DocumentsSheet', () => {
       screen
         .getAllByRole('group')
         .map((g) => document.getElementById(g.getAttribute('aria-labelledby') ?? '')?.textContent),
-    ).toEqual(['Mine', 'Clients']);
+    ).toEqual(['My files', 'Clients']);
   });
 
   it('says so when the library has no documents', async () => {

@@ -1,11 +1,17 @@
-import { type ReactNode, type RefObject, useId, useLayoutEffect, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useState } from 'react';
 import { type LibraryItem, type LibraryScope, ROUTES } from '../../../../shared/contract.ts';
+import type { ProjectCard } from '../../../../shared/projects-contract.ts';
 import { FileStar } from '../../shell/FileStar.tsx';
 import { Icon } from '../../shell/Icon.tsx';
 import { SearchSelect } from '../../shell/SearchSelect.tsx';
 import { StateNote } from '../../shell/StateNote.tsx';
-import { UndoLine } from '../../shell/UndoLine.tsx';
-import { clearPickedProject, useProjectChoice } from '../../state/client-choice.ts';
+import { UNDO_MS, UndoLine } from '../../shell/UndoLine.tsx';
+import {
+  clearPickedProject,
+  droppedProject,
+  useDroppedProject,
+  useProjectChoice,
+} from '../../state/client-choice.ts';
 import { filterOptions, useProjects } from '../../state/projects.ts';
 import { useStore } from '../../store.tsx';
 import { useCopy } from './copy.ts';
@@ -21,18 +27,32 @@ export function ProjectFilter({
   id,
   value,
   onChange,
+  scope = '',
 }: {
   id: string;
   value: string;
   onChange: (key: string) => void;
+  /** The library on screen: only its projects are listed ("client:acme", "personal"); '' lists every project. */
+  scope?: string;
 }) {
   const { list } = useProjects();
   const clients = useStore().boot?.clients ?? [];
   const picked = useProjectChoice();
-  const cards = list?.projects ?? [];
-  const pickedTitle = cards.find((c) => c.key === picked)?.title;
+  const all = list?.projects ?? [];
+  const pickedCard = all.find((c) => c.key === picked);
+  const pickedTitle = pickedCard?.title;
+  // Never another client's project: the screen must not say Beta while it lists Acme's files.
+  const inScope = (c: ProjectCard) =>
+    scope.startsWith('client:')
+      ? c.client === scope.slice('client:'.length)
+      : scope === 'personal'
+        ? c.space === 'personal'
+        : true;
+  const cards = all.filter(inScope);
   if (cards.length === 0 && !picked) return null;
-  const options = [{ value: ALL_PROJECTS, label: 'All projects' }, ...filterOptions(cards, clients)];
+  // Working on's own project stays shown (locked) even when it sits outside this library.
+  const listed = pickedCard && !cards.includes(pickedCard) ? [...cards, pickedCard] : cards;
+  const options = [{ value: ALL_PROJECTS, label: 'All projects' }, ...filterOptions(listed, clients)];
   return (
     <>
       <label className="visually-hidden" htmlFor={id}>
@@ -66,6 +86,56 @@ export function ProjectFilter({
             {pickedTitle ? `Clear ${pickedTitle}` : 'Clear project'}
           </button>
         </span>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * While a file is open that is not in Working on's project, the library says so (text only: the
+ * "Set by Working on · Clear" button in the project filter sits beside it).
+ */
+export function OutsideProjectNote({ item }: { item: LibraryItem | null }) {
+  const picked = useProjectChoice();
+  const { list } = useProjects();
+  if (!picked || !item || (item.projects ?? []).includes(picked)) return null;
+  const title = list?.projects.find((c) => c.key === picked)?.title ?? 'this project';
+  return <p className="hint lib-outside">Showing a file outside {title}</p>;
+}
+
+/**
+ * The Undo after Working on's project was dropped because the client changed (raised by
+ * `clientChoice.set`). Shown on every screen that can cause it: library sheets and Home. It waits out
+ * UNDO_MS like the other undo lines, holding while the pointer or focus is on it. A visually hidden
+ * status line is always mounted so a screen reader hears it.
+ */
+export function ProjectDroppedNotice() {
+  const dropped = useDroppedProject();
+  const { list } = useProjects();
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!dropped || held) return;
+    const timer = setTimeout(droppedProject.dismiss, UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [dropped, held]);
+  const title = dropped ? (list?.projects.find((c) => c.key === dropped.project)?.title ?? 'project') : '';
+  const text = dropped ? `Working on ${title} cleared.` : '';
+  return (
+    <>
+      <span className="visually-hidden" role="status">
+        {text}
+      </span>
+      {dropped ? (
+        <div className="undo-strips">
+          <UndoLine
+            as="strip"
+            text={text}
+            undoLabel={`Undo clearing Working on ${title}`}
+            onPause={() => setHeld(true)}
+            onResume={() => setHeld(false)}
+            onUndo={droppedProject.undo}
+          />
+        </div>
       ) : null}
     </>
   );
@@ -118,7 +188,7 @@ export function LibraryTools({
   });
   const scopeList = scopes ?? [];
   const options = [
-    ...scopeList.filter((s) => s.kind === 'personal').map(option('Mine')),
+    ...scopeList.filter((s) => s.kind === 'personal').map(option('My files')),
     ...scopeList.filter((s) => s.kind === 'client').map(option('Clients')),
     ...scopeList.filter((s) => s.kind === 'shared').map(option('Shared')),
   ];
@@ -141,7 +211,9 @@ export function LibraryTools({
           />
         </>
       ) : null}
-      {onProject ? <ProjectFilter id={`${id}-project`} value={project ?? ''} onChange={onProject} /> : null}
+      {onProject ? (
+        <ProjectFilter id={`${id}-project`} value={project ?? ''} onChange={onProject} scope={scope ?? ''} />
+      ) : null}
       <div className="lib-search">
         <Icon name="search" size={16} />
         <label className="visually-hidden" htmlFor={`${id}-search`}>

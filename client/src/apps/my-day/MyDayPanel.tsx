@@ -521,14 +521,14 @@ function EntryForm({
       </div>
       {taskOptions.length > 0 ? (
         <div className="form-field">
-          <label htmlFor={`${id}-task`}>Task</label>
+          <label htmlFor={`${id}-task`}>Sub-item</label>
           <select
             id={`${id}-task`}
             className="field"
             value={taskId}
             onChange={(e) => pickTask(e.target.value)}
           >
-            <option value="">No task (whole project)</option>
+            <option value="">No sub-item (whole work item)</option>
             {taskOptions.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
@@ -539,7 +539,7 @@ function EntryForm({
       ) : null}
       {options.length > SEARCH_MIN_ITEMS ? (
         <div className="form-field">
-          <label htmlFor={`${id}-find`}>Find a project or task</label>
+          <label htmlFor={`${id}-find`}>Find a work item</label>
           <input
             id={`${id}-find`}
             type="search"

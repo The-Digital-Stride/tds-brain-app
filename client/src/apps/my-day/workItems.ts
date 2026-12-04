@@ -204,5 +204,5 @@ export const SEARCH_MIN_ITEMS = 8;
 /** The notice for a saved (stale) project list. `clock` is the saved time as HH:MM, if known. */
 export function staleText(clock: string | null, canRefresh: boolean): string {
   const saved = clock ? ` Showing the list saved at ${clock}.` : ' Showing the saved list.';
-  return `Couldn't refresh projects from Toolbox.${saved}${canRefresh ? ' Press Refresh to try again.' : ''}`;
+  return `Couldn't refresh work items from Toolbox.${saved}${canRefresh ? ' Press Refresh to try again.' : ''}`;
 }

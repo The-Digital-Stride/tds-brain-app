@@ -12,6 +12,8 @@ import {
   LibraryNotice,
   LibraryTools,
   neighbourId,
+  OutsideProjectNote,
+  ProjectDroppedNotice,
   SelectionBar,
   useDeleteFocus,
 } from './parts.tsx';
@@ -301,6 +303,8 @@ export function LibraryBrowser({
           )}
           {actions}
         </LibraryTools>
+        {pickers && !nested ? <OutsideProjectNote item={view.current ?? null} /> : null}
+        {nested ? null : <ProjectDroppedNotice />}
 
         {formats ? (
           <div className="lib-filter">

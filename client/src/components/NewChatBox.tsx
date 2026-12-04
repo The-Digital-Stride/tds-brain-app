@@ -28,7 +28,7 @@ const STATUS_DELAY_MS = 400;
 
 /**
  * The app-wide picker (decision 11), as one control: "Working on [project]", every live project under its
- * client. Choosing a project narrows Home, the To-dos drawer, Images, Documents and search, and starts a new
+ * client. Choosing a project narrows Home's task and file cards, the Tasks drawer, Images and Documents (not search), and starts a new
  * chat's "Chat for" on that project's client. It sits in the message box beside Chat for, first because it
  * drives it (Ian, 2026-11-21). Shown once the brain has projects.
  */

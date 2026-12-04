@@ -523,6 +523,14 @@ export function TodosDrawer() {
   const searchId = useId();
   const adding = panel?.mode === 'add';
   const [filter, setFilter] = useState<TodoFilter>(EMPTY_FILTER);
+  // "Add a task" on a project page: the list beside the form follows that project (the drawer's own filter, not
+  // Working on). A project Working on holds wins: the list stays on it and the form is still pre-filled.
+  const addStart = panel?.mode === 'add' ? (panel.start ?? null) : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per opening (`addStart` is a new object each time).
+  useEffect(() => {
+    if (!addStart?.project || pickedProject) return;
+    setFilter((f) => ({ ...f, project: addStart.project ?? null }));
+  }, [addStart]);
   const [draft, setDraft] = useState<EditDraft>({
     title: '',
     details: '',
@@ -562,9 +570,7 @@ export function TodosDrawer() {
     setVisitSeen(new Set());
     setTabState(inMine ? 'mine' : 'open');
     setFilter(EMPTY_FILTER);
-    // The to-do must show: a project held by the picker would hide it, but one it is in keeps the choice.
-    if (pickedProject && todoProjectKey(item) !== pickedProject)
-      setChoice({ client: pickedClient, project: '' });
+    // Working on stays as it is: a task outside it is shown anyway, with a note (`withRevealed`).
     setRevealed({ key, n: reveal.n });
     // The to-do opens in the panel, read first; closing it puts the keyboard back on the row.
     setMessage('');
@@ -601,8 +607,8 @@ export function TodosDrawer() {
     setTabState('done');
     setFilter(EMPTY_FILTER);
     setDoneQuery('');
-    if (pickedProject && todoProjectKey(item) !== pickedProject)
-      setChoice({ client: pickedClient, project: '' });
+    // Working on stays as it is: the finished task is shown anyway, with a note (`withRevealed`).
+    setRevealed({ key: item.key, n: doneReveal.n });
     setMessage('');
     shellDispatch({ type: 'open-todo', key, mode: 'read' });
   }, [doneReveal, todos, doneSnap.list, doneSnap.error, doneSnap.loading, clearDoneReveal, shellDispatch]);
@@ -795,6 +801,20 @@ export function TodosDrawer() {
       project,
     };
   };
+  // The task the global search opened stays in the list even when Working on's project would hide it (one helper
+  // for the list, the tab counts and Done). Only the project is excepted: any other filter still applies.
+  const withRevealed = <T extends { key: string }>(
+    all: readonly T[],
+    run: (list: T[], f: TodoFilter) => T[],
+    f: TodoFilter,
+  ): T[] => {
+    const out = run(all as T[], f);
+    if (!revealed || !pickedProject || f.project !== pickedProject) return out;
+    if (out.some((t) => t.key === revealed.key)) return out;
+    const hidden = all.find((t) => t.key === revealed.key);
+    if (!hidden || run([hidden], { ...f, project: null }).length === 0) return out;
+    return all.filter((t) => t.key === revealed.key || out.includes(t));
+  };
   const askedAll = asked ? [...asked.waiting, ...asked.done] : [];
   const doneAll = doneSnap.list?.items ?? null;
   const tabItems = tab === 'asked' ? askedAll : tab === 'done' ? (doneAll ?? []) : items;
@@ -803,7 +823,7 @@ export function TodosDrawer() {
   const showClient = !project && clientSlugs.length >= 2;
   const active = activeFor(tab, tabItems);
   const filtering = filterActive(active);
-  const shown = filterTodos(items, active, clients);
+  const shown = withRevealed(items, (l, f) => filterTodos(l, f, clients), active);
   const askedActive = activeFor('asked', askedAll);
   const askedShown = asked
     ? {
@@ -814,14 +834,19 @@ export function TodosDrawer() {
     : null;
   const doneQueryText = doneQuery.trim();
   const doneShown = doneAll
-    ? searchDone(filterDone(doneAll, active), doneQueryText, { clients, projects: projectCards?.projects })
+    ? searchDone(withRevealed(doneAll, filterDone, active), doneQueryText, {
+        clients,
+        projects: projectCards?.projects,
+      })
     : null;
   const doneState: DoneState = doneSnap.error ? 'failed' : doneSnap.list ? 'loaded' : 'loading';
   const doneGroups = doneShown ? groupDone(doneShown, new Date()) : [];
   // The tab counts follow the filters, so a number always matches what its tab shows.
   const counts = {
-    mine: filterTodos(todos.mine, activeFor('mine', todos.mine), clients).length,
-    open: filterTodos(todos.open, activeFor('open', todos.open), clients).length,
+    mine: withRevealed(todos.mine, (l, f) => filterTodos(l, f, clients), activeFor('mine', todos.mine))
+      .length,
+    open: withRevealed(todos.open, (l, f) => filterTodos(l, f, clients), activeFor('open', todos.open))
+      .length,
     asked: askedShown ? askedShown.waiting.length : null,
   };
   const shownCount =
@@ -832,6 +857,15 @@ export function TodosDrawer() {
       : tab === 'done'
         ? (doneShown?.length ?? 0)
         : shown.length;
+  // The revealed task, when Working on's project would have hidden it: the note says so above the list.
+  const outsideRevealed =
+    revealed &&
+    pickedProject &&
+    (tab === 'done' ? (doneShown ?? []) : shown).find((t) => t.key === revealed.key);
+  const outsideNote =
+    outsideRevealed && todoProjectKey(outsideRevealed) !== pickedProject
+      ? `Showing a task outside ${labelForKey(pickedProject, projectCards?.projects, clients) ?? 'this project'}`
+      : null;
   /** The keyboard to the Project select; if it has gone (no projects listed), the first filter, else the list. */
   const focusProjectFilter = () => {
     const target =
@@ -1457,6 +1491,7 @@ export function TodosDrawer() {
       <p className="todo-status" role="status" data-tone={isError ? 'error' : undefined}>
         {panel === null ? message : ''}
       </p>
+      {outsideNote ? <p className="todo-project-why">{outsideNote}</p> : null}
       <div className="drawer-scroll" ref={scrollRef} tabIndex={-1}>
         <div className="drawer-body">
           {tab === 'asked' && filtering && askedShown && shownCount === 0 && askedAll.length > 0 ? (

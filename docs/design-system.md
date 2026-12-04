@@ -309,7 +309,7 @@ named here or it isn't one.
 | Dismiss | put a message away | |
 | Cancel | leave without doing it | |
 | Clear filters | a button, everywhere | Show all projects, a Clear link |
-| Clear {project} | undo a picked project (the libraries, the Tasks drawer), next to Clear filters | |
+| Clear {project} | undo a picked project (the libraries, the Tasks drawer, the "{project} only" line on Home cards), next to Clear filters | |
 | Hide chat | the X on the chat drawer (the chat keeps running) | |
 | Mark as done | complete a task | Mark done |
 | New … / Add … | new: a top-level thing; add: into a list or parent | |
@@ -659,7 +659,7 @@ Chats drawer. Loading, empty and failed lines are `StateNote`; a re-read keeps t
 `.composer-scope` holds pickers only, never loose text. Each is a `.scope-field`: a small visible label and a
 `SearchSelect`.
 
-- **Home's own new chat:** "Working on" (app-wide: it narrows Home, Tasks, Images, Documents and search) then
+- **Home's own new chat:** "Working on" (app-wide: it narrows Home's task and file cards, Tasks, Images and Documents; not search) then
   "Chat for".
 - **A chat opened for a project** (a project's page, a task in a project, anything in the drawer): "Project"
   in the first place, filled in and bound to that chat only ("No project", then every live project under its

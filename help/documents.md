@@ -8,7 +8,7 @@ benefit: Find the right file fast, without digging through folders.
 roles: all
 related: [images, files-on-todos, projects, deleting-files, talking-to-claude, home]
 since: 0.36.0
-reviewed: 2026-11-26
+reviewed: 2026-12-04
 ---
 
 ## What it does
@@ -39,6 +39,9 @@ Documents shows the files in the Brain that you're allowed to see. You can brows
 - **Upload** opens your file chooser. Pick up to 10 files, 32 MB each: pictures, PDF, Word, Excel, PowerPoint, CSV, Markdown or text.
 - Files are saved in the chosen client's library. In **My personal files**, they stay on this Mac only.
 - Anyone on the team can upload. You can't drag files in.
+- The project list shows only the chosen client's projects.
+- With **Working on** set, opening a file from another project keeps it set. A line says the file is outside that project.
+- Moving to another client clears Working on, because its project belongs to the old client. Press **Undo** to go back.
 - You only see what your role lets you see.
 - PDFs, text, Markdown and web pages open inside the app.
 - Very large libraries may not list every file.

@@ -8,7 +8,7 @@ benefit: Your time is recorded in minutes, not guessed at the end of the week.
 roles: [owner, scout]
 related: [log-time, settings, projects, sharing-with-your-team]
 since: 0.99.0
-reviewed: 2026-11-30
+reviewed: 2026-12-04
 ---
 
 Only owners and scouts can use this. Ask one if you need it.
@@ -30,13 +30,13 @@ My day shows one day of your time. TDS Cortex builds it from when you were chatt
 1. Open **My day** from the rail. It opens on today.
 2. Use the arrows or **Today** to move between days. You can go back about two months.
 3. Press an entry to change its description, work item, start time, minutes or billable setting. Press **Save**.
-   Pick the project, then a task if needed. Projects sit under their client.
+   Pick the work item, then a sub-item if needed.
 4. Press **Add an entry** for time Cortex missed. Press **Refresh** to re-read your chats.
 5. If it says **Connect to Toolbox**, press it, then press Allow in Toolbox.
 6. Press **Start timer** to time your work. See [Log time and the timer](help:log-time).
 7. Press **Confirm day** when the day looks right.
 
-![An entry open in the panel, with the Work item set to Brightside Dental and the Task field set to November SEO.](images/my-day-entry.webp)
+![An entry open in the panel, with the Work item set to Brightside Dental and the Sub-item field set to November SEO.](images/my-day-entry.webp)
 
 ## Good to know
 

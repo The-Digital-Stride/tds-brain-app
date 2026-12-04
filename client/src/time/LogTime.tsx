@@ -387,14 +387,14 @@ function Form({
       </div>
       {taskOptions.length > 0 ? (
         <div className="form-field">
-          <label htmlFor={`${id}-task`}>Task (optional)</label>
+          <label htmlFor={`${id}-task`}>Sub-item (optional)</label>
           <select
             id={`${id}-task`}
             className="field"
             value={taskValue}
             onChange={(e) => pickTask(e.target.value)}
           >
-            <option value="">No task (whole project)</option>
+            <option value="">No sub-item (whole work item)</option>
             {taskOptions.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}

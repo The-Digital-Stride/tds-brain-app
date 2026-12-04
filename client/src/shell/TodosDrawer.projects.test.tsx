@@ -282,6 +282,34 @@ describe('review fixes', () => {
   });
 });
 
+describe('Add a task from a project page', () => {
+  const addFrom = (project: string) =>
+    act(() => {
+      fakeShell.dispatch({ type: 'open-todo', key: null, mode: 'add', start: { project, personal: false } });
+    });
+
+  it('filters the list beside the form to that project, leaving Working on alone', async () => {
+    render(<TodosDrawer />);
+    expect(screen.getByText('Write the brief', { exact: false })).toBeTruthy();
+    addFrom('acme/site');
+    await screen.findByRole('form', { name: 'Add a task' });
+    expect(screen.queryByText('Write the brief', { exact: false })).toBeNull();
+    expect(screen.getByText('Fix the header', { exact: false })).toBeTruthy();
+    expect(projectChoice.get().project).toBe('');
+  });
+
+  it('keeps a different Working on project: the list stays on it', async () => {
+    projectChoice.set('bolt/seo');
+    render(<TodosDrawer />);
+    addFrom('acme/site');
+    await screen.findByRole('form', { name: 'Add a task' });
+    expect(screen.getByText('Write the brief', { exact: false })).toBeTruthy();
+    expect(screen.queryByText('Fix the header', { exact: false })).toBeNull();
+    expect(projectChoice.get().project).toBe('bolt/seo');
+    projectChoice.set('');
+  });
+});
+
 describe('adding while filtered', () => {
   it('starts the new task in the project the drawer is filtered to', async () => {
     render(<TodosDrawer />);

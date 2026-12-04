@@ -8,7 +8,7 @@ benefit: Find logos and photos quickly, and reuse them with confidence.
 roles: all
 related: [documents, files-on-todos, projects, deleting-files, talking-to-claude, home]
 since: 0.36.0
-reviewed: 2026-11-26
+reviewed: 2026-12-04
 ---
 
 ## What it does
@@ -41,6 +41,9 @@ Images shows the pictures in the Brain that you're allowed to see. You can brows
 - Pictures go in the chosen client's images folder. A PDF or other document goes to [Documents](help:documents) instead, and the message tells you.
 - In **My personal files**, uploads stay on this Mac only.
 - Anyone on the team can upload. You can't drag files in.
+- The project list shows only the chosen client's projects.
+- With **Working on** set, opening a picture from another project keeps it set. A line says the picture is outside that project.
+- Moving to another client clears Working on, because its project belongs to the old client. Press **Undo** to go back.
 - You only see what your role lets you see.
 - You can download any picture.
 - Very large libraries may not list every file.

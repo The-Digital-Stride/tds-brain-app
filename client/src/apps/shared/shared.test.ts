@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { clientChoice, NO_CLIENT, projectChoice } from '../../state/client-choice.ts';
+import { clientChoice, droppedProject, NO_CLIENT, projectChoice } from '../../state/client-choice.ts';
 import { groupItems, pickScope, pictureWords } from './library.ts';
 import { createLibraryStore, type LibraryState } from './store.ts';
 import { doc, item, SCOPES } from './testing.ts';
@@ -104,7 +104,11 @@ describe('createLibraryStore', () => {
   interface S extends LibraryState {
     query: string;
   }
-  beforeEach(() => clientChoice.set(''));
+  beforeEach(() => {
+    projectChoice.set('');
+    clientChoice.set('');
+    droppedProject.dismiss();
+  });
 
   const make = () =>
     createLibraryStore<S>(() => ({ scope: 'a', query: '', current: null, ticked: new Set() }));
@@ -190,14 +194,47 @@ describe('createLibraryStore', () => {
       expect(store.get().project).toBe('clients/acme/projects/site');
     });
 
-    it("clears Home's Working on project when the item isn't in it, so the list can show the item", () => {
+    it("never clears Home's Working on when the item isn't in it", () => {
       const store = make();
       projectChoice.set('acme/site' as never);
       store.openItem('client:acme', doc({ projects: ['acme/site'] as never }));
       expect(projectChoice.get().project).toBe('acme/site');
       store.openItem('client:acme', doc({ projects: ['acme/other'] as never }));
-      expect(projectChoice.get().project).toBe('');
+      expect(projectChoice.get().project).toBe('acme/site');
+      expect(droppedProject.get()).toBeNull();
     });
+
+    it("opening a file in another client's library drops Working on with an Undo that restores both", () => {
+      const store = make();
+      projectChoice.set('acme/site' as never);
+      store.openItem('client:northwind', doc({ projects: [] }));
+      expect(projectChoice.get()).toEqual({ client: 'client:northwind', project: '' });
+      expect(droppedProject.get()).toEqual({ client: 'client:acme', project: 'acme/site' });
+      droppedProject.undo();
+      expect(projectChoice.get()).toEqual({ client: 'client:acme', project: 'acme/site' });
+      expect(droppedProject.get()).toBeNull();
+    });
+  });
+
+  it('changing library to another client clears the project and offers Undo; the same client does not', () => {
+    const store = make();
+    store.set({ scope: 'client:acme' });
+    projectChoice.set('acme/site' as never);
+    store.set({ scope: 'client:acme' });
+    expect(droppedProject.get()).toBeNull();
+    store.set({ scope: 'client:northwind' });
+    expect(projectChoice.get().project).toBe('');
+    expect(droppedProject.get()).toEqual({ client: 'client:acme', project: 'acme/site' });
+    // Choosing a project again retires the old Undo.
+    projectChoice.set('northwind/site' as never);
+    expect(droppedProject.get()).toBeNull();
+  });
+
+  it("the app's own project filter goes when the library moves to another client", () => {
+    const store = make();
+    store.set({ scope: 'client:acme', project: 'acme/site' });
+    store.set({ scope: 'client:northwind' });
+    expect(store.get().project).toBe('');
   });
 
   it('reset goes back to the start', () => {

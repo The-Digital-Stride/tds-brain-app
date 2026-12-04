@@ -2,6 +2,11 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here; for a pull request merged on GitHub, the Release workflow (`.github/workflows/release.yml`) does the same through a small release PR. See `scripts/bump-version.ts`.
 
+## v0.108.1 — 2026-12-04
+
+- **fix**: one project list everywhere, client headings, single scroll bar
+- **fix**: retake every help picture after the picker change
+
 ## v0.108.0 — 2026-12-04
 
 - **feat**: Working on chip on every screen, one project filter, one chat picker, Urgent tasks

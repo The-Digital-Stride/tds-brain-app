@@ -82,8 +82,9 @@ export function ProjectFilter({
             data-variant="quiet"
             data-size="small"
             onClick={clearPickedProject}
+            aria-label={`Clear ${pickedTitle ?? 'project'}`}
           >
-            {pickedTitle ? `Clear ${pickedTitle}` : 'Clear project'}
+            Clear
           </button>
         </span>
       ) : null}
@@ -100,7 +101,7 @@ export function OutsideProjectNote({ item }: { item: LibraryItem | null }) {
   const { list } = useProjects();
   if (!picked || !item || (item.projects ?? []).includes(picked)) return null;
   const title = list?.projects.find((c) => c.key === picked)?.title ?? 'this project';
-  return <p className="hint lib-outside">Showing a file outside {title}</p>;
+  return <p className="lib-note">Showing a file outside {title}</p>;
 }
 
 /**
@@ -109,15 +110,18 @@ export function OutsideProjectNote({ item }: { item: LibraryItem | null }) {
  * UNDO_MS like the other undo lines, holding while the pointer or focus is on it. A visually hidden
  * status line is always mounted so a screen reader hears it.
  */
-export function ProjectDroppedNotice() {
-  const dropped = useDroppedProject();
+export function ProjectDroppedNotice({ returnFocusId }: { returnFocusId?: string } = {}) {
+  const stored = useDroppedProject();
   const { list } = useProjects();
   const [held, setHeld] = useState(false);
+  // The window runs from the moment of the drop (kept in the store), not from this mount: a screen mounted
+  // after it has passed shows nothing. (Time with the file viewer open still counts: it is not tracked here.)
   useEffect(() => {
-    if (!dropped || held) return;
-    const timer = setTimeout(droppedProject.dismiss, UNDO_MS);
+    if (!stored || held) return;
+    const timer = setTimeout(droppedProject.dismiss, Math.max(0, UNDO_MS - droppedProject.age()));
     return () => clearTimeout(timer);
-  }, [dropped, held]);
+  }, [stored, held]);
+  const dropped = stored && (held || droppedProject.age() < UNDO_MS) ? stored : null;
   const title = dropped ? (list?.projects.find((c) => c.key === dropped.project)?.title ?? 'project') : '';
   const text = dropped ? `Working on ${title} cleared.` : '';
   return (
@@ -133,7 +137,11 @@ export function ProjectDroppedNotice() {
             undoLabel={`Undo clearing Working on ${title}`}
             onPause={() => setHeld(true)}
             onResume={() => setHeld(false)}
-            onUndo={droppedProject.undo}
+            onUndo={() => {
+              droppedProject.undo();
+              // The Undo button goes with the notice: put focus back on the picker it restored.
+              if (returnFocusId) setTimeout(() => document.getElementById(returnFocusId)?.focus(), 0);
+            }}
           />
         </div>
       ) : null}

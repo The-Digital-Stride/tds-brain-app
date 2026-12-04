@@ -304,7 +304,7 @@ export function LibraryBrowser({
           {actions}
         </LibraryTools>
         {pickers && !nested ? <OutsideProjectNote item={view.current ?? null} /> : null}
-        {nested ? null : <ProjectDroppedNotice />}
+        {nested ? null : <ProjectDroppedNotice returnFocusId={pickers ? `${spec.id}-scope` : undefined} />}
 
         {formats ? (
           <div className="lib-filter">

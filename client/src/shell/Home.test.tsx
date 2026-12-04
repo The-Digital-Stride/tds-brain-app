@@ -372,6 +372,35 @@ describe('Home', () => {
       await waitFor(() => expect(screen.queryByText('Site rebuild only')).toBeNull());
     });
 
+    it('Recent documents and Recent images show the line too', async () => {
+      projectChoice.set('northwind/site');
+      await renderHome();
+      await waitFor(() => expect(api.projects).toHaveBeenCalled());
+      for (const name of ['Recent documents', 'Recent images']) {
+        await waitFor(() => expect(card(name).getByText('Site rebuild only')).toBeTruthy());
+        expect(card(name).getByRole('button', { name: 'Clear Site rebuild' }).textContent).toBe('Clear');
+      }
+    });
+
+    it('says nothing until the project title is known', async () => {
+      projectsStore.reset();
+      api.projects.mockReturnValue(new Promise(() => {}));
+      projectChoice.set('northwind/site');
+      await renderHome();
+      await act(async () => {});
+      expect(screen.queryByText(/This project only/)).toBeNull();
+      expect(screen.queryByText(/ only$/)).toBeNull();
+    });
+
+    it("Clear moves focus to the card's All button and announces it", async () => {
+      projectChoice.set('northwind/site');
+      await renderHome();
+      await waitFor(() => expect(card('Pinned tasks').getByText('Site rebuild only')).toBeTruthy());
+      fireEvent.click(card('Pinned tasks').getByRole('button', { name: 'Clear Site rebuild' }));
+      expect(document.activeElement).toBe(card('Pinned tasks').getByRole('button', { name: 'All tasks' }));
+      expect(screen.getByText('Working on Site rebuild cleared').getAttribute('role')).toBe('status');
+    });
+
     it('shows no line when Working on is not set', async () => {
       await renderHome();
       await act(async () => {});

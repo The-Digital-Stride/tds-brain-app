@@ -309,7 +309,8 @@ named here or it isn't one.
 | Dismiss | put a message away | |
 | Cancel | leave without doing it | |
 | Clear filters | a button, everywhere | Show all projects, a Clear link |
-| Clear {project} | undo a picked project (the libraries, the Tasks drawer, the "{project} only" line on Home cards), next to Clear filters | |
+| Clear {project} | undo a picked project, next to Clear filters; the accessible name everywhere | |
+| Clear | the visible label where the project is named just before it: "{project} only · Clear" on Home cards, "Set by Working on (Home) · Clear" in the libraries and the Tasks drawer; its accessible name is "Clear {project}" | |
 | Hide chat | the X on the chat drawer (the chat keeps running) | |
 | Mark as done | complete a task | Mark done |
 | New … / Add … | new: a top-level thing; add: into a list or parent | |

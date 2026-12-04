@@ -70,6 +70,8 @@ interface RowControls {
   openKey: string | null;
   busy: boolean;
   open: (todo: TodoItem, mode: 'read' | 'edit') => void;
+  /** The revealed task that sits outside Working on: its row points at the note that says so. */
+  noteKey?: string | null;
   /** Whether the person may do anything but read (change or tick off); with `canEdit`, shows the Edit button. */
   actionable: boolean;
 }
@@ -238,6 +240,10 @@ function TodoRow({
     .filter(Boolean)
     .join(' ');
 
+  const titleDescribedBy = [marked ? newId : '', controls.noteKey === todo.key ? 'todo-outside-note' : '']
+    .filter(Boolean)
+    .join(' ');
+
   return (
     <li
       className="todo"
@@ -262,7 +268,7 @@ function TodoRow({
             className="line-title todo-open"
             data-panel-for={todo.key}
             aria-haspopup="dialog"
-            aria-describedby={marked ? newId : undefined}
+            aria-describedby={titleDescribedBy || undefined}
             onClick={() => {
               onOpened(todo);
               controls.open(todo, 'read');
@@ -495,6 +501,9 @@ export function TodosDrawer() {
   // A to-do the global search sent us to: its group is held open and it opens in the panel.
   // `n` counts requests, so asking again remounts the groups (a group closed by hand opens again).
   const [revealed, setRevealed] = useState<{ key: string; n: number } | null>(null);
+  // A reveal lasts only while it is useful: the drawer closing, the revealed task's panel closing or Working on
+  // changing ends it (the drawer stays mounted while closed, so nothing else would).
+  const revealedPanelSeen = useRef(false);
   const setTab = (t: Tab) => {
     setVisitSeen(new Set());
     setVisitLooked(new Map());
@@ -513,6 +522,22 @@ export function TodosDrawer() {
   });
   const { state: shell, dispatch: shellDispatch, modes } = useShell();
   const panel = shell.todoPanel ?? null;
+  const drawerOpen = shell.drawer === 'todos';
+  useEffect(() => {
+    if (!revealed) {
+      revealedPanelSeen.current = false;
+      return;
+    }
+    if (!drawerOpen) setRevealed(null);
+    else if (panel?.key === revealed.key) revealedPanelSeen.current = true;
+    else if (revealedPanelSeen.current) setRevealed(null);
+  }, [revealed, drawerOpen, panel?.key]);
+  const lastPicked = useRef(pickedProject);
+  useEffect(() => {
+    if (lastPicked.current === pickedProject) return;
+    lastPicked.current = pickedProject;
+    setRevealed(null);
+  }, [pickedProject]);
   // The finished to-dos are one shared store: the Done tab or a `done:` panel key starts the first load.
   const panelIsDone = panel?.key?.startsWith('done:') === true;
   const doneSnap = useDoneTodos(tab === 'done' || panelIsDone);
@@ -864,7 +889,7 @@ export function TodosDrawer() {
     (tab === 'done' ? (doneShown ?? []) : shown).find((t) => t.key === revealed.key);
   const outsideNote =
     outsideRevealed && todoProjectKey(outsideRevealed) !== pickedProject
-      ? `Showing a task outside ${labelForKey(pickedProject, projectCards?.projects, clients) ?? 'this project'}`
+      ? `Showing a task outside ${projectCards?.projects.find((c) => c.key === pickedProject)?.title || 'this project'}`
       : null;
   /** The keyboard to the Project select; if it has gone (no projects listed), the first filter, else the list. */
   const focusProjectFilter = () => {
@@ -1069,6 +1094,7 @@ export function TodosDrawer() {
     openKey: panel?.key ?? null,
     busy,
     open: openPanel,
+    noteKey: outsideNote && outsideRevealed ? outsideRevealed.key : null,
     actionable: canChange || canTick,
   };
 
@@ -1456,6 +1482,11 @@ export function TodosDrawer() {
               </button>
             </span>
           ) : null}
+          {outsideNote ? (
+            <span className="todo-project-why" id="todo-outside-note">
+              {outsideNote}
+            </span>
+          ) : null}
         </div>
       ) : null}
       {todos.changes === 'switched-off' && tab !== 'done' ? (
@@ -1491,7 +1522,6 @@ export function TodosDrawer() {
       <p className="todo-status" role="status" data-tone={isError ? 'error' : undefined}>
         {panel === null ? message : ''}
       </p>
-      {outsideNote ? <p className="todo-project-why">{outsideNote}</p> : null}
       <div className="drawer-scroll" ref={scrollRef} tabIndex={-1}>
         <div className="drawer-body">
           {tab === 'asked' && filtering && askedShown && shownCount === 0 && askedAll.length > 0 ? (

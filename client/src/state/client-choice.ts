@@ -34,11 +34,14 @@ export function clientForProject(key: string): string {
  * by Undo, by dismissing, or when a project is chosen again.
  */
 let dropped: Choice | null = null;
+/** When it was dropped (ms since the epoch), so a notice mounted later can tell the Undo window is over. */
+let droppedAt = 0;
 const droppedListeners = new Set<() => void>();
 
 function setDropped(next: Choice | null): void {
   if (next === dropped) return;
   dropped = next;
+  droppedAt = next ? Date.now() : 0;
   for (const l of [...droppedListeners]) l();
 }
 
@@ -51,6 +54,8 @@ function publish(next: Choice): void {
 
 export const droppedProject = {
   get: (): Choice | null => dropped,
+  /** Milliseconds since it was dropped; 0 when nothing is held. */
+  age: (): number => (dropped ? Date.now() - droppedAt : 0),
   subscribe(listener: () => void): () => void {
     droppedListeners.add(listener);
     return () => {

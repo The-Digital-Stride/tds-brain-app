@@ -113,6 +113,28 @@ describe('a file open outside Working on', () => {
 });
 
 describe('the Undo after a project is dropped', () => {
+  it('is not shown by a screen mounted after the Undo window; a fresh drop is', async () => {
+    projectChoice.set('acme/site' as never);
+    const t0 = Date.now();
+    const now = vi.spyOn(Date, 'now');
+    now.mockReturnValue(t0);
+    act(() => clientChoice.set('client:northwind'));
+    now.mockReturnValue(t0 + 10_001);
+    host();
+    await act(async () => {});
+    expect(screen.queryByText('Working on Acme site cleared.')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Undo clearing/ })).toBeNull();
+    cleanup();
+    droppedProject.dismiss();
+    projectChoice.set('acme/site' as never);
+    now.mockReturnValue(t0 + 20_000);
+    act(() => clientChoice.set('client:northwind'));
+    now.mockReturnValue(t0 + 21_000);
+    host();
+    expect((await screen.findAllByText('Working on Acme site cleared.')).length).toBeGreaterThan(0);
+    now.mockRestore();
+  });
+
   it('shows in the library sheet and Undo brings the project back', async () => {
     projectChoice.set('acme/site' as never);
     host();

@@ -347,6 +347,22 @@ describe('revealDoneTodo', () => {
     expect(screen.getByRole('radio', { name: 'Done' }).getAttribute('aria-checked')).toBe('true');
   });
 
+  it('keeps Working on, shows the finished task outside it and notes why', async () => {
+    const { projectChoice } = await import('../state/client-choice.ts');
+    api.doneTodos.mockResolvedValue(LIST);
+    await doneStore.refresh();
+    const target = LIST.items.find((t) => t.id === 'b.md');
+    if (!target) throw new Error('fixture missing');
+    projectChoice.set('acme/site');
+    reveal(target.key);
+    render(<TodosDrawer />);
+    await waitFor(() => expect(fakeShell.state.todoPanel?.key).toBe(target.key));
+    expect(projectChoice.get().project).toBe('acme/site');
+    expect(screen.getAllByText('Audit the titles', { exact: false }).length).toBeGreaterThan(0);
+    expect(screen.getByText('Showing a task outside Website')).toBeTruthy();
+    projectChoice.set('');
+  });
+
   it('gives up when the task is still missing after the refresh', async () => {
     api.doneTodos.mockResolvedValue(LIST);
     await doneStore.refresh();

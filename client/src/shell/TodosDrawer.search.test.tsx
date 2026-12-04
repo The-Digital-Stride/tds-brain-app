@@ -480,6 +480,58 @@ describe('revealTodo (from the global search)', () => {
     projectChoice.set('');
   });
 
+  it('ends the exception when Working on changes, the panel closes or the drawer closes', async () => {
+    const { projectChoice } = await import('../state/client-choice.ts');
+    const inside = todo('in.md', 'Inside', { projectMatch: { how: 'key', key: 'acme/site' } });
+    const outside = todo('out.md', 'Outside', { projectMatch: { how: 'key', key: 'acme/other' } });
+    setStore([inside, outside]);
+    projectChoice.set('acme/site');
+    ask(outside, 1);
+    const { rerender } = render(<TodosDrawer />);
+    expect(screen.getByText(/Showing a task outside/)).toBeTruthy();
+    // The note sits in the filter row, next to "Set by Working on", and the row points at it.
+    expect(screen.getByText(/Showing a task outside/).parentElement).toBe(
+      screen.getByText(/Set by Working on/).parentElement,
+    );
+    expect(document.getElementById('todo-outside-note')).toBeTruthy();
+    expect(document.querySelector('[data-panel-for="out.md"]')?.getAttribute('aria-describedby')).toContain(
+      'todo-outside-note',
+    );
+    // Panel closes: the task is no longer excepted.
+    act(() => fakeShell.dispatch({ type: 'close-todo' }));
+    expect(screen.queryByText(/Showing a task outside/)).toBeNull();
+    expect(screen.queryByText('Outside', { exact: false })).toBeNull();
+    // Drawer closes: a later reopen does not bring it back.
+    ask(outside, 2);
+    rerender(<TodosDrawer />);
+    expect(screen.getByText(/Showing a task outside/)).toBeTruthy();
+    act(() => fakeShell.dispatch({ type: 'close-drawer' }));
+    expect(screen.queryByText(/Showing a task outside/)).toBeNull();
+    // Working on changes: the exception ends.
+    act(() => fakeShell.dispatch({ type: 'open-drawer', drawer: 'todos' }));
+    ask(outside, 3);
+    rerender(<TodosDrawer />);
+    expect(screen.getByText(/Showing a task outside/)).toBeTruthy();
+    act(() => projectChoice.set('acme/other'));
+    expect(screen.queryByText(/Showing a task outside/)).toBeNull();
+    projectChoice.set('');
+  });
+
+  it('counts the revealed task in its tab while Working on would hide it', async () => {
+    const { projectChoice } = await import('../state/client-choice.ts');
+    const inside = todo('in.md', 'Inside', { projectMatch: { how: 'key', key: 'acme/site' } });
+    const outside = todo('out.md', 'Outside', { projectMatch: { how: 'key', key: 'acme/other' } });
+    setStore([inside, outside]);
+    projectChoice.set('acme/site');
+    ask(inside);
+    const { rerender } = render(<TodosDrawer />);
+    expect(within(tabs()).getByRole('radio', { name: /^Mine, 1/ })).toBeTruthy();
+    ask(outside, 2);
+    rerender(<TodosDrawer />);
+    expect(within(tabs()).getByRole('radio', { name: /^Mine, 2/ })).toBeTruthy();
+    projectChoice.set('');
+  });
+
   it('opens a group the person closed by hand when the same task is revealed again', () => {
     const late = todo('l.md', 'Late thing', { due: '2000-01-01' });
     const target = todo('n.md', 'Undated thing', { due: null });

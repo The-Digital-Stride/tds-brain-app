@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   attentionFor,
   type LibraryItemsResponse,
@@ -224,6 +224,7 @@ export function Home() {
   // are filtered by the current stars, so unpinning a file removes it at once.
   const [pinnedFiles, setPinnedFiles] = useState<LibraryItemsResponse['files'] | null>(null);
   const [filesFailed, setFilesFailed] = useState(false);
+  const [clearedNote, setClearedNote] = useState('');
   // biome-ignore lint/correctness/useExhaustiveDependencies: `fileKey` stands for the list; `libraryVersion` refreshes after a change on disk
   useEffect(() => {
     // A hidden Pinned files card needs no lookup.
@@ -331,22 +332,34 @@ export function Home() {
   if (!boot) return null;
 
   // The cards a chosen project narrows say so, and offer to clear it (a hint under the card head).
-  const projectName = projectList?.projects.find((p) => p.key === project)?.title ?? 'This project';
-  const narrowedLine = project ? (
-    <p className="hint home-narrowed">
-      <span className="home-narrowed-text">{projectName} only</span>
-      <span aria-hidden="true">·</span>
-      <button
-        type="button"
-        className="btn"
-        data-variant="quiet"
-        data-size="small"
-        onClick={() => projectChoice.set('')}
-      >
-        Clear {projectName}
-      </button>
-    </p>
-  ) : null;
+  // Nothing until the title is known: no placeholder name to read out.
+  const projectName = projectList?.projects.find((p) => p.key === project)?.title;
+  const clearWorkingOn = (e: MouseEvent<HTMLButtonElement>) => {
+    const card = e.currentTarget.closest('.card');
+    const all = Array.from(card?.querySelectorAll('button') ?? []).find((b) =>
+      /^All /.test(b.textContent ?? ''),
+    );
+    all?.focus();
+    setClearedNote(`Working on ${projectName} cleared`);
+    projectChoice.set('');
+  };
+  const narrowedLine =
+    project && projectName ? (
+      <p className="hint home-narrowed">
+        <span className="home-narrowed-text">{projectName} only</span>
+        <span aria-hidden="true">·</span>
+        <button
+          type="button"
+          className="btn"
+          data-variant="quiet"
+          data-size="small"
+          aria-label={`Clear ${projectName}`}
+          onClick={clearWorkingOn}
+        >
+          Clear
+        </button>
+      </p>
+    ) : null;
 
   const today = todayIso();
   const live = sessions?.live ?? [];
@@ -623,7 +636,10 @@ export function Home() {
             </>
           )}
 
-          <ProjectDroppedNotice />
+          <span className="visually-hidden" role="status">
+            {clearedNote}
+          </span>
+          <ProjectDroppedNotice returnFocusId="client-select" />
           <div className="tray home-tray" data-odd={shownCards.length % 2 === 1} {...order.trayProps}>
             {order.place([
               {

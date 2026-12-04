@@ -23,7 +23,8 @@ Home is the first screen you see in TDS Cortex. It has a message box for startin
 
 ## How to use it
 
-1. Click the message box (1).2. Type what you need.
+1. Click the message box (1).
+2. Type what you need.
 3. Leave **Chat for** (2) on **Auto**. Cortex then works out which client you mean. If it isn't sure, it asks you.
 4. Or pick a client yourself. Choose **No client** if the job isn't about one. If you are busy on one project, set **Working on** to it. See [Picking the client](help:picking-the-client).
 5. Press **Send**.

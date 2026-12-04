@@ -56,6 +56,10 @@ export const droppedProject = {
   get: (): Choice | null => dropped,
   /** Milliseconds since it was dropped; 0 when nothing is held. */
   age: (): number => (dropped ? Date.now() - droppedAt : 0),
+  /** The person let go of a held Undo: like every undo line, the clock runs again from the full time. */
+  restart(): void {
+    if (dropped) droppedAt = Date.now();
+  },
   subscribe(listener: () => void): () => void {
     droppedListeners.add(listener);
     return () => {

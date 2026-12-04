@@ -135,6 +135,27 @@ describe('the Undo after a project is dropped', () => {
     now.mockRestore();
   });
 
+  it('gives the full time again after a hold is released, like every undo line', async () => {
+    projectChoice.set('acme/site' as never);
+    const t0 = Date.now();
+    const now = vi.spyOn(Date, 'now');
+    now.mockReturnValue(t0);
+    host();
+    await act(async () => {});
+    act(() => clientChoice.set('client:northwind'));
+    const undo = await screen.findByRole('button', { name: 'Undo clearing Working on Acme site' });
+    const strip = undo.closest('.undo-strips')?.firstElementChild as HTMLElement;
+    now.mockReturnValue(t0 + 5_000);
+    fireEvent.mouseEnter(strip);
+    fireEvent.pointerEnter(strip);
+    now.mockReturnValue(t0 + 12_000);
+    fireEvent.mouseLeave(strip);
+    fireEvent.pointerLeave(strip);
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: 'Undo clearing Working on Acme site' })).not.toBeNull();
+    now.mockRestore();
+  });
+
   it('shows in the library sheet and Undo brings the project back', async () => {
     projectChoice.set('acme/site' as never);
     host();

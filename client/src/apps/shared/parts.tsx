@@ -136,7 +136,10 @@ export function ProjectDroppedNotice({ returnFocusId }: { returnFocusId?: string
             text={text}
             undoLabel={`Undo clearing Working on ${title}`}
             onPause={() => setHeld(true)}
-            onResume={() => setHeld(false)}
+            onResume={() => {
+              droppedProject.restart();
+              setHeld(false);
+            }}
             onUndo={() => {
               droppedProject.undo();
               // The Undo button goes with the notice: put focus back on the picker it restored.

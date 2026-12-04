@@ -29,7 +29,7 @@ const { fakeShell, sent } = await import('./todo-test-kit.tsx');
 const { projectsStore } = await import('../state/projects.ts');
 const { doneStore } = await import('../state/todo-done.ts');
 const { teamTodoStore } = await import('../state/team-todo.ts');
-const { TodosDrawer, PANEL_WAIT_MS } = await import('./TodosDrawer.tsx');
+const { TodosDrawer, PANEL_WAIT_MS, resetTodoFolds } = await import('./TodosDrawer.tsx');
 
 const SITE = card({ slug: 'site', client: 'acme', title: 'Website' });
 const SEO = card({ slug: 'seo', client: 'bolt', title: 'SEO audit' });
@@ -117,6 +117,7 @@ function setStore() {
 }
 
 beforeEach(() => {
+  resetTodoFolds();
   fakeShell.reset();
   setStore();
   api.doneTodos.mockResolvedValue(LIST);

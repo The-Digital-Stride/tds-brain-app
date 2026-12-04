@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   type AskedTodo,
@@ -62,6 +62,21 @@ type Tab = 'mine' | 'open' | 'asked' | 'done';
 
 /** A stable empty client list, so Working on's label isn't worked out again on every render. */
 const NO_CLIENTS: readonly { slug: string; name: string }[] = [];
+
+/**
+ * Which sections the person opened or closed (Collapse all / Open all included), kept while the drawer closes and
+ * opens again. A new Working on, or a global-search reveal, starts them over: then only Urgent and Today are open
+ * (Ian, 2026-12-04). Choices are kept per tab, and apart while a search or filter is on.
+ */
+let keptFolds: { key: string; byScope: Record<string, Record<string, boolean>>; said?: string } = {
+  key: '',
+  byScope: {},
+};
+
+/** For tests: forget every kept section choice, as a reload does. */
+export function resetTodoFolds(): void {
+  keptFolds = { key: '', byScope: {} };
+}
 
 /** What a row needs to open the panel: set by the drawer for every to-do (reading needs no permission). */
 interface RowControls {
@@ -528,16 +543,8 @@ export function TodosDrawer() {
     setRevealed(null);
     setTabState(t);
   };
-  // Sections the person opened or closed by hand, or that a star press opened. They hold only while the tab,
-  // the filtering and the last global-search reveal stay the same (`scope`); after that every section is back
-  // to its default (`defaultOpen` below).
-  const [foldChoice, setFoldChoice] = useState<{
-    scope: string;
-    open: Record<string, boolean>;
-  }>({
-    scope: '',
-    open: {},
-  });
+  // Redraws after a section is opened or closed (the choices live in `keptFolds`, outside the drawer).
+  const [, redrawFolds] = useReducer((n: number) => n + 1, 0);
   const { state: shell, dispatch: shellDispatch, modes } = useShell();
   const panel = shell.todoPanel ?? null;
   const drawerOpen = shell.drawer === 'todos';
@@ -965,19 +972,49 @@ export function TodosDrawer() {
   // The group the global search sent us to stays open, whatever else is closed.
   const holdsRevealed = (list: TodoItem[]) => revealed !== null && list.some((t) => t.key === revealed.key);
   const revealN = revealed?.n ?? 0;
-  const foldScope = `${tab}-${filtering}-${revealN}`;
-  // A new tab, filtering or reveal starts every section at its default, and coming back doesn't bring old
-  // choices back: they are dropped as soon as the scope changes (React's adjust-state-while-rendering pattern).
-  if (foldChoice.scope !== foldScope) setFoldChoice({ scope: foldScope, open: {} });
-  const chosen = foldChoice.scope === foldScope ? foldChoice.open : {};
-  const setFold = (id: string, open: boolean) =>
-    setFoldChoice((c) => ({
-      scope: foldScope,
-      open: { ...(c.scope === foldScope ? c.open : {}), [id]: open },
-    }));
-  // Favourites starts open, and so does the section under it ("New to you", else the top date group). While a
-  // filter is on every section opens; the group the global search sent us to is held open.
+  // A search or a filter of the drawer's own (not Working on) opens every section, so no match is hidden.
+  const listFiltered = filterActive(active);
+  const foldKey = `${workingKey}#${revealN}`;
+  // A new Working on or reveal starts every section at its default (kept choices are dropped).
+  if (keptFolds.key !== foldKey) keptFolds = { key: foldKey, byScope: {} };
+  const foldScope = `${tab}-${listFiltered}`;
+  const chosen = keptFolds.byScope[foldScope] ?? {};
+  // `said` is the hidden announcement of Open all / Collapse all; any other change clears it.
+  const setFolds = (ids: string[], open: boolean, said?: string) => {
+    const now = keptFolds.byScope[foldScope] ?? {};
+    const next = { ...now };
+    for (const id of ids) next[id] = open;
+    keptFolds = { ...keptFolds, byScope: { ...keptFolds.byScope, [foldScope]: next }, said: said ?? '' };
+    redrawFolds();
+  };
+  const setFold = (id: string, open: boolean) => setFolds([id], open);
+  // Only Urgent and Today start open (Ian, 2026-12-04); everything else starts closed. While a search or filter is
+  // on every section opens; the group the global search sent us to is held open.
   const foldOpen = (id: string, byDefault: boolean) => chosen[id] ?? byDefault;
+
+  // A list with only one section shows it open: there is nothing else to tidy away.
+  const onlyOne =
+    [urgentRows.length, favourites.length, freshRows.length, updatedRows.length].filter((n) => n > 0).length +
+      groups.length ===
+    1;
+  const groupDefault = (g: { key: string; items: TodoItem[] }) =>
+    listFiltered || onlyOne || g.key === 'today' || holdsRevealed(g.items);
+  // Every section on screen with its default, for Collapse all / Open all.
+  const sections: [string, boolean][] = [
+    ...(urgentRows.length > 0 ? ([['urgent', true]] as [string, boolean][]) : []),
+    ...(favourites.length > 0
+      ? ([['favourites', listFiltered || onlyOne || holdsRevealed(favourites)]] as [string, boolean][])
+      : []),
+    ...(freshRows.length > 0
+      ? ([['new', listFiltered || onlyOne || holdsRevealed(freshRows)]] as [string, boolean][])
+      : []),
+    ...(updatedRows.length > 0
+      ? ([['updated', listFiltered || onlyOne || holdsRevealed(updatedRows)]] as [string, boolean][])
+      : []),
+    ...groups.map((g): [string, boolean] => [g.key, groupDefault(g)]),
+  ];
+  // "Open all" until every section is open, then "Collapse all".
+  const allOpen = sections.every(([id, byDefault]) => foldOpen(id, byDefault));
 
   const onStar = (todo: TodoItem, button: HTMLElement) => {
     rememberStar(todo.key, button);
@@ -1649,6 +1686,29 @@ export function TodosDrawer() {
             )
           ) : (
             <>
+              {sections.length >= 2 ? (
+                <div className="todo-folds-bar">
+                  <button
+                    type="button"
+                    className="btn"
+                    data-variant="quiet"
+                    data-size="small"
+                    onClick={() =>
+                      setFolds(
+                        sections.map(([id]) => id),
+                        !allOpen,
+                        allOpen ? 'All sections collapsed.' : 'All sections open.',
+                      )
+                    }
+                  >
+                    {allOpen ? 'Collapse all' : 'Open all'}
+                  </button>
+                  {/* Hidden, so nothing on screen moves under the pointer; gone once Working on changes. */}
+                  <span className="visually-hidden" role="status">
+                    {keptFolds.said}
+                  </span>
+                </div>
+              ) : null}
               {urgentRows.length > 0 ? (
                 <Fold
                   key="urgent"
@@ -1665,7 +1725,7 @@ export function TodosDrawer() {
                   key="favourites"
                   title="Pinned"
                   count={favourites.length}
-                  open={foldOpen('favourites', true)}
+                  open={foldOpen('favourites', listFiltered || onlyOne || holdsRevealed(favourites))}
                   onToggle={(o) => setFold('favourites', o)}
                 >
                   <ul className="drawer-list">{favourites.map((t) => row(t, freshKeys.has(t.key)))}</ul>
@@ -1676,7 +1736,7 @@ export function TodosDrawer() {
                   key="new"
                   title="New to you"
                   count={freshRows.length}
-                  open={foldOpen('new', true)}
+                  open={foldOpen('new', listFiltered || onlyOne || holdsRevealed(freshRows))}
                   onToggle={(o) => setFold('new', o)}
                   action={
                     <button
@@ -1711,7 +1771,7 @@ export function TodosDrawer() {
                   key="updated"
                   title="Updated"
                   count={updatedRows.length}
-                  open={foldOpen('updated', true)}
+                  open={foldOpen('updated', listFiltered || onlyOne || holdsRevealed(updatedRows))}
                   onToggle={(o) => setFold('updated', o)}
                   action={
                     <button
@@ -1736,19 +1796,13 @@ export function TodosDrawer() {
                   <ul className="drawer-list">{updatedRows.map((t) => row(t, false))}</ul>
                 </Fold>
               ) : null}
-              {groups.map((g, i) => (
+              {groups.map((g) => (
                 <Fold
-                  // Only the top section starts open (below Favourites), so the list isn't overwhelming (Ian,
-                  // 2026-11-13). Worked out on every render, so the new top group opens once "New to you" empties.
                   key={g.key}
                   title={g.title}
                   count={g.items.length}
-                  open={foldOpen(
-                    g.key,
-                    filtering ||
-                      (freshRows.length === 0 && updatedRows.length === 0 && i === 0) ||
-                      holdsRevealed(g.items),
-                  )}
+                  open={foldOpen(g.key, groupDefault(g))}
+                  tone={g.key === 'overdue' && !foldOpen(g.key, groupDefault(g)) ? 'danger' : undefined}
                   onToggle={(o) => setFold(g.key, o)}
                 >
                   <ul className="drawer-list">{g.items.map((t) => row(t, false))}</ul>

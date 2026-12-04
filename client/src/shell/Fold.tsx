@@ -14,6 +14,7 @@ export function Fold({
   onToggle,
   action,
   level = 3,
+  tone,
   children,
 }: FoldProps) {
   const [own, setOwn] = useState(defaultOpen);
@@ -31,7 +32,11 @@ export function Fold({
         <button type="button" aria-expanded={open} aria-controls={id} onClick={toggle}>
           <Icon name="chevron" size={14} />
           <span className="fold-title">{title}</span>
-          {count === undefined ? null : <span className="count">{count}</span>}
+          {count === undefined ? null : (
+            <span className="count" data-tone={tone}>
+              {count}
+            </span>
+          )}
         </button>
       </Head>
       {action ? <div className="fold-action">{action}</div> : null}

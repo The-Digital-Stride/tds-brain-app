@@ -26,7 +26,7 @@ const { projectChoice, clientChoice, projectPageRequest, setChoice } = await imp
   '../state/client-choice.ts'
 );
 const { workingOnNotice } = await import('../state/working-on.ts');
-const { TodosDrawer } = await import('./TodosDrawer.tsx');
+const { TodosDrawer, resetTodoFolds } = await import('./TodosDrawer.tsx');
 const { looseProjectLabel, todoProjectKey } = await import('../state/todo-filter.ts');
 const { todoPlaceParts, todoProjectChip } = await import('../state/projects.ts');
 const { todoChatProject } = await import('../state/chat-project.ts');
@@ -128,6 +128,7 @@ const ASKED: AskedTodoList = {
 };
 
 beforeEach(() => {
+  resetTodoFolds();
   fakeShell.reset();
   api.projects.mockResolvedValue(projectList([SITE, SEO]));
   projectsStore.apply(projectList([SITE, SEO]));
@@ -359,6 +360,7 @@ describe('urgent tasks', () => {
     urgentStore();
     store.current = { ...store.current, todos: { ...(store.current.todos as object), canUrgent: true } };
     render(<TodosDrawer />);
+    fireEvent.click(screen.getByRole('button', { name: /^Later/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Edit "Fix the header"' }));
     const box = (await screen.findByRole('checkbox', { name: 'Urgent' })) as HTMLInputElement;
     expect(box.checked).toBe(false);

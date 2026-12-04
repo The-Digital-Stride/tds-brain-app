@@ -500,6 +500,11 @@
     background: rgba(2, 27, 67, 0.08);
     color: var(--navy);
   }
+  /* A closed section holding late work keeps its count in the danger tone (Tasks' Overdue). */
+  .count[data-tone="danger"] {
+    background: var(--danger-wash);
+    color: var(--danger);
+  }
 
   /* A status dot. `data-attention` ready, working or asking; none is grey. Always beside words. */
   .dot {

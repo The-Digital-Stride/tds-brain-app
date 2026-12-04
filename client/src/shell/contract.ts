@@ -552,6 +552,8 @@ export interface FoldProps {
   action?: ReactNode;
   /** The heading level: 3 (default, a drawer's sections) or 4 (folds inside a card that has its own h3). */
   level?: 3 | 4;
+  /** 'danger' colours the count (a closed Overdue section, so late work isn't hidden quietly). */
+  tone?: 'danger';
   children: ReactNode;
 }
 

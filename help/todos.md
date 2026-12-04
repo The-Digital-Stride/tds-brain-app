@@ -30,10 +30,11 @@ The Tasks drawer shows your tasks and the team's open ones. They live in the Bra
 3. **Mine** shows what is yours. **Open** shows jobs nobody has taken. **Asked** shows what you passed on to others (see Asked of others).
 4. To see one client's or project's tasks, set **Working on** in the top bar. A line says "{name} only" with a **Clear** button.
 5. A task marked **Urgent** sits in an **Urgent** group at the top of **Mine** and **Open**. It shows even when **Working on** would hide it.
-6. Press a task's title to read it in a wide panel. Press **Mark as done** when it's finished.
-7. To add one, press the **+** button (1), type it and press Enter.
-8. To hand a task over, open it, press **Edit** and change who it's assigned to.
-9. Press **Done** to see finished tasks, newest first. You can search them and read them, but not change them.
+6. Only **Urgent** and **Today** start open. Press a heading to open or close it, or use **Open all** and **Collapse all**. Your choice stays until **Working on** changes.
+7. Press a task's title to read it in a wide panel. Press **Mark as done** when it's finished.
+8. To add one, press the **+** button (1), type it and press Enter.
+9. To hand a task over, open it, press **Edit** and change who it's assigned to.
+10. Press **Done** to see finished tasks, newest first. You can search them and read them, but not change them.
 
 ![The Tasks drawer with the Mine tab open, Working on set to Acme Heating, and an Urgent group at the top.](images/todos-drawer.webp)
 

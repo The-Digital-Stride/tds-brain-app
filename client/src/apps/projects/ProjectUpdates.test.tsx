@@ -359,6 +359,26 @@ describe('the Updates tab', () => {
     expect(screen.getByText("Delete this update? It can't be brought back.")).toBeTruthy();
   });
 
+  it('puts each update on its own card, and moves the keyboard to the next card after a delete', async () => {
+    const a = item({ canRemove: true, summary: 'First.' });
+    const b = item({ path: 'b', version: 'h-b', summary: 'Second.' });
+    const c = item({ path: 'c', version: 'h-c', summary: 'Third.' });
+    api.projectUpdates.mockResolvedValue(reply([a, b, c]));
+    await openUpdates();
+    await screen.findByText('First.');
+    const cards = () => [...document.querySelectorAll('.proj-update-tray > li.card')];
+    expect(cards()).toHaveLength(3);
+    expect(cards().map((li) => li.textContent?.includes('Second.'))).toEqual([false, true, false]);
+    api.changeProject.mockResolvedValue(projectList([SKY]));
+    api.projectUpdates.mockResolvedValue(reply([b, c]));
+    fireEvent.click(screen.getByRole('button', { name: /^Delete update: / }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete update' }));
+    await waitFor(() => expect(cards()).toHaveLength(2));
+    await waitFor(() => expect(document.activeElement).toBe(cards()[0]), { timeout: 3000 });
+    expect(document.activeElement?.textContent).toContain('Second.');
+    expect(screen.getByText('Update deleted.').getAttribute('role')).toBe('status');
+  });
+
   it('pages older entries with before, and counts unreadable ones', async () => {
     api.projectUpdates.mockResolvedValueOnce(reply([item()], { more: true, unreadable: 2 }));
     await openUpdates();
@@ -436,18 +456,80 @@ describe('chat summary entries', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Updates' }));
   };
 
-  it('shows Chat summary with Objective and Outcome, and the rest under More', async () => {
+  it('shows Chat summary with Objective, Outcome and key figures up front, and the rest under More', async () => {
     api.projectUpdates.mockResolvedValue(reply([chat()]));
     await openTab();
     expect(await screen.findByText('Chat summary')).toBeTruthy();
     expect(screen.getByText('Fix the redirects')).toBeTruthy();
     expect(screen.getByText(/Fix the redirects\./)).toBeTruthy();
     expect(screen.getByText(/All 40 now work\./)).toBeTruthy();
+    // "40 redirects" is a stat tile before More opens: the number as the value, the words as its label.
+    const grid = screen.getByRole('term', { name: undefined }).closest('dl') as HTMLElement;
+    expect(grid.getAttribute('aria-labelledby')).toBeTruthy();
+    expect(within(grid).getByRole('term').textContent).toBe('redirects');
+    expect(grid.querySelector('.proj-figure')?.hasAttribute('data-value-first')).toBe(true);
+    expect(within(grid).getByRole('definition').textContent).toBe('40');
     const more = screen.getByRole('button', { name: /More/ });
     expect(more.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(more);
-    expect(screen.getByText('40 redirects')).toBeTruthy();
+    expect(screen.queryByText('40 redirects')).toBeNull();
     expect(screen.getByText('Tell the client')).toBeTruthy();
+  });
+
+  it('shows one tile per key figure, names an unlabelled one, and shows no tiles without figures', async () => {
+    const withFigures = composeChatSummary({
+      objective: 'Audit.',
+      outcome: 'Done.',
+      figures: [
+        'Budget: £4,000 a month',
+        'Conversion 2.1% to 2.9%',
+        '3 of 5 pages fixed by the end of the week',
+      ],
+      documents: [],
+      nextSteps: [],
+    });
+    const none = composeChatSummary({
+      objective: 'Plan.',
+      outcome: 'Agreed.',
+      figures: [],
+      documents: [],
+      nextSteps: [],
+    });
+    api.projectUpdates.mockResolvedValue(
+      reply([chat({ summary: withFigures }), chat({ path: 'c2', summary: none, chatTitle: 'Plan' })]),
+    );
+    await openTab();
+    await screen.findByText(/Audit\./);
+    const tiles = [...document.querySelectorAll('.proj-figure')];
+    expect(
+      tiles.map((t) => [t.querySelector('dt')?.textContent, t.querySelector('dd')?.textContent]),
+    ).toEqual([
+      ['Budget', '£4,000 a month'],
+      ['Conversion', '2.1% to 2.9%'],
+      ['Key figure', '3 of 5 pages fixed by the end of the week'],
+    ]);
+    expect(tiles[2]?.querySelector('dt')?.className).toBe('visually-hidden');
+    expect(tiles[2]?.querySelector('dd')?.hasAttribute('data-long')).toBe(true);
+    expect(tiles[1]?.querySelector('dd')?.hasAttribute('data-long')).toBe(false);
+    expect(screen.getAllByText('Key figures')).toHaveLength(1);
+  });
+
+  it('shows six key figures, then the rest behind Show N more key figures', async () => {
+    const many = composeChatSummary({
+      objective: 'Audit.',
+      outcome: 'Done.',
+      figures: Array.from({ length: 8 }, (_, i) => `Metric ${i + 1}: ${i + 1}`),
+      documents: [],
+      nextSteps: [],
+    });
+    api.projectUpdates.mockResolvedValue(reply([chat({ summary: many })]));
+    await openTab();
+    await screen.findByText(/Audit\./);
+    expect(document.querySelectorAll('.proj-figure')).toHaveLength(6);
+    const more = screen.getByRole('button', { name: 'Show 2 more key figures' });
+    fireEvent.click(more);
+    expect(document.querySelectorAll('.proj-figure')).toHaveLength(8);
+    expect(more.getAttribute('aria-expanded')).toBe('true');
   });
 
   it('opens a brain document in the viewer and an https one in a new tab', async () => {

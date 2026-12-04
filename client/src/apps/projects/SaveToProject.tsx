@@ -512,7 +512,7 @@ export function SaveToProject({ chat, title, project, onSaved, onClose }: SaveTo
           onChange={(e) => setFigures(e.target.value)}
         />
         <p className="hint" id={`${id}-figures-hint`}>
-          One per line, with its unit.
+          One per line, like “Budget: £4,000 a month”. The words before the colon name its tile.
         </p>
       </div>
       {draft && draft.documents.length > 0 ? (

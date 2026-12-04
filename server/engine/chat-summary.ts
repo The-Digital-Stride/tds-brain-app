@@ -274,7 +274,7 @@ export function buildDraftPrompt(i: DraftPromptInput): string {
   lines.push(
     '',
     'Reply with one JSON object only, with no other text:',
-    '{"objective": "what the person set out to do, in one or two sentences", "outcome": "what was done or decided", "figures": ["a key figure with its unit"], "documents": [1], "nextSteps": ["one next step, short enough to be a to-do title"], "fromEmail": false, "nothingNew": false}',
+    '{"objective": "what the person set out to do, in one or two sentences", "outcome": "what was done or decided", "figures": ["Label: value with its unit, such as Budget: £4,000 a month"], "documents": [1], "nextSteps": ["one next step, short enough to be a to-do title"], "fromEmail": false, "nothingNew": false}',
   );
   return lines.join('\n');
 }

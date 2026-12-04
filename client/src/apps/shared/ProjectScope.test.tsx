@@ -18,6 +18,8 @@ const { DOCUMENTS } = await import('../documents/kind.tsx');
 const { doc, SCOPES } = await import('./testing.ts');
 const { projectChoice, clientChoice, droppedProject } = await import('../../state/client-choice.ts');
 const { projectsStore } = await import('../../state/projects.ts');
+const { ShellContext } = await import('../../shell/shell-context.ts');
+const { ProjectDroppedNotice } = await import('./parts.tsx');
 
 const card = (key: string, client: string | null, title: string) => ({
   key,
@@ -153,6 +155,27 @@ describe('the Undo after a project is dropped', () => {
     fireEvent.pointerLeave(strip);
     await act(async () => {});
     expect(screen.queryByRole('button', { name: 'Undo clearing Working on Acme site' })).not.toBeNull();
+    now.mockRestore();
+  });
+
+  it('holds while the file viewer is open, and gives the full time again when it closes', async () => {
+    projectChoice.set('acme/site' as never);
+    const t0 = Date.now();
+    const now = vi.spyOn(Date, 'now');
+    now.mockReturnValue(t0);
+    const withViewer = (open: boolean) => (
+      <ShellContext.Provider value={{ state: { viewer: open ? {} : null } } as never}>
+        <ProjectDroppedNotice />
+      </ShellContext.Provider>
+    );
+    const view = render(withViewer(true));
+    act(() => clientChoice.set('client:northwind'));
+    now.mockReturnValue(t0 + 30_000);
+    view.rerender(withViewer(true));
+    expect(screen.queryByRole('button', { name: /Undo clearing/ })).not.toBeNull();
+    view.rerender(withViewer(false));
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: /Undo clearing/ })).not.toBeNull();
     now.mockRestore();
   });
 

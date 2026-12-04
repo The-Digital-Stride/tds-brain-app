@@ -1,10 +1,20 @@
-import { type ReactNode, type RefObject, useEffect, useId, useLayoutEffect, useState } from 'react';
+import {
+  type ReactNode,
+  type RefObject,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { type LibraryItem, type LibraryScope, ROUTES } from '../../../../shared/contract.ts';
 import type { ProjectCard } from '../../../../shared/projects-contract.ts';
 import { FileStar } from '../../shell/FileStar.tsx';
 import { Icon } from '../../shell/Icon.tsx';
 import { SearchSelect } from '../../shell/SearchSelect.tsx';
 import { StateNote } from '../../shell/StateNote.tsx';
+import { ShellContext } from '../../shell/shell-context.ts';
 import { UNDO_MS, UndoLine } from '../../shell/UndoLine.tsx';
 import {
   clearPickedProject,
@@ -113,9 +123,18 @@ export function OutsideProjectNote({ item }: { item: LibraryItem | null }) {
 export function ProjectDroppedNotice({ returnFocusId }: { returnFocusId?: string } = {}) {
   const stored = useDroppedProject();
   const { list } = useProjects();
-  const [held, setHeld] = useState(false);
+  const [pointerHeld, setHeld] = useState(false);
+  // The file viewer floats over the desk and puts this notice out of reach: the clock holds while it is open,
+  // and runs again from the full time when it closes, as after any hold.
+  const viewing = (useContext(ShellContext)?.state.viewer ?? null) !== null;
+  const wasViewing = useRef(viewing);
+  useEffect(() => {
+    if (wasViewing.current && !viewing) droppedProject.restart();
+    wasViewing.current = viewing;
+  }, [viewing]);
+  const held = pointerHeld || viewing;
   // The window runs from the moment of the drop (kept in the store), not from this mount: a screen mounted
-  // after it has passed shows nothing. (Time with the file viewer open still counts: it is not tracked here.)
+  // after it has passed shows nothing.
   useEffect(() => {
     if (!stored || held) return;
     const timer = setTimeout(droppedProject.dismiss, Math.max(0, UNDO_MS - droppedProject.age()));

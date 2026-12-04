@@ -521,7 +521,7 @@ function EntryForm({
       </div>
       {taskOptions.length > 0 ? (
         <div className="form-field">
-          <label htmlFor={`${id}-task`}>Sub-item</label>
+          <label htmlFor={`${id}-task`}>Sub-item (optional)</label>
           <select
             id={`${id}-task`}
             className="field"

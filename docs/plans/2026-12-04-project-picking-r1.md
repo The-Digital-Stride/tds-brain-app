@@ -118,4 +118,8 @@ No new shared types. New UI strings (UK English): "Showing a task outside {proje
 
 ## Review outcomes
 
-(to fill)
+- **Correctness (Opus):** confirmed 2 + test gaps. The Undo clock lived in the screen (ran while the viewer blocked it, could show minutes later) → now expires from a stored drop time, holds while pointed at and while the file viewer is open, and restarts from the full time on release (recheck found the release bug; fixed with a test that fails without it). The revealed-task exception outlived the reveal → clears on drawer/panel close and Working on change. Tests added for the Done reveal, counts, late-mounted Undo, Recent documents/images lines.
+- **UI and accessibility (Sonnet):** help/home.md steps merged (fixed); no focus or status after Clear (fixed: focus to the card's All… button, role=status; Undo returns focus to the picker); identical button names (aria-label "Clear {project}"). Home status text is never reset (minor, left).
+- **UX/UI gate (Opus):** no blockers. Tasks note moved into the filter row; project named by title only; Home buttons show "Clear" with aria-label "Clear {project}" (word table updated, libraries too); OutsideProjectNote uses .lib-note; no placeholder title.
+- **Overseer:** SIGN-OFF. Follow-ups done: Sub-item label the same in both forms, stale "Mine" line in the design system, Undo holds while the viewer is open. Not done: Add a task wasn't seen in a browser (demo mode has task editing off; covered by tests), and ProjectFilter lists every client's projects for a Shared library (unused today).
+- **Gates:** typecheck, lint, build pass; 8,840 of 8,841 tests pass. The one failure is `brain-skills/tdsapp-ads` hash drift against the live brain, which this branch does not touch.

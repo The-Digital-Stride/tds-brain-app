@@ -8,7 +8,7 @@ benefit: Your team sees what a chat achieved, without reading it.
 roles: all
 related: [projects, project-chat-list, project-emails, todos, this-chat-panel]
 since: 0.79.0
-reviewed: 2026-11-26
+reviewed: 2026-12-04
 ---
 
 ## What it does
@@ -38,6 +38,7 @@ On a project's **Overview**, **Chats not saved yet** lists your chats from the l
 - Saving the same chat again covers only what happened since last time. Older summaries stay as they were.
 - If the chat used your email, the form says so. Saving it is your OK for exactly the text you see.
 - A file from your **personal** folder can't be linked on a shared project.
+- On **Updates**, a summary's key figures show as small tiles, so the numbers stand out. Documents and next steps are under **More**.
 - To remove a summary, press the bin beside it on the **Updates** tab.
 
 ## Try this

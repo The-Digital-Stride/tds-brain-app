@@ -439,10 +439,26 @@
 }
 
 @layer features {
-  /* Updates tab */
+  /* Updates tab: one card per update (and per email conversation), stacked in a one-column tray. */
+  .proj-update-tray {
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0;
+    list-style: none;
+  }
   .proj-update-item {
     display: flex;
     flex-direction: column;
+  }
+  .proj-update-tray > .proj-update-item {
+    padding: var(--sp-6);
+  }
+  /* A Fold in a card (Earlier in this thread, a chat's More) renders an h4: drop the browser's heading margin, which
+     left a blank band at the foot of an email card. */
+  .proj-update-item .fold-head {
+    margin: 0;
+  }
+  .proj-thread > .fold {
+    margin-top: var(--sp-4);
   }
   /* An update row is not a button (its bin is): no lift on hover, like a project to-do row. */
   .line.proj-update {
@@ -546,7 +562,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--sp-4);
-    padding: var(--sp-8) var(--sp-8) 0;
+    padding: var(--sp-8) var(--sp-8) var(--sp-8);
   }
   .proj-thread-part {
     border-top: 1px solid var(--line);
@@ -586,6 +602,53 @@
   .proj-chat-line {
     margin: 0;
     overflow-wrap: anywhere;
+  }
+  /* Key figures: stat tiles in a wrapping grid inside the chat summary's card. A long value drops to body size. */
+  .proj-figures {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-4);
+    margin-top: var(--sp-4);
+  }
+  .proj-figures > div:last-child:not(.proj-figure-grid) {
+    align-self: flex-start;
+  }
+  .proj-figures > .label {
+    margin: 0;
+  }
+  .proj-figure-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: var(--sp-8);
+    margin: 0;
+    container-type: inline-size;
+  }
+  /* Values sit on the tile's foot, so a tile without a label lines its value up with its neighbours'. */
+  .proj-figure {
+    justify-content: flex-end;
+  }
+  .proj-figure > dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  /* "12 pages": the number on top, its words under it (the HTML keeps dt before dd). */
+  .proj-figure[data-value-first] > dd {
+    order: -1;
+  }
+  /* A long value takes two columns where there are two, and wraps evenly. */
+  .proj-figure:has(> .stat-value[data-long]) {
+    grid-column: span 2;
+  }
+  .proj-figure > .stat-value[data-long] {
+    font-size: var(--fs-body);
+    text-wrap: balance;
+  }
+  /* One column only (under two 150px tiles and the gap): a long tile stays one column. */
+  @container (max-width: 307px) {
+    .proj-figure:has(> .stat-value[data-long]) {
+      grid-column: auto;
+    }
   }
   .proj-chat-more {
     display: flex;

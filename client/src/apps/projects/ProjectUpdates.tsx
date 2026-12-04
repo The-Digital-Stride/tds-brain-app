@@ -10,10 +10,12 @@ import { Confirm } from '../../shell/Confirm.tsx';
 import { Fold } from '../../shell/Fold.tsx';
 import { Icon } from '../../shell/Icon.tsx';
 import { Seg } from '../../shell/Seg.tsx';
+import { ShowMore } from '../../shell/ShowMore.tsx';
 import { StateNote } from '../../shell/StateNote.tsx';
 import { ShellContext } from '../../shell/shell-context.ts';
 import { useSheetHold } from '../../shell/useSheetHold.ts';
 import { useStore } from '../../store.tsx';
+import { splitFigure } from './figures.ts';
 import { dateWords, groupUpdates, READ_ONLY_NOTICE, threadLine } from './logic.ts';
 import { SaveToProject } from './SaveToProject.tsx';
 import { useProjectChange } from './useChange.ts';
@@ -115,7 +117,51 @@ function scopeOfPath(path: string): string {
   return 'shared:templates';
 }
 
-/** A chat summary entry: Objective and Outcome up front, the rest under More. */
+/**
+ * A chat summary's key figures as small stat tiles inside its card (design-system.md, Headline figure), up front
+ * rather than under More. Each figure is split by splitFigure; one without a label is named "Key figure".
+ */
+function KeyFigures({ figures }: { figures: string[] }) {
+  const headId = useId();
+  const [all, setAll] = useState(false);
+  const shown = all ? figures : figures.slice(0, FIGURES_SHOWN);
+  return (
+    <div className="proj-figures">
+      <h4 className="label" id={headId}>
+        Key figures
+      </h4>
+      <dl className="proj-figure-grid" aria-labelledby={headId}>
+        {shown.map((f, i) => {
+          const p = splitFigure(f);
+          // "12 pages" keeps its words as written; a "Budget: …" label starts with a capital.
+          const label = p.valueFirst ? p.label : p.label.charAt(0).toUpperCase() + p.label.slice(1);
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: read-only list, never reordered
+            <div key={i} className="stat proj-figure" data-value-first={p.valueFirst || undefined}>
+              <dt className={label ? 'stat-label' : 'visually-hidden'}>{label || 'Key figure'}</dt>
+              <dd className="stat-value" data-long={p.long || undefined}>
+                {p.value}
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+      {figures.length > FIGURES_SHOWN ? (
+        <div>
+          <ShowMore
+            expanded={all}
+            count={figures.length - FIGURES_SHOWN}
+            noun={{ one: 'key figure', many: 'key figures' }}
+            wording="more"
+            onToggle={() => setAll(!all)}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** A chat summary entry: Objective, Outcome and key figures up front, documents and next steps under More. */
 function ChatBody({
   u,
   fields,
@@ -127,7 +173,7 @@ function ChatBody({
   onOpenDoc: (ref: string) => void;
   onOpenChat: (chat: string) => void;
 }) {
-  const hasMore = fields.figures.length + fields.documents.length + fields.nextSteps.length > 0;
+  const hasMore = fields.documents.length + fields.nextSteps.length > 0;
   return (
     <>
       {u.chatTitle ? <strong className="proj-email-subject">{u.chatTitle}</strong> : null}
@@ -137,20 +183,10 @@ function ChatBody({
       <p className="proj-chat-line">
         <strong>Outcome:</strong> {fields.outcome}
       </p>
+      {fields.figures.length > 0 ? <KeyFigures figures={fields.figures} /> : null}
       {hasMore ? (
         <Fold title="More" defaultOpen={false} level={4}>
           <div className="proj-chat-more">
-            {fields.figures.length > 0 ? (
-              <>
-                <h5 className="label">Key figures</h5>
-                <ul>
-                  {fields.figures.map((f, i) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: read-only list, never reordered
-                    <li key={i}>{f}</li>
-                  ))}
-                </ul>
-              </>
-            ) : null}
             {fields.documents.length > 0 ? (
               <>
                 <h5 className="label">Documents</h5>
@@ -212,6 +248,9 @@ function ChatSummary({
   return <ChatBody u={u} fields={fields} onOpenDoc={onOpenDoc} onOpenChat={onOpenChat} />;
 }
 
+/** Key figures shown before "Show N more key figures". */
+const FIGURES_SHOWN = 6;
+
 const ADD_BUTTON = '[data-focus="addupdate"]';
 
 /**
@@ -256,11 +295,13 @@ export function ProjectUpdates({
   const [removing, setRemoving] = useState<string | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
   const [removeMessage, setRemoveMessage] = useState('');
+  // Said once a delete has gone through: focus lands on the next card, which reads as that card, not as "deleted".
+  const [removed, setRemoved] = useState('');
   const textId = useId();
   const errorId = useId();
   const kindLabel = useId();
+  const listHeadId = useId();
   const textRef = useRef<HTMLTextAreaElement>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const dirty = adding && text.trim() !== '';
   const leave = useSheetHold(dirty);
@@ -377,6 +418,7 @@ export function ProjectUpdates({
     if (removeBusy) return;
     setRemoveBusy(true);
     setRemoveMessage('');
+    setRemoved('');
     const res = await change({ kind: 'update-remove', key: card.key, file: item.path, expect: item.version });
     setRemoveBusy(false);
     if (!res.ok) {
@@ -386,15 +428,19 @@ export function ProjectUpdates({
       return;
     }
     setRemoving(null);
+    setRemoved('Update deleted.');
     // Other parts of the same email thread: one of them takes the keyboard next, so a thread keeps its place.
     const siblings = item.emailThread
       ? (page?.updates ?? [])
           .filter((u) => u.emailThread === item.emailThread && u.path !== item.path)
           .map((u) => u.path)
       : [];
+    // Where the card sat, so the keyboard can land on the card that takes its place.
+    const cards = [...(listRef.current?.children ?? [])];
+    const at = cards.findIndex((li) => li.querySelector(`[data-delete="${CSS.escape(item.path)}"]`));
     await load();
-    // The row is gone: put the keyboard on the next part of its thread that can be deleted, else on the card
-    // heading, or the Add button when the card goes too.
+    // The update is gone: put the keyboard on the next part of its thread that can be deleted, else on the card
+    // now in its place (or the one before it), else the Add button when no cards are left.
     requestAnimationFrame(() => {
       for (const path of siblings) {
         const next = listRef.current?.querySelector<HTMLButtonElement>(`[data-delete="${CSS.escape(path)}"]`);
@@ -403,7 +449,9 @@ export function ProjectUpdates({
           return;
         }
       }
-      if (headingRef.current) headingRef.current.focus();
+      const left = listRef.current?.children;
+      const card = left?.[Math.min(Math.max(at, 0), left.length - 1)];
+      if (card instanceof HTMLElement) card.focus();
       else document.querySelector<HTMLButtonElement>(ADD_BUTTON)?.focus();
     });
   };
@@ -615,6 +663,9 @@ export function ProjectUpdates({
             : `${page.unreadable} updates couldn't be read.`}
         </p>
       ) : null}
+      <p className="visually-hidden" role="status">
+        {removed}
+      </p>
       {removeMessage ? (
         <p className="notice" data-level="error" data-shape="box" role="alert">
           {removeMessage}
@@ -623,48 +674,46 @@ export function ProjectUpdates({
       {page.updates.length === 0 ? (
         <StateNote kind="empty">No updates yet.</StateNote>
       ) : (
-        <div className="tray lib-tray">
-          <section className="card proj-card" aria-label="Updates">
-            <div className="card-head">
-              <h3 ref={headingRef} tabIndex={-1}>
-                Updates
-              </h3>
-            </div>
-            <ul className="lib-list" ref={listRef}>
-              {groupUpdates(page.updates).map((row) => {
-                const first = row.parts[0];
-                if (!first) return null;
-                if (!row.thread)
-                  return (
-                    <li key={first.path} className="proj-update-item">
-                      {entry(first, false)}
-                    </li>
-                  );
-                const [latest, ...earlier] = row.parts;
-                if (!latest) return null;
+        <section className="proj-updates" aria-labelledby={listHeadId}>
+          <h3 className="visually-hidden" id={listHeadId}>
+            Updates
+          </h3>
+          {/* One card per update, and one per email conversation, in a one-column tray (design-system.md: a card
+              group sits in a tray). A card takes the keyboard after the one before it is deleted. */}
+          <ul className="tray lib-tray proj-update-tray" ref={listRef}>
+            {groupUpdates(page.updates).map((row) => {
+              const first = row.parts[0];
+              if (!first) return null;
+              if (!row.thread)
                 return (
-                  <li key={`thread:${first.emailThread}`} className="proj-update-item proj-thread">
-                    <EmailThreadHead parts={row.parts} />
-                    {entry(latest, true)}
-                    {earlier.length > 0 ? (
-                      <Fold
-                        title={`Earlier in this thread (${earlier.length})`}
-                        defaultOpen={false}
-                        level={4}
-                      >
-                        {earlier.map((u) => (
-                          <div key={u.path} className="proj-thread-part">
-                            {entry(u, true)}
-                          </div>
-                        ))}
-                      </Fold>
-                    ) : null}
+                  <li key={first.path} className="card proj-update-item" tabIndex={-1}>
+                    {entry(first, false)}
                   </li>
                 );
-              })}
-            </ul>
-          </section>
-        </div>
+              const [latest, ...earlier] = row.parts;
+              if (!latest) return null;
+              return (
+                <li
+                  key={`thread:${first.emailThread}`}
+                  className="card proj-update-item proj-thread"
+                  tabIndex={-1}
+                >
+                  <EmailThreadHead parts={row.parts} />
+                  <div className="proj-thread-part">{entry(latest, true)}</div>
+                  {earlier.length > 0 ? (
+                    <Fold title={`Earlier in this thread (${earlier.length})`} defaultOpen={false} level={4}>
+                      {earlier.map((u) => (
+                        <div key={u.path} className="proj-thread-part">
+                          {entry(u, true)}
+                        </div>
+                      ))}
+                    </Fold>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
       {page.more ? (
         <div className="proj-buttons">

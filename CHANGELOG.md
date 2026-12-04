@@ -2,6 +2,15 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here; for a pull request merged on GitHub, the Release workflow (`.github/workflows/release.yml`) does the same through a small release PR. See `scripts/bump-version.ts`.
 
+## v0.108.0 — 2026-12-04
+
+- **feat**: Working on chip on every screen, one project filter, one chat picker, Urgent tasks
+- **fix**: review fixes for Working on, Urgent removal, task chats and recent files
+- **fix**: UX gate changes, task chats keep their project, urgent removal reads like the app
+- **fix**: Working on picker shows the chosen project; review outcomes
+- **feat**: only Urgent and Today start open, Open all / Collapse all, choices kept until Working on changes
+- **fix**: task pictures and Task updates page match sections that start closed
+
 ## v0.107.2 — 2026-12-04
 
 - **fix**: keep Working on set, show what it filters, one set of words for client and project

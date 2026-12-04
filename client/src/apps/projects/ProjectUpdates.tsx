@@ -10,10 +10,12 @@ import { Confirm } from '../../shell/Confirm.tsx';
 import { Fold } from '../../shell/Fold.tsx';
 import { Icon } from '../../shell/Icon.tsx';
 import { Seg } from '../../shell/Seg.tsx';
+import { ShowMore } from '../../shell/ShowMore.tsx';
 import { StateNote } from '../../shell/StateNote.tsx';
 import { ShellContext } from '../../shell/shell-context.ts';
 import { useSheetHold } from '../../shell/useSheetHold.ts';
 import { useStore } from '../../store.tsx';
+import { splitFigure } from './figures.ts';
 import { dateWords, groupUpdates, READ_ONLY_NOTICE, threadLine } from './logic.ts';
 import { SaveToProject } from './SaveToProject.tsx';
 import { useProjectChange } from './useChange.ts';
@@ -115,7 +117,51 @@ function scopeOfPath(path: string): string {
   return 'shared:templates';
 }
 
-/** A chat summary entry: Objective and Outcome up front, the rest under More. */
+/**
+ * A chat summary's key figures as small stat tiles inside its card (design-system.md, Headline figure), up front
+ * rather than under More. Each figure is split by splitFigure; one without a label is named "Key figure".
+ */
+function KeyFigures({ figures }: { figures: string[] }) {
+  const headId = useId();
+  const [all, setAll] = useState(false);
+  const shown = all ? figures : figures.slice(0, FIGURES_SHOWN);
+  return (
+    <div className="proj-figures">
+      <h4 className="label" id={headId}>
+        Key figures
+      </h4>
+      <dl className="proj-figure-grid" aria-labelledby={headId}>
+        {shown.map((f, i) => {
+          const p = splitFigure(f);
+          // "12 pages" keeps its words as written; a "Budget: …" label starts with a capital.
+          const label = p.valueFirst ? p.label : p.label.charAt(0).toUpperCase() + p.label.slice(1);
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: read-only list, never reordered
+            <div key={i} className="stat proj-figure" data-value-first={p.valueFirst || undefined}>
+              <dt className={label ? 'stat-label' : 'visually-hidden'}>{label || 'Key figure'}</dt>
+              <dd className="stat-value" data-long={p.long || undefined}>
+                {p.value}
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+      {figures.length > FIGURES_SHOWN ? (
+        <div>
+          <ShowMore
+            expanded={all}
+            count={figures.length - FIGURES_SHOWN}
+            noun={{ one: 'key figure', many: 'key figures' }}
+            wording="more"
+            onToggle={() => setAll(!all)}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** A chat summary entry: Objective, Outcome and key figures up front, documents and next steps under More. */
 function ChatBody({
   u,
   fields,
@@ -127,7 +173,7 @@ function ChatBody({
   onOpenDoc: (ref: string) => void;
   onOpenChat: (chat: string) => void;
 }) {
-  const hasMore = fields.figures.length + fields.documents.length + fields.nextSteps.length > 0;
+  const hasMore = fields.documents.length + fields.nextSteps.length > 0;
   return (
     <>
       {u.chatTitle ? <strong className="proj-email-subject">{u.chatTitle}</strong> : null}
@@ -137,20 +183,10 @@ function ChatBody({
       <p className="proj-chat-line">
         <strong>Outcome:</strong> {fields.outcome}
       </p>
+      {fields.figures.length > 0 ? <KeyFigures figures={fields.figures} /> : null}
       {hasMore ? (
         <Fold title="More" defaultOpen={false} level={4}>
           <div className="proj-chat-more">
-            {fields.figures.length > 0 ? (
-              <>
-                <h5 className="label">Key figures</h5>
-                <ul>
-                  {fields.figures.map((f, i) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: read-only list, never reordered
-                    <li key={i}>{f}</li>
-                  ))}
-                </ul>
-              </>
-            ) : null}
             {fields.documents.length > 0 ? (
               <>
                 <h5 className="label">Documents</h5>
@@ -211,6 +247,9 @@ function ChatSummary({
   if (!fields) return <Markdown text={u.summary} />;
   return <ChatBody u={u} fields={fields} onOpenDoc={onOpenDoc} onOpenChat={onOpenChat} />;
 }
+
+/** Key figures shown before "Show N more key figures". */
+const FIGURES_SHOWN = 6;
 
 const ADD_BUTTON = '[data-focus="addupdate"]';
 

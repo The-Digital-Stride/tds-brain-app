@@ -603,6 +603,53 @@
     margin: 0;
     overflow-wrap: anywhere;
   }
+  /* Key figures: stat tiles in a wrapping grid inside the chat summary's card. A long value drops to body size. */
+  .proj-figures {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-4);
+    margin-top: var(--sp-4);
+  }
+  .proj-figures > div:last-child:not(.proj-figure-grid) {
+    align-self: flex-start;
+  }
+  .proj-figures > .label {
+    margin: 0;
+  }
+  .proj-figure-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: var(--sp-8);
+    margin: 0;
+    container-type: inline-size;
+  }
+  /* Values sit on the tile's foot, so a tile without a label lines its value up with its neighbours'. */
+  .proj-figure {
+    justify-content: flex-end;
+  }
+  .proj-figure > dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  /* "12 pages": the number on top, its words under it (the HTML keeps dt before dd). */
+  .proj-figure[data-value-first] > dd {
+    order: -1;
+  }
+  /* A long value takes two columns where there are two, and wraps evenly. */
+  .proj-figure:has(> .stat-value[data-long]) {
+    grid-column: span 2;
+  }
+  .proj-figure > .stat-value[data-long] {
+    font-size: var(--fs-body);
+    text-wrap: balance;
+  }
+  /* One column only (under two 150px tiles and the gap): a long tile stays one column. */
+  @container (max-width: 307px) {
+    .proj-figure:has(> .stat-value[data-long]) {
+      grid-column: auto;
+    }
+  }
   .proj-chat-more {
     display: flex;
     flex-direction: column;

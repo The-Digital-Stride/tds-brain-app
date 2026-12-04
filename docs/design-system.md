@@ -229,7 +229,8 @@ named here or it isn't one.
    `.proj-thread-head`, the newest part open, and the rest in a shut `Fold` "Earlier in this thread (n)" (level 4,
    each part, the newest included, a `.proj-thread-part` with a hairline above it, so each bin reads as one email's). Each part keeps its saver, date, chips and bin; a bin's name carries the
    saver ("Delete update: Sam, 24 Nov"), and after a delete the keyboard goes to the next part's bin, else the card
-   now in the deleted one's place (`tabIndex=-1`), else Add an update, and a hidden status says "Update deleted.". The email approval sheet's thread lines are `.proj-note`s ("Adds to a thread Sam saved on …"
+   now in the deleted one's place (`tabIndex=-1`), else Add an update, and a hidden status says "Update deleted.".
+   A chat summary's key figures sit up front, under Outcome, as `.stat` tiles in a wrapping grid (`dl.proj-figure-grid`, columns at least 150px, 6px gap) under a 12/600 "Key figures" `.label`; documents and next steps stay under More. `splitFigure` (`apps/projects/figures.ts`) makes each tile: "Label: value", else a leading number as the value and the words after it as the label, else the whole text as the value with a hidden "Key figure" term. Values longer than 16 characters drop to 14px; values sit on the tile's foot so they line up. The email approval sheet's thread lines are `.proj-note`s ("Adds to a thread Sam saved on …"
    under the reason; how much of the thread the summary covers just above Save, never for a thread of one), and
    a teammate's later save is a `.notice` `data-level="warn"` above Save (2026-11-25).
    After "Make a code" focus moves to

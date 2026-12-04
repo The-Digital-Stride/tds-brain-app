@@ -157,4 +157,12 @@ Order: A and B first in parallel; then C1, C2 and D in parallel (they read B's `
 
 ## Review outcomes
 
-(to fill)
+- **Overseer pre-review (Fable):** 4 blocking (Urgent must log an update; add form can't send Urgent; libraries wrote Working on; ownership gaps), 5 should, 1 nice — all applied (section above).
+- **Correctness (Opus):** 2 confirmed, fixed — a chat from a task with no client/project was seeded from Working on (now Auto); Home Recent files with client-alone Working on were filtered after the server's 20-file cut (server now filters by an optional library scope first).
+- **Data / skill (Opus):** 1 confirmed, fixed — `urgent: false` didn't remove hand-written forms the server reads as true; removal now reads like the server (spaces before the colon, next-line and block values, last copy wins) and logs only when it was urgent.
+- **UI / accessibility (Sonnet):** focus lost after ✕/Clear/Stop (fixed: focus to the chip or the Work on button); chip's static aria-expanded dropped; Projects-list tag read as part of the name (separator added).
+- **Correctness recheck of the fix round (Opus):** 1 confirmed, fixed — a task chat with a project but no client lost the project; 2 edge cases fixed (library scope pattern loosened for folder names with spaces/&/accents; false-then-hand-written-true merge).
+- **UX/UI gate (Opus):** no blockers; applied: "Work on this project" in the header on every tab (badge + Clear), chip before Search (away from a chat's own label), one word "Clear", same option order in both pickers, Home line "{label} only, plus urgent tasks · Clear", standard badge, design-system doc, open picker keeps its label, Tasks help picture shows Urgent. Not done (nice): one Home line instead of per-card lines; narrow chip cuts the project name first (R3).
+- **Overseer sign-off (Fable):** one blocker — the chip's picker opened blank on a project (value not encoded) — fixed with a test; then SIGN-OFF. Watch: copy tdsapp-todo 0.8 to the brain soon after release (the Urgent box stays hidden until then); check one urgent task in the Workbench after the copy.
+- **Lead decisions:** Add a task from a project page no longer narrows the Tasks list (no own filter any more; the form is pre-filled and "Work on this project" sits beside it); R1's library Undo removed (libraries no longer change Working on).
+- **Gates:** typecheck, lint, build pass; 8,960 of 8,961 tests (the known `tdsapp-ads` hash drift against the live brain). Browser check in demo mode (Playwright): chip on Home/Documents/Projects/project page and narrow, picker, Chat for seeding, urgent cut-through on Home and Tasks, library on another client, Work on / Clear.

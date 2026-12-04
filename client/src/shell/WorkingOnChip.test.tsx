@@ -123,6 +123,16 @@ describe('WorkingOnChip in the sheet bar', () => {
     expect(screen.getByRole('button', { name: /^Working on:\s*Beta$/ })).toBeTruthy();
   });
 
+  it('opened while on a project, the picker shows that project chosen', () => {
+    act(() => workOnProject('acme/site'));
+    renderBar();
+    fireEvent.click(screen.getByRole('button', { name: /^Working on:/ }));
+    const names = within(screen.getByRole('listbox'))
+      .getAllByRole('option')
+      .map((o) => o.textContent);
+    expect(names).toContain('Acme · Site rebuild, chosen');
+  });
+
   it('choosing a project from the picker sets client and project', () => {
     renderBar();
     fireEvent.click(screen.getByRole('button', { name: /^Working on:/ }));

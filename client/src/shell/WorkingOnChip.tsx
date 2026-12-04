@@ -90,7 +90,7 @@ export function WorkingOnChip() {
           <SearchSelect
             id={SELECT_ID}
             aria-label="Working on"
-            value={w.on.project || w.on.client || ALL}
+            value={w.on.project ? `project:${w.on.project}` : w.on.client || ALL}
             options={options}
             recentKey="working-on"
             onChange={choose}

@@ -54,6 +54,8 @@
     display: flex;
     flex-direction: column;
     padding: var(--sp-6) 0;
+    /* Only the list scrolls: .popover's own overflow: auto gave a second scroll bar beside it. */
+    overflow: hidden;
   }
   .ss-list {
     flex: 1;
@@ -76,6 +78,14 @@
     padding: var(--sp-6) var(--sp-10);
     font-size: var(--fs-control);
     color: var(--navy);
+  }
+  /* A heading's rows sit a little in from it; a hairline parts one group from the next. */
+  .ss-grp ~ .menu-row.ss-opt {
+    margin-left: var(--sp-16);
+  }
+  .ss-list [role="group"] + [role="group"] {
+    margin-top: var(--sp-4);
+    border-top: 1px solid var(--line);
   }
   .ss-opt-label {
     flex: 1;

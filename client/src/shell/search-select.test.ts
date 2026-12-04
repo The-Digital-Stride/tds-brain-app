@@ -235,3 +235,20 @@ describe('recent picks', () => {
     expect(rememberRecent('clients', 'a')).toEqual(['a']);
   });
 });
+
+describe('matchRank with display (project pickers, 2026-12-04)', () => {
+  it('ranks an exact project title above other clients whose name starts with it', () => {
+    const opts = [
+      { value: 'hub/blog', label: 'Blog', display: 'SEO Hub · Blog', group: 'SEO Hub' },
+      { value: 'acme/seo', label: 'SEO', display: 'Acme · SEO', group: 'Acme' },
+    ];
+    const ranks = opts.map((o) => matchRank(o, 'seo'));
+    expect(ranks[1]).toBe(0);
+    expect(ranks[1]).toBeLessThanOrEqual(ranks[0] as number);
+  });
+  it('never matches a placeholder label', () => {
+    const o = { value: 'client:acme', label: 'No project', labelUnsearched: true, display: 'Acme' };
+    expect(matchRank(o, 'no')).toBeNull();
+    expect(matchRank(o, 'acme')).toBe(0);
+  });
+});

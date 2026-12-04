@@ -110,7 +110,7 @@ describe('todoProjectOptions', () => {
     const site = opts.find((o) => o.value === 'acme/site');
     expect(site).toMatchObject({ label: 'Site', group: 'Acme Heating' });
     expect(site?.terms).toEqual(expect.arrayContaining(['Acme Heating', 'AH', 'site']));
-    expect(opts.find((o) => o.value === 'bolt/seo')).toMatchObject({ label: 'SEO', group: 'bolt' });
+    expect(opts.find((o) => o.value === 'bolt/seo')).toMatchObject({ label: 'SEO', group: 'Other projects' });
     expect(opts.find((o) => o.value === 'personal/diary')).toMatchObject({
       label: 'Diary',
       group: 'My projects',
@@ -131,6 +131,13 @@ describe('filterOptions and todoPlaceParts', () => {
       'bolt/seo': 'Bolt',
       'personal/diary': 'My projects',
     });
+  });
+
+  it('lists open projects only, keeping the current one; the box reads "Client · Project"', () => {
+    const values = (o: { value: string }[]) => o.map((x) => x.value);
+    expect(values(filterOptions(cards, clients))).not.toContain('acme/done');
+    expect(values(filterOptions(cards, clients, 'acme/done'))).toContain('acme/done');
+    expect(filterOptions(cards, clients).find((o) => o.value === 'acme/site')?.display).toBe('Acme · Site');
   });
 
   it("finds a project by its client's name or alias (Working on is one project list now)", () => {

@@ -374,6 +374,22 @@ describe('SearchSelect', () => {
     expect(JSON.parse(localStorage.getItem('tds-brain-recent.clients') ?? '[]')).toEqual(['echo']);
   });
 
+  it('a Recent row shows its display; a row under a heading says the heading to a screen reader', () => {
+    const shown: PickOption[] = [
+      ...fixed,
+      ...names.map((n) => ({ value: n, label: 'No project', display: n, group: n })),
+      { value: 'p', label: 'Site', display: 'Acme Heating · Site', group: 'Acme Heating' },
+    ];
+    render(<Harness recentKey="shown" opts={shown} />);
+    pickOption('Client', 'Acme Heating · Site');
+    pickOption('Client', 'Auto');
+    openPicker('Client');
+    const recent = screen.getByRole('group', { name: 'Recent' });
+    expect(within(recent).getByRole('option').textContent).toBe('Acme Heating · Site');
+    expect(screen.getAllByRole('option', { name: 'Site, Acme Heating' })).toHaveLength(1);
+    expect(screen.getAllByRole('option', { name: 'No project, Ivy Care' })).toHaveLength(1);
+  });
+
   it('shows the check on the current value in Recent and A-Z alike', () => {
     render(<Harness recentKey="clients" />);
     pickOption('Client', 'Echo Print');

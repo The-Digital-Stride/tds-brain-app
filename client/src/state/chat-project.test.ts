@@ -140,24 +140,48 @@ describe('chatPlaceOptions', () => {
       visibility: 'restricted' as const,
     },
   ];
-  it('Auto, No client, then each client followed by its live projects as "Client · Project"', () => {
+  it('Auto, No client, then a heading per client: "No project" first, then its projects by title', () => {
     const o = chatPlaceOptions(list, two);
-    expect(o.map((x) => [x.value, x.label])).toEqual([
-      ['@auto', 'Auto'],
-      ['@none', 'No client'],
-      ['client:acme', 'Acme Heating'],
-      ['project:acme/site', 'Acme Heating · Site'],
-      ['project:acme/rebuild', 'Acme Heating · Rebuild'],
-      ['client:north', 'Northwind'],
-      ['project:personal/diary', 'My projects · Diary'],
+    expect(o.map((x) => [x.value, x.label, x.group, x.display])).toEqual([
+      ['@auto', 'Auto', undefined, undefined],
+      ['@none', 'No client', undefined, undefined],
+      ['client:acme', 'No project', 'Acme Heating', 'Acme Heating'],
+      ['project:acme/site', 'Site', 'Acme Heating', 'Acme Heating · Site'],
+      ['project:acme/rebuild', 'Rebuild', 'Acme Heating', 'Acme Heating · Rebuild'],
+      ['client:north', 'No project', 'Northwind', 'Northwind'],
+      ['project:personal/diary', 'Diary', 'My projects', 'My projects · Diary'],
     ]);
+  });
+  it('offers open projects only, but keeps the chosen one (finished, not archived)', () => {
+    const withDone = [
+      ...list,
+      {
+        key: 'acme/done',
+        space: 'client' as const,
+        slug: 'done',
+        client: 'acme',
+        title: 'Done',
+        archived: false,
+        status: 'done' as const,
+      },
+    ];
+    expect(chatPlaceOptions(withDone, two).some((x) => x.value === 'project:acme/done')).toBe(false);
+    expect(chatPlaceOptions(withDone, two, 'acme/done').some((x) => x.value === 'project:acme/done')).toBe(
+      true,
+    );
+    expect(decodePlace('project:acme/done', withDone, two)).toMatchObject({ project: 'acme/done' });
+  });
+  it('a client name finds its projects and its "No project" row', () => {
+    const o = chatPlaceOptions(list, two);
+    expect(o.find((x) => x.value === 'client:acme')?.terms).toContain('Acme Heating');
+    expect(o.find((x) => x.value === 'project:acme/site')?.terms).toContain('Acme Heating');
   });
   it('the fixed choices have no group; personal projects sit under "My projects"', () => {
     const o = chatPlaceOptions(list, two);
     expect(o[0]?.group).toBeUndefined();
     expect(o[1]?.group).toBeUndefined();
     expect(o.find((x) => x.value === 'project:personal/diary')?.group).toBe('My projects');
-    expect(o.find((x) => x.value === 'project:acme/site')?.group).toBe('Clients');
+    expect(o.find((x) => x.value === 'project:acme/site')?.group).toBe('Acme Heating');
   });
   it('an archived project is not offered; a restricted one carries its badge; aliases find a client', () => {
     const o = chatPlaceOptions(list, two);
@@ -170,7 +194,10 @@ describe('chatPlaceOptions', () => {
       { key: 'zed/site', space: 'client' as const, slug: 'site', client: 'zed', title: 'Z', archived: false },
     ];
     const o = chatPlaceOptions(orphan, two);
-    expect(o.find((x) => x.value === 'project:zed/site')?.label).toBe('Z');
+    expect(o.find((x) => x.value === 'project:zed/site')).toMatchObject({
+      label: 'Z',
+      group: 'Other projects',
+    });
   });
   it('no projects yet: just Auto, No client and the clients', () => {
     expect(chatPlaceOptions(undefined, two).map((x) => x.value)).toEqual([

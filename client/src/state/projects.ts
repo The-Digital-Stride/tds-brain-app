@@ -114,12 +114,18 @@ export function isOpenProject(card: Pick<ProjectCard, 'status' | 'archived'>): b
   return !card.archived && card.status !== 'done';
 }
 
-/** Options for an app's project filter: every live project, under its client. */
+/**
+ * Options for a project picker (Save to project): every open project, under its client; the currently chosen one is
+ * always kept so it still shows (plan 2026-12-04-project-pickers-one-rule, decision 1).
+ */
 export function filterOptions(
   cards: readonly ProjectCard[],
   clients: readonly { slug: string; name: string; aliases?: string[] }[],
+  current?: string | null,
 ): PickOption[] {
-  return cards.filter((c) => !c.archived).map((c) => projectOption(c, clients));
+  return cards
+    .filter((c) => isOpenProject(c) || (current && c.key === current))
+    .map((c) => projectOption(c, clients));
 }
 
 /**
@@ -135,7 +141,14 @@ function projectOption(
     value: c.key,
     label: c.title || c.slug,
     ...(isRestricted(c) ? { restricted: true } : {}),
-    group: c.space === 'personal' ? 'My projects' : (client?.name ?? c.client ?? 'Other'),
+    group: c.space === 'personal' ? 'My projects' : client ? client.name : 'Other projects',
+    // Under its heading the row is the title; once chosen the box reads "Client · Project".
+    display:
+      c.space === 'personal'
+        ? `My projects · ${c.title || c.slug}`
+        : client
+          ? chipLabel(client.name, c.title || c.slug)
+          : c.title || c.slug,
     // Typing the client's name (or an alias) finds its projects too.
     terms: [c.slug, c.title, c.client ?? '', client?.name ?? '', ...(client?.aliases ?? [])].filter(Boolean),
   };

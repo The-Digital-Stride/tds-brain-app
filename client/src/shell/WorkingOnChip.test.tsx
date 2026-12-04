@@ -111,15 +111,19 @@ describe('WorkingOnChip in the sheet bar', () => {
       .getAllByRole('option')
       .map((o) => o.textContent);
     expect(names).toEqual(
-      expect.arrayContaining(['All work, chosen', 'Acme', 'Beta', 'Acme · Site rebuild']),
+      expect.arrayContaining(['All work, chosen', 'Whole client, Acme', 'Site rebuild, Acme', 'App, Beta']),
     );
+    expect(Array.from(document.querySelectorAll('.ss-grp')).map((g) => g.textContent)).toEqual([
+      'Acme',
+      'Beta',
+    ]);
     expect(names.some((n) => /My projects$/.test(n ?? ''))).toBe(false);
     // Same order as Chat for: each client, then its projects; no Auto or No client.
-    expect(names.indexOf('Acme')).toBeLessThan(names.indexOf('Acme · Site rebuild'));
-    expect(names.indexOf('Acme · Site rebuild')).toBeLessThan(names.indexOf('Beta'));
+    expect(names.indexOf('Whole client, Acme')).toBeLessThan(names.indexOf('Site rebuild, Acme'));
+    expect(names.indexOf('Site rebuild, Acme')).toBeLessThan(names.indexOf('Whole client, Beta'));
     expect(names.some((n) => /^(Auto|No client)/.test(n ?? ''))).toBe(false);
     expect(document.querySelector('.wo-pick-label')?.textContent).toBe('Working on');
-    fireEvent.click(within(list).getByRole('option', { name: 'Beta' }));
+    fireEvent.click(within(list).getByRole('option', { name: 'Whole client, Beta' }));
     expect(screen.getByRole('button', { name: /^Working on:\s*Beta$/ })).toBeTruthy();
   });
 
@@ -130,13 +134,36 @@ describe('WorkingOnChip in the sheet bar', () => {
     const names = within(screen.getByRole('listbox'))
       .getAllByRole('option')
       .map((o) => o.textContent);
-    expect(names).toContain('Acme · Site rebuild, chosen');
+    expect(names).toContain('Site rebuild, Acme, chosen');
+    expect((screen.getByRole('combobox', { name: 'Working on' }) as HTMLInputElement).value).toBe(
+      'Acme · Site rebuild',
+    );
+  });
+
+  it('a finished project that is already chosen stays in the list and reads "Client · Project"', () => {
+    projectsStore.apply({
+      projects: [
+        { ...card('acme/old', 'acme', 'Old job'), status: 'done' },
+        card('acme/site', 'acme', 'Site rebuild'),
+      ],
+    } as unknown as ProjectList);
+    act(() => workOnProject('acme/old'));
+    renderBar();
+    fireEvent.click(screen.getByRole('button', { name: /^Working on:/ }));
+    expect((screen.getByRole('combobox', { name: 'Working on' }) as HTMLInputElement).value).toBe(
+      'Acme · Old job',
+    );
+    const names = within(screen.getByRole('listbox'))
+      .getAllByRole('option')
+      .map((o) => o.textContent);
+    expect(names).toContain('Old job, Acme, chosen');
+    expect(names.some((n) => n?.startsWith('Whole client'))).toBe(true);
   });
 
   it('choosing a project from the picker sets client and project', () => {
     renderBar();
     fireEvent.click(screen.getByRole('button', { name: /^Working on:/ }));
-    fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'Acme · Site rebuild' }));
+    fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'Site rebuild, Acme' }));
     expect(screen.getByRole('button', { name: /^Working on:\s*Acme · Site rebuild/ })).toBeTruthy();
   });
 });

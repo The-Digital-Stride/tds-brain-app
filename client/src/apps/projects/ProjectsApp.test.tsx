@@ -124,22 +124,38 @@ describe('Working on, from the list and the project page', () => {
       projectChoice.set('skyseal/site');
     });
     const row = screen.getByRole('button', { name: /Sky site/ });
-    const tag = row.querySelector('.proj-working');
-    expect(tag?.textContent).toBe(', Working on');
-    expect(tag?.querySelector('.visually-hidden')?.textContent).toBe(', ');
+    const tag = row.querySelector('.badge');
+    expect(tag?.textContent).toBe('Working on');
+    expect(row.querySelector('.visually-hidden')?.textContent).toBe(', ');
     projectChoice.set('');
   });
 
-  it('Stop puts the keyboard on the Work on this project button that replaces it', async () => {
+  it('Clear puts the keyboard on the Work on this project button that replaces it', async () => {
     await show(projectList([SKY]));
     fireEvent.click(screen.getByRole('button', { name: /Sky site/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Work on this project' }));
-    const stop = await screen.findByRole('button', { name: 'Stop' });
+    expect(document.querySelector('.proj-head .badge')?.textContent).toBe('Working on');
+    const stop = await screen.findByRole('button', { name: 'Clear' });
     stop.focus();
     fireEvent.click(stop);
     const work = await screen.findByRole('button', { name: 'Work on this project' });
     expect(document.activeElement).toBe(work);
-    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+  });
+});
+
+describe('Work on this project in the header', () => {
+  it('sits in the page header on every tab', async () => {
+    await show(projectList([SKY]));
+    fireEvent.click(screen.getByRole('button', { name: /Sky site/ }));
+    const nav = await screen.findByRole('navigation', { name: 'Project sections' });
+    const tabs = within(nav).getAllByRole('button');
+    expect(tabs.length).toBeGreaterThan(1);
+    for (const tab of tabs.filter((t) => ['Overview', 'Updates', 'Files'].includes(t.textContent ?? ''))) {
+      fireEvent.click(tab);
+      const btn = screen.getByRole('button', { name: 'Work on this project' });
+      expect(btn.closest('.proj-head')).toBeTruthy();
+    }
   });
 });
 

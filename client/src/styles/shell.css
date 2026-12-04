@@ -778,8 +778,20 @@
     box-shadow: none;
   }
   .wo-pick {
-    width: 260px;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-6);
+    width: 340px;
     max-width: 100%;
+  }
+  .wo-pick-label {
+    flex: none;
+    color: var(--iron);
+    font-size: var(--fs-control);
+  }
+  .wo-pick > :last-child {
+    flex: 1;
+    min-width: 0;
   }
 
   /* Lines any sheet can show (SheetNotices) */

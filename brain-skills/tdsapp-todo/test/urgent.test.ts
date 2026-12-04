@@ -130,6 +130,19 @@ describe('v0.8: urgent', () => {
     }
   });
 
+  it('takes the mark off when a hand-written true follows a plain false (the app reads the last copy)', () => {
+    b.put(
+      'todo/a.md',
+      TASK.replace(
+        'source: added with the todo skill\n',
+        'source: added with the todo skill\nurgent: false\nurgent : true\n',
+      ),
+    );
+    expect(urgentOf('todo/a.md')).toBe(true);
+    mark(false);
+    expect(urgentOf('todo/a.md')).toBe(false);
+  });
+
   it('reads "true" in any case and in quotes as urgent', () => {
     for (const value of ['TRUE', '"true"', "'True'"]) {
       b.put('todo/a.md', TASK.replace('created: 2026-11-01\n', `created: 2026-11-01\nurgent: ${value}\n`));

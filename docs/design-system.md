@@ -617,8 +617,7 @@ project: `newChat({ …, in: 'drawer' })` opens the drawer with nothing sent.
 - **One frame.** The same `.chat-drawer` stays mounted from unsent to live; only its inside changes, so the
   slide-in never replays and focus stays in the message box across Send.
 - **Header** (`ChatDrawerHead`, shared with the live drawer): `h2` "New chat", one `.chip` with the project's
-  title (cut with an ellipsis, the full "Client · Project" in `data-tip`), Open full screen, Hide chat. Once
-  live the chip is the client, as on the chat screen.
+  title (cut with an ellipsis, the full "Client · Project" in `data-tip`), Open full screen, Hide chat. Once live the chip is "Client · Project", as on the chat screen.
 - **Middle:** the `.thread-empty` block, its heading an `h3`, and "Nothing is sent until you press Send."
 - **Bottom:** `NewChatBox`, the same message box as Home (`client/src/components/NewChatBox.tsx`), in the usual
   `.floater`, with focus in it. There is no second message box anywhere, and none on the project page.
@@ -666,15 +665,17 @@ Chats drawer. Loading, empty and failed lines are `StateNote`; a re-read keeps t
 `.composer-scope` holds pickers only, never loose text. Each is a `.scope-field`: a small visible label and a
 `SearchSelect`.
 
-- **Every new chat:** one "Chat for" picker (Auto, No client, each client, then "Client · Project" pairs). It starts from
-  Working on, the chip in the top bar (app-wide: it narrows Home's task and file cards, Tasks, Images and Documents; not search),
-  and changing it never changes Working on.
-- **A chat opened for a project** (a project's page, a task in a project, anything in the drawer): "Project"
-  in the first place, filled in and bound to that chat only ("No project", then every live project under its
-  client), then "Chat for". Starting a chat never sets "Working on". When such a chat is on Home and
-  "Working on" is set, the `.home-scope` line shows it below the box, so a filter is never hidden.
-- The two stay in step in view: picking a project moves Chat for to its client; picking another client sets
-  Project to "No project". What is sent is what the pickers show.
+- **Every new chat:** one "Chat for" picker (Auto, No client, then each client followed by its "Client · Project"
+  pairs). It starts from Working on, the chip in the top bar (app-wide: it narrows Home's task and file cards,
+  Tasks, Images and Documents; not search), and changing it never changes Working on. Starting a chat from a
+  project, a task in a project or the drawer fills the same picker in; there is no separate "Project" picker.
+- **Working on** is the chip at the end of the sheet bar, just before Search, so it never sits beside a chat's own
+  "Client · Project" chip. Pressing it opens a picker in the same order as Chat for (All work first, then each client
+  and its projects; no Auto or No client), with a "Working on" label kept beside the box. Off it reads "Working on: All
+  work". On, it names the client or "Client · Project", with a ✕ labelled "Clear Working on: …". "Clear" is the one word
+  for turning it off. On a project's page the header's first action is "Work on this project"; when set it becomes the
+  standard `.badge` "Working on" with a quiet "Clear" button. The Projects list tags the current project with the same
+  `.badge`.
 - Under 560px of box (`@container` on `.composer`) the row is a two-column grid: labels in one column, the
   selects filling the rest, no 300px cap. Wider, they sit side by side.
 

@@ -169,6 +169,13 @@ const SEEDERS: Record<string, () => Promise<void>> = {
     await store.add({ day, source: 'summary', measure: 'compacted', tokens: 184_000, dedupeKey: 'demo-a' });
     await store.add({ day, source: 'cache', measure: 'reused', tokens: 1_250_000, dedupeKey: 'demo-b' });
   },
+  // One Northwind task is urgent, so with Working on set to Acme Heating the Tasks drawer shows its Urgent group.
+  async 'todos-drawer'() {
+    const file = inDemo(join(BRAIN, 'todo', '20261116-review-monthly-report.md'));
+    const text = readFileSync(file, 'utf8');
+    if (!/^urgent:/m.test(text))
+      writeFileSync(file, text.replace(/^client: northwind$/m, 'client: northwind\nurgent: true'));
+  },
   // A task Sam has held for a while that Alex has since changed: old enough not to be "New to you", so it shows
   // under Updated. Added here, so no other picture gets the section.
   async 'todo-updated'() {
@@ -559,6 +566,15 @@ const SCENES: Record<string, Scene> = {
         await openDrawer(page, 'Tasks');
     }
     await page.locator('#drawer .todo-add-btn, #drawer .todo-add-label').first().waitFor();
+    // Working on last (a reload forgets it): Acme Heating narrows the list, and the urgent Northwind task still shows in its group.
+    await page.locator('#working-on').click();
+    await page.locator('#working-on-select').fill('Acme');
+    await page
+      .getByRole('option', { name: /Acme Heating/ })
+      .first()
+      .click();
+    await page.locator('.wo[data-on]').waitFor();
+    await sleep(300);
   },
 
   async 'skills-drawer'(page) {

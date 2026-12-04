@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { scopeForClient } from '../state/client-choice.ts';
-import { filterOptions, projectText, useProjects } from '../state/projects.ts';
+import { AUTO, chatPlaceOptions, NONE } from '../state/chat-project.ts';
+import { useProjects } from '../state/projects.ts';
 import {
   setWorkingOn,
   useWorkingOn,
@@ -19,7 +19,7 @@ const SELECT_ID = 'working-on-select';
 /**
  * Working on, in the top bar of every sheet (Release 2, decision 1). Off it reads "Working on: All work";
  * on, "Working on: Acme" or "Working on: Acme · Site rebuild" with a ✕ that clears it. Pressing it opens one
- * SearchSelect: All work, each client, each client's live projects.
+ * SearchSelect: All work, then each client followed by its live projects, as Chat for lists them.
  */
 export function WorkingOnChip() {
   const { boot } = useStore();
@@ -33,16 +33,8 @@ export function WorkingOnChip() {
   const options = useMemo<PickOption[]>(
     () => [
       { value: ALL, label: 'All work' },
-      ...clients.map((c) => ({
-        value: scopeForClient(c.slug),
-        label: c.name,
-        group: 'Clients',
-        terms: [c.slug, ...(c.aliases ?? [])],
-      })),
-      ...filterOptions(list?.projects ?? [], clients).map((o) => {
-        const card = list?.projects.find((p) => p.key === o.value);
-        return { ...o, label: card ? projectText(card, clients) : o.label, group: 'Projects' };
-      }),
+      // The same list, in the same order, as Chat for: each client, then "Client · Project" for its projects.
+      ...chatPlaceOptions(list?.projects ?? [], clients).filter((o) => o.value !== AUTO && o.value !== NONE),
     ],
     [clients, list],
   );
@@ -71,8 +63,8 @@ export function WorkingOnChip() {
     setPicking(false);
     if (v === ALL) {
       if (w.active) w.clear();
-    } else if (v.startsWith('client:') || v === 'personal') setWorkingOn({ client: v, project: '' });
-    else workOnProject(v);
+    } else if (v.startsWith('client:')) setWorkingOn({ client: v, project: '' });
+    else workOnProject(v.replace(/^project:/, ''));
   };
 
   const full = `Working on: ${w.label}`;
@@ -92,6 +84,9 @@ export function WorkingOnChip() {
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPicking(false);
           }}
         >
+          <span className="wo-pick-label" aria-hidden="true">
+            Working on
+          </span>
           <SearchSelect
             id={SELECT_ID}
             aria-label="Working on"
@@ -117,7 +112,7 @@ export function WorkingOnChip() {
             <button
               type="button"
               className="icon-btn wo-clear"
-              aria-label={`Stop working on ${w.label}`}
+              aria-label={`Clear Working on: ${w.label}`}
               onClick={() => {
                 w.clear();
                 // The ✕ leaves with Working on: the keyboard goes to the chip's own button.

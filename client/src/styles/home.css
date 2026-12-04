@@ -130,6 +130,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* "…only, plus urgent tasks" is long: it wraps rather than cutting off. */
+  .home-narrowed-text {
+    white-space: normal;
+  }
   /* An empty line sits under the card heading, not under the card's edge: the heading has 8px of its own. */
   .tray .card > .hint {
     padding: 0 var(--sp-8);

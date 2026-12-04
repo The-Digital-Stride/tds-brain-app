@@ -200,6 +200,12 @@ describe('starting from Working on', () => {
     expect(pickerText('Chat for')).toBe('Auto');
   });
 
+  it('a chat opened from a task with a project but no client keeps the project', async () => {
+    working('client:northwind', '');
+    await open({ todoId: 'todo/site.md', project: 'acme/site', draft: 'Look at this task' });
+    expect(pickerText('Chat for')).toMatch(/Site/);
+  });
+
   it('a chat opened with no task still follows Working on', async () => {
     working('client:northwind');
     await open({ draft: 'Hello' });

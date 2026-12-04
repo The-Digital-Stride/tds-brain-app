@@ -361,10 +361,12 @@ export function Home() {
     all?.focus();
     w.clear();
   };
-  const narrowedLine =
+  const narrowedLineFor = (urgentOutside: boolean) =>
     w.active && nameKnown ? (
       <p className="hint home-narrowed">
-        <span className="home-narrowed-text">{w.label} only</span>
+        <span className="home-narrowed-text">
+          {w.label} only{urgentOutside ? ', plus urgent tasks' : ''}
+        </span>
         <span aria-hidden="true">·</span>
         <button
           type="button"
@@ -378,6 +380,7 @@ export function Home() {
         </button>
       </p>
     ) : null;
+  const narrowedLine = narrowedLineFor(false);
   /** The noun an empty narrowed card names: "project" for a project, "client" for a client alone. */
   const narrowedNoun = project ? 'project' : 'client';
 
@@ -732,7 +735,7 @@ export function Home() {
                         All tasks
                       </button>
                     </div>
-                    {narrowedLine}
+                    {narrowedLineFor(pinnedTodoRows.some((t) => outsideOf(t) !== null))}
                     {!todos ? (
                       <StateNote kind="loading" />
                     ) : pinnedTodoRows.length === 0 ? (
@@ -882,7 +885,7 @@ export function Home() {
                         All tasks
                       </button>
                     </div>
-                    {narrowedLine}
+                    {narrowedLineFor(recentTodoRows.some((t) => outsideOf(t) !== null))}
                     {!todos ? (
                       <StateNote kind="loading" />
                     ) : recentTodoRows.length === 0 ? (

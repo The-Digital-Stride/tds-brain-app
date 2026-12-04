@@ -28,7 +28,7 @@ Anything you save to the Brain is shared with the team. That covers a task you p
 3. Save it. The change goes into the Brain.
 4. Check the foot of the rail. **Synced** shows when your Brain last synced.
 
-![The Tasks drawer with the Mine tab open.](images/todos-drawer.webp)
+![The Tasks drawer with the Mine tab open, Working on set to Acme Heating, and an Urgent group at the top.](images/todos-drawer.webp)
 
 To file a note, ask Claude in a chat, such as "File these call notes under Northwind." Claude tells you where it put them.
 

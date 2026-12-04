@@ -72,9 +72,10 @@ function Row({ card, onOpen, current }: { card: ProjectCard; onOpen: () => void;
             {card.title}
             {isRestricted(card) ? <RestrictedBadge /> : null}
             {current ? (
-              <span className="proj-working">
-                <span className="visually-hidden">, </span>Working on
-              </span>
+              <>
+                <span className="visually-hidden">, </span>
+                <span className="badge">Working on</span>
+              </>
             ) : null}
           </span>
           <span className="line-meta">{rowMeta(card)}</span>

@@ -139,7 +139,7 @@
   {
     "id": "todos-drawer",
     "scene": "todos-drawer",
-    "crop": "#drawer",
+    "crop": "body",
     "pad": 0,
     "callouts": [
       {
@@ -147,7 +147,7 @@
         "target": "#drawer .todo-add-btn, #drawer .todo-add-label"
       }
     ],
-    "alt": "The Tasks drawer with the Mine tab open."
+    "alt": "The Tasks drawer with the Mine tab open, Working on set to Acme Heating, and an Urgent group at the top."
   },
   {
     "id": "skills-drawer",

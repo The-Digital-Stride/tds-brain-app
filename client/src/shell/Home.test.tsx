@@ -464,6 +464,8 @@ describe('Home', () => {
       const row = card('Pinned tasks').getByText('Acme chase').closest('li') as HTMLElement;
       expect(within(row).getByText('Urgent').textContent).toContain('outside Northwind');
       expect(card('Recent tasks').queryByText('Acme chore')).toBeNull();
+      // The card says why a task from outside is there.
+      expect(card('Pinned tasks').getByText('Northwind only, plus urgent tasks')).toBeTruthy();
     });
 
     it('uses no project picker of its own: Working on is set from the chip', async () => {

@@ -62,7 +62,7 @@ export function NewChatBox({
     // A chat opened from a task is preset: with no client of its own it starts on Auto, never on Working on.
     presetClient:
       activeChat.kind === 'new'
-        ? activeChat.client === undefined && activeChat.todoId
+        ? activeChat.client === undefined && !activeChat.project && activeChat.todoId
           ? AUTO
           : activeChat.client
         : undefined,

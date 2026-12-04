@@ -35,7 +35,7 @@ The Tasks drawer shows your tasks and the team's open ones. They live in the Bra
 8. To hand a task over, open it, press **Edit** and change who it's assigned to.
 9. Press **Done** to see finished tasks, newest first. You can search them and read them, but not change them.
 
-![The Tasks drawer with the Mine tab open.](images/todos-drawer.webp)
+![The Tasks drawer with the Mine tab open, Working on set to Acme Heating, and an Urgent group at the top.](images/todos-drawer.webp)
 
 ## Good to know
 

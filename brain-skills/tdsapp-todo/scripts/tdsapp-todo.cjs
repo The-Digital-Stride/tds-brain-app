@@ -2427,7 +2427,20 @@ function urgentValue(value) {
   return value;
 }
 
-// The lines of `before` that `after` no longer has (a multiset difference, order kept).
+// The last \`urgent\` line's value in the frontmatter, read as the app's server reads keys (spaces allowed before the
+// colon, quotes taken off), or undefined when there is none.
+function lastUrgentValue(text) {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text.replace(/^\uFEFF/, ''));
+  if (!m) return undefined;
+  let value;
+  for (const line of m[1].split(/\r?\n/)) {
+    const hit = /^urgent\s*:(.*)$/.exec(line);
+    if (hit) value = hit[1].trim().replace(/^(['"])(.*)\1$/, '$2');
+  }
+  return value;
+}
+
+// The lines of \`before\` that \`after\` no longer has (a multiset difference, order kept).
 function removedLines(before, after) {
   const left = new Map();
   for (const line of after.split('\n')) left.set(line, (left.get(line) || 0) + 1);
@@ -2464,7 +2477,7 @@ function urgent(body, res) {
     // still come off. Lines that never said true (`urgent: false`) are left alone and nothing is logged.
     // When this script's reader sees a plain value it understands (`urgent: false`, or a union merge whose last
     // copy is false), that value is the answer, as for every reader.
-    const seen = parseFrontmatter(before).frontmatter.urgent;
+    const seen = lastUrgentValue(before);
     const unreadable = seen === undefined || /^\s*([|>][-+0-9]*)?\s*$/.test(String(seen));
     const after = setFrontmatterLines(before, [['urgent', null]]);
     const was = isUrgentText(seen) || (unreadable && /\btrue\b/i.test(removedLines(before, after).join('\n')));

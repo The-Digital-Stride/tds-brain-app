@@ -8,7 +8,7 @@ const onMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigat
 
 /**
  * The bar across the top of every sheet: the page's one `h1`, an optional lead-in ("Chats / …"),
- * Working on's chip, whatever the sheet adds on the right, then the button that opens the palette, and last (top
+ * whatever the sheet adds on the right, Working on's chip, then the button that opens the palette, and last (top
  * right, always) the right panel's toggle when the sheet has a panel.
  */
 export function SheetBar({ title, crumb, titleHidden, panel, children }: SheetBarProps) {
@@ -30,8 +30,8 @@ export function SheetBar({ title, crumb, titleHidden, panel, children }: SheetBa
           {titleHidden ? <span className="visually-hidden">{titleHidden}</span> : null}
         </h1>
       </div>
-      <WorkingOnChip />
       {children}
+      <WorkingOnChip />
       <button
         type="button"
         className="jump"

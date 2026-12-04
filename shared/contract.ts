@@ -2576,7 +2576,9 @@ export interface MyChanges {
 /** At most this many files a Home Recent card can hold (plan 2026-11-25-home-recent-cards). */
 export const LIBRARY_RECENT_MAX = 20;
 /** The shape of a library scope id ("client:acme", "personal", "shared:templates"): no slashes, at most 200 characters. */
-export const LIBRARY_SCOPE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,199}$/;
+/** Any library scope id the library can list (client folders may hold spaces, "&" or accents): no slash, backslash or control character, not starting with a space or a dot. Only ever compared with listed ids, never used as a path. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
+export const LIBRARY_SCOPE_ID_PATTERN = /^[^/\\\x00-\x20\x7f.][^/\\\x00-\x1f\x7f]{0,199}$/;
 
 /**
  * `GET /api/library/recent?kind=image|doc[&project=<ProjectKey>][&scope=<library scope id>]` → LibraryRecentResponse. Read-only. The files

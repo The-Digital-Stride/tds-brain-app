@@ -288,17 +288,6 @@ function Overview({
   onMove: () => void;
 }) {
   const { newChat } = useStore();
-  const working = useWorkingOn(clients);
-  const workingHere = working.on.project === card.key;
-  // After Stop, the button that replaces it takes the keyboard.
-  const workButton = useRef<HTMLButtonElement>(null);
-  const stopped = useRef(false);
-  useEffect(() => {
-    if (!workingHere && stopped.current) {
-      stopped.current = false;
-      workButton.current?.focus();
-    }
-  }, [workingHere]);
   const checklistWaiting =
     useKeptDraft(
       card.archived ? null : keptDraftKey({ todoId: null, project: card.key, slot: CHECKLIST_SLOT }),
@@ -384,36 +373,6 @@ function Overview({
         </div>
       ) : null}
 
-      {card.archived ? null : (
-        <p className="proj-work">
-          {workingHere ? (
-            <>
-              <span>Working on this project</span>
-              <span aria-hidden="true"> · </span>
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => {
-                  stopped.current = true;
-                  working.clear();
-                }}
-              >
-                Stop
-              </button>
-            </>
-          ) : (
-            <button
-              ref={workButton}
-              type="button"
-              className="btn"
-              data-size="small"
-              onClick={() => working.workOn(card.key)}
-            >
-              Work on this project
-            </button>
-          )}
-        </p>
-      )}
       <ProjectRef
         card={card}
         list={list}
@@ -717,6 +676,17 @@ export function ProjectPage({
       setAddingUpdate(false);
       onTab('updates');
     });
+  const working = useWorkingOn(clients);
+  const workingHere = working.on.project === card.key;
+  // After Clear, the button that replaces it takes the keyboard.
+  const workButton = useRef<HTMLButtonElement>(null);
+  const stopped = useRef(false);
+  useEffect(() => {
+    if (!workingHere && stopped.current) {
+      stopped.current = false;
+      workButton.current?.focus();
+    }
+  }, [workingHere]);
   const chooseTab = (next: ProjectTab) => held(() => onTab(next));
   // Add a to-do opens the same full form as the To-dos drawer, in its panel, with this project filled in.
   const addTodo = () => {
@@ -760,6 +730,35 @@ export function ProjectPage({
           {card.title}
           {isRestricted(card) ? <RestrictedBadge /> : null}
         </h2>
+        {!card.archived ? (
+          workingHere ? (
+            <span className="proj-head-end proj-work">
+              <span className="badge">Working on</span>
+              <button
+                type="button"
+                className="btn"
+                data-variant="quiet"
+                data-size="small"
+                onClick={() => {
+                  stopped.current = true;
+                  working.clear();
+                }}
+              >
+                Clear
+              </button>
+            </span>
+          ) : (
+            <button
+              ref={workButton}
+              type="button"
+              className="btn proj-head-end"
+              data-size="small"
+              onClick={() => working.workOn(card.key)}
+            >
+              Work on this project
+            </button>
+          )
+        ) : null}
         {!card.archived ? (
           <TimeButtons
             spot={timeSpot}

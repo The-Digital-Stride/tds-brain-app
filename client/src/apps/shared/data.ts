@@ -85,9 +85,9 @@ export interface LibraryData {
   project: string;
   /** Links the person cannot see, left out of a project's files. */
   hiddenLinks: number;
-  /** The listing on screen says this person may upload into it (never true while a project is chosen or on All clients). */
+  /** The listing on screen says this person may upload into it (never true while a project is chosen or on All work). */
   canUpload?: boolean;
-  /** Present on the All clients view: how many files exist, and whether the list was cut or some places were not ready. */
+  /** Present on the All work view: how many files exist, and whether the list was cut or some places were not ready. */
   all?: { total: number; truncated: boolean; partial: boolean };
 }
 
@@ -111,7 +111,7 @@ export function useLibraryData<S extends LibraryState>(
   // Working on's project narrows the library only while the library is on Working on's client.
   const project = working.on.project && scope === working.on.client ? working.on.project : '';
   const isAll = scope === ALL_SCOPE;
-  // All clients: one call for every client and shared place (never personal).
+  // All work: one call for every client and shared place (never personal).
   const everything = useLoaded(isAll ? ALL_SCOPE : null, libraryVersion, async () => api.libraryAll());
   const listing = useLoaded(
     !project && !isAll && scopesLoad.status === 'ready' && scope ? scope : null,
@@ -167,7 +167,7 @@ export function useLibraryData<S extends LibraryState>(
   const base = {
     scopes,
     scope,
-    scopeName: isAll ? 'All clients' : (scopes.find((x) => x.id === scope)?.name ?? ''),
+    scopeName: isAll ? 'All work' : (scopes.find((x) => x.id === scope)?.name ?? ''),
   };
   const everyone = everything.data;
   const done = {
@@ -176,7 +176,7 @@ export function useLibraryData<S extends LibraryState>(
     truncated: isAll ? false : (own?.truncated ?? false),
     project,
     hiddenLinks: (byProject?.hidden ?? 0) + (pictures?.hidden ?? 0),
-    // There is no one place to add to on All clients.
+    // There is no one place to add to on All work.
     canUpload: own?.canUpload === true,
     ...(isAll && everyone
       ? { all: { total: everyone.total, truncated: everyone.truncated, partial: everyone.partial === true } }

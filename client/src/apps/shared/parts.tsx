@@ -53,7 +53,7 @@ export function LibraryTools({
   lead?: ReactNode;
   children?: ReactNode;
 }) {
-  // The same choices as the Working on chip: All clients, each client and its projects, then your own and shared.
+  // The same choices as the Working on chip: All work, each client and its projects, then your own and shared.
   const clients = useStore().boot?.clients ?? [];
   const working = useWorkingOn(clients);
   const { list } = useProjects();

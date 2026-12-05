@@ -91,6 +91,16 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe('Working on a personal project', () => {
+  it('moves the library to your own files, and leaves it there when Working on is cleared', () => {
+    libraryScope.set('client:acme');
+    projectChoice.set('personal/diary' as never);
+    expect(libraryScope.get()).toBe('personal');
+    projectChoice.set('');
+    expect(libraryScope.get()).toBe('personal');
+  });
+});
+
 describe('the libraries have no project filter of their own', () => {
   it('draws no Project picker, with or without Working on', async () => {
     projectChoice.set(rebuildKey as never);
@@ -123,12 +133,12 @@ describe('a file open outside Working on', () => {
 describe('the library picker', () => {
   const optionTexts = () => screen.getAllByRole('option').map((o) => o.textContent ?? '');
 
-  it('lists All clients, then each client with its projects, then your own files', async () => {
+  it('lists All work, then each client with its projects, then your own files', async () => {
     host();
     await act(async () => {});
     openPicker('Library');
     const rows = optionTexts().map((r) => r.replace(/, chosen$/, ''));
-    expect(rows[0]).toBe('All clients');
+    expect(rows[0]).toBe('All work');
     // Acme: the whole client, then its project; then Northwind; then personal files (SCOPES has no shared place).
     expect(rows.indexOf('Whole client, Acme Heating Ltd')).toBeGreaterThan(0);
     expect(rows.indexOf('Rebuild, Acme Heating Ltd')).toBe(
@@ -154,18 +164,18 @@ describe('the library picker', () => {
     expect(pickerText('Library')).toBe('Acme Heating Ltd · Rebuild');
   });
 
-  it('shows the client alone otherwise, and All clients on the All view', async () => {
+  it('shows the client alone otherwise, and All work on the All view', async () => {
     host({ scope: 'client:northwind' });
     await act(async () => {});
     expect(pickerText('Library')).toBe('Northwind');
     cleanup();
     host({ scope: ALL_SCOPE });
     await act(async () => {});
-    expect(pickerText('Library')).toBe('All clients');
+    expect(pickerText('Library')).toBe('All work');
   });
 
-  it('a client makes it Working on alone; a project makes that Working on; All clients turns it off', async () => {
-    // Working on is off, so Files would open on All clients: start on Acme.
+  it('a client makes it Working on alone; a project makes that Working on; All work turns it off', async () => {
+    // Working on is off, so Files would open on All work: start on Acme.
     libraryScope.set('client:acme');
     render(<FilesSheet />);
     await waitFor(() => expect(docsStore.get().scope).toBe('client:acme'));
@@ -177,14 +187,14 @@ describe('the library picker', () => {
     pickOption('Library', 'Northwind');
     expect(projectChoice.get()).toEqual({ client: 'client:northwind', project: '' });
     expect(docsStore.get().scope).toBe('client:northwind');
-    pickOption('Library', 'All clients');
+    pickOption('Library', 'All work');
     expect(projectChoice.get()).toEqual({ client: '', project: '' });
     expect(docsStore.get().scope).toBe(ALL_SCOPE);
   });
 
   it('your own files leave Working on as it is, with no line about it', async () => {
     projectChoice.set(rebuildKey as never);
-    // Working on is off, so Files would open on All clients: start on Acme.
+    // Working on is off, so Files would open on All work: start on Acme.
     libraryScope.set('client:acme');
     render(<FilesSheet />);
     await waitFor(() => expect(docsStore.get().scope).toBe('client:acme'));
@@ -196,9 +206,9 @@ describe('the library picker', () => {
     expect(pickerText('Library')).toBe('My personal files');
   });
 
-  it('clearing Working on from the top bar moves the library to All clients', async () => {
+  it('clearing Working on from the top bar moves the library to All work', async () => {
     projectChoice.set(rebuildKey as never);
-    // Working on is off, so Files would open on All clients: start on Acme.
+    // Working on is off, so Files would open on All work: start on Acme.
     libraryScope.set('client:acme');
     render(<FilesSheet />);
     await waitFor(() => expect(docsStore.get().scope).toBe('client:acme'));
@@ -212,7 +222,7 @@ describe('the library picker', () => {
 
   it('clearing Working on leaves your own files where they are', async () => {
     projectChoice.set(rebuildKey as never);
-    // Working on is off, so Files would open on All clients: start on Acme.
+    // Working on is off, so Files would open on All work: start on Acme.
     libraryScope.set('client:acme');
     render(<FilesSheet />);
     await waitFor(() => expect(docsStore.get().scope).toBe('client:acme'));
@@ -226,7 +236,7 @@ describe('the library picker', () => {
   });
 });
 
-describe('the All clients view', () => {
+describe('the All work view', () => {
   const north = doc({ id: 'client:northwind.d1', title: 'North plan', modified: '2026-11-04T10:00:00.000Z' });
   const acme = doc({ id: 'client:acme.d1', title: 'Acme audit', modified: '2026-11-05T10:00:00.000Z' });
   const all = (over: Record<string, unknown> = {}) => ({

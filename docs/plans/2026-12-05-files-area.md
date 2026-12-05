@@ -112,6 +112,7 @@ B3: project Files tabs. B4: listing route (scopes, no personal, newest first, ca
   only personal files exist (fixed, tested).
 - UI/a11y (Sonnet): fixed toolbar wrap at 920px (search shrinks; hint "Search by name"), picture rows' date column,
   seven tabs scroll under 640px. Help length finding dropped (help test passes).
-- Overseer sign-off: signed off, no blockers. Follow-ups left open: link-row tick focus order (CSS order: -1), the
-  personal-project edge (switching to a personal project sends Files to All clients, a fresh load picks the last
-  client), "All work" (chip) vs "All clients" (picker) wording.
+- Overseer sign-off: signed off, no blockers. Its three follow-ups, done the same day at Ian's request: the link
+  row's tick is now first in the row (no CSS order), so keyboard order matches the screen; the personal-project edge
+  did not reproduce (Files goes to your own files on switch and on load; pinned by tests); the picker's "All clients"
+  is now "All work", the chip's word for the same state.

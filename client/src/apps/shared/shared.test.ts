@@ -55,7 +55,11 @@ describe('pictureWords', () => {
 });
 
 describe('pickScope', () => {
-  it('drops a kept All clients choice when only your own files are listed', () => {
+  it('keeps your own files when Working on is a personal project, on a fresh load too', () => {
+    expect(pickScope(SCOPES, 'acme', 'personal', true)).toBe('personal');
+  });
+
+  it('drops a kept All work choice when only your own files are listed', () => {
     const mineOnly = SCOPES.filter((s) => s.kind === 'personal');
     expect(pickScope(mineOnly, null, ALL_SCOPE)).toBe('personal');
     expect(pickScope(mineOnly, null, ALL_SCOPE, false)).toBe('personal');
@@ -66,11 +70,11 @@ describe('pickScope', () => {
     expect(pickScope(SCOPES, null, 'personal')).toBe('personal');
   });
 
-  it('keeps All clients, which is no listed place', () => {
+  it('keeps All work, which is no listed place', () => {
     expect(pickScope(SCOPES, 'acme', ALL_SCOPE)).toBe(ALL_SCOPE);
   });
 
-  it('opens on All clients when Working on is off and nothing was chosen (decision 15, O11)', () => {
+  it('opens on All work when Working on is off and nothing was chosen (decision 15, O11)', () => {
     expect(pickScope(SCOPES, 'northwind', '', false)).toBe(ALL_SCOPE);
     expect(pickScope(SCOPES, null, 'client:gone', false)).toBe(ALL_SCOPE);
     // What was chosen still wins, and a brain with only personal files has no All view.
@@ -274,7 +278,7 @@ describe('createLibraryStore', () => {
       expect(make().get().scope).toBe('client:acme');
     });
 
-    it('moves to All clients when Working on is cleared', () => {
+    it('moves to All work when Working on is cleared', () => {
       const docs = make();
       projectChoice.set('acme/site' as never);
       docs.set({ current: item() });

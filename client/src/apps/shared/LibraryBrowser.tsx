@@ -172,7 +172,7 @@ export function LibraryBrowser({
   const focusAfter = useDeleteFocus(root, summary, false);
   const format = view.format ?? 'all';
   // The picker works like the Working on chip (plan 2026-12-05-files-area, decision 15): a client or a project
-  // is Working on; All clients turns it off; your own files and shared places leave it as it is.
+  // is Working on; All work turns it off; your own files and shared places leave it as it is.
   const chooseScope = pickers
     ? (choice: string) => {
         if (choice === ALL_SCOPE) {

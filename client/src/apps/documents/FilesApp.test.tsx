@@ -78,7 +78,7 @@ const picture = item({ id: 'client:acme.i1', group: 'Brand' });
 
 beforeEach(() => {
   docsStore.reset();
-  // Working on is off here: a fresh Files opens on All clients, so these cases start on Acme's library.
+  // Working on is off here: a fresh Files opens on All work, so these cases start on Acme's library.
   libraryScope.set('client:acme');
   store.libraryVersion = 0;
   store.heldFiles = [];
@@ -226,7 +226,12 @@ describe('FilesSheet', () => {
     render(<FilesSheet />);
     await card('Plans');
     fireEvent.click(screen.getByRole('radio', { name: 'Links, 1' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Staging login' }));
+    const tick = screen.getByRole('checkbox', { name: 'Select Staging login' });
+    // The tick comes first in the row, so the keyboard meets it before the link and its Edit button.
+    const row = tick.closest('li') as HTMLElement;
+    const focusable = [...row.querySelectorAll('input, a, button')];
+    expect(focusable[0]).toBe(tick);
+    fireEvent.click(tick);
     expect(
       within(screen.getByRole('group', { name: 'Selected files' })).getByText('1 file selected'),
     ).toBeTruthy();

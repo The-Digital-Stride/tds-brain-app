@@ -6,7 +6,7 @@ import { AUTO, chatPlaceOptions, NONE } from '../../state/chat-project.ts';
 /** A card shows this many items until "Show all" is pressed. */
 export const FIRST_SHOWN = 60;
 
-/** The Files app's "All clients" view: every client and shared place, not personal (plan 2026-12-05-files-area, O11). */
+/** The Files app's "All work" view: every client and shared place, not personal (plan 2026-12-05-files-area, O11). */
 export const ALL_SCOPE = 'all';
 
 /** A library scope id that names no one place: the shared view of all clients. */
@@ -14,7 +14,7 @@ export const isAllScope = (scope: string): boolean => scope === ALL_SCOPE;
 
 /**
  * Which library to show. What the person chose, if it is still listed; else the last client they
- * used (only while Working on is set; with it off a fresh start is All clients, plan 2026-12-05-files-area, O11);
+ * used (only while Working on is set; with it off a fresh start is All work, plan 2026-12-05-files-area, O11);
  * else the first client. Their own files only when no client exists, so private titles are
  * never on screen unasked. '' when nothing is listed.
  */
@@ -24,11 +24,11 @@ export function pickScope(
   chosen: string,
   workingOn = true,
 ): string {
-  // All clients only while there is a client or shared place to show; a brain with only your own files falls through.
+  // All work only while there is a client or shared place to show; a brain with only your own files falls through.
   if (chosen === ALL_SCOPE && scopes.some((s) => s.kind !== 'personal')) return ALL_SCOPE;
   const listed = (id: string) => scopes.some((s) => s.id === id);
   if (chosen && listed(chosen)) return chosen;
-  // Working on off and nothing chosen: All clients, when there is any client or shared place to show.
+  // Working on off and nothing chosen: All work, when there is any client or shared place to show.
   if (!workingOn && scopes.some((s) => s.kind !== 'personal')) return ALL_SCOPE;
   if (workingOn && lastClient && listed(`client:${lastClient}`)) return `client:${lastClient}`;
   const firstClient = scopes.find((s) => s.kind === 'client');
@@ -40,7 +40,7 @@ type PickerCard = Parameters<typeof chatPlaceOptions>[0] extends readonly (infer
 
 /**
  * The library picker's choices (plan 2026-12-05-files-area, decision 15), in the Working on chip's order and words:
- * "All clients", then each client with its library ("Whole client", shown as the client's name) and its open
+ * "All work", then each client with its library ("Whole client", shown as the client's name) and its open
  * projects ("Client · Project"), then your own files and the shared places under their own headings. A client with
  * no library is left out, and so is a personal project (your own files are one place). `cards` is the masked
  * projects list the chip uses, so a restricted project shows only to those who can see it.
@@ -66,7 +66,7 @@ export function libraryPickerOptions(
   const own = (kind: LibraryScope['kind'], group: string) =>
     scopes.filter((s) => s.kind === kind).map((s) => ({ value: s.id, label: s.name, group }));
   return [
-    { value: ALL_SCOPE, label: 'All clients' },
+    { value: ALL_SCOPE, label: 'All work' },
     ...place,
     ...own('personal', 'My files'),
     ...own('shared', 'Shared'),

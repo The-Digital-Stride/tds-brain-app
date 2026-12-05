@@ -6,7 +6,7 @@ import { ALL_SCOPE } from './library.ts';
 /**
  * The library Images and Documents are showing, shared by both so moving between them stays on one client
  * (Release 2). It follows Working on whenever Working on's client becomes set or changes. Clearing Working on moves
- * it to "All clients" (ALL_SCOPE), unless it is on your own files or a shared place (plan 2026-12-05-files-area,
+ * it to "All work" (ALL_SCOPE), unless it is on your own files or a shared place (plan 2026-12-05-files-area,
  * O11). A scope id ("client:acme", "personal", ALL_SCOPE), or '' until one is chosen.
  */
 let libraryScopeValue = '';

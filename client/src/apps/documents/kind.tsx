@@ -9,6 +9,7 @@ import { DateCell } from '../shared/DateCell.tsx';
 import type { ItemProps, KindSpec } from '../shared/LibraryBrowser.tsx';
 import { ViewButton } from '../shared/parts.tsx';
 import { Thumb } from '../shared/Thumb.tsx';
+import { Tick } from '../shared/Tick.tsx';
 import { TypeBadge, TypeWord } from '../shared/TypeBadge.tsx';
 import { FILE_TYPES, fileTypeOf } from './file-types.ts';
 import { FORMAT_ICONS } from './icons.ts';
@@ -21,22 +22,6 @@ import {
   sortDocs,
   summaryWords,
 } from './library.ts';
-
-/** The checkbox that selects a file (Files: on every tab). Absent when the host has no selection. */
-function Tick({ tick, name }: { tick: ItemProps['tick']; name: string }) {
-  if (!tick) return null;
-  return (
-    <label className="tick-hit lib-tick">
-      <input
-        type="checkbox"
-        className="tick"
-        checked={tick.ticked}
-        aria-label={`Select ${name}`}
-        onChange={tick.onToggle}
-      />
-    </label>
-  );
-}
 
 function metaWords({ item, note }: ItemProps): string {
   // A link card is a shortcut, not a page worth a size (UX review): say what it is.
@@ -161,20 +146,6 @@ export const DOCUMENTS: KindSpec = {
 };
 
 /** A saved link in the Files app: the Links row, with its tick drawn first (the row has none of its own). */
-function LinkItem(p: ItemProps) {
-  return (
-    <LINKS.Item
-      {...p}
-      edit={
-        <>
-          {p.edit}
-          <Tick tick={p.tick} name={p.item.title} />
-        </>
-      }
-    />
-  );
-}
-
 /** The Files app: pictures, documents and links in one browser, each drawn by its own kind (plan 2026-12-05, O5). */
 export const FILES: KindSpec = {
   id: 'files',
@@ -202,7 +173,7 @@ export const FILES: KindSpec = {
   Item: (p) => {
     const type = fileTypeOf(p.item);
     if (type === 'image') return <IMAGES.Item {...p} />;
-    if (type === 'link') return <LinkItem {...p} />;
+    if (type === 'link') return <LINKS.Item {...p} />;
     return p.layout === 'grid' ? <Tile {...p} /> : <Row {...p} />;
   },
 };

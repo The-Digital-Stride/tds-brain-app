@@ -72,11 +72,7 @@
     z-index: 1;
     margin: 0;
   }
-  /* A link row in Files has no tick of its own: the browser's is passed in after it, and sits first. In a grid the
-   row takes the whole line. */
-  .link-row .lib-tick {
-    order: -1;
-  }
+  /* A link row in a grid takes the whole line. */
   .lib[data-layout="grid"] .lib-list > .link-row {
     grid-column: 1 / -1;
   }

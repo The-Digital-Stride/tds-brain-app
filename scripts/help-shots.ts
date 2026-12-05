@@ -584,7 +584,7 @@ const SCENES: Record<string, Scene> = {
 
   async 'files-grid'(page) {
     await openApp(page, 'Files');
-    // Files opens on All clients (Working on is off); this picture is one client's library, with Upload.
+    // Files opens on All work (Working on is off); this picture is one client's library, with Upload.
     const pick = page.getByRole('combobox', { name: 'Library' });
     await pick.click();
     await pick.fill('Acme Heating');
@@ -601,14 +601,14 @@ const SCENES: Record<string, Scene> = {
     await page.locator('.img-tile .tick').first().check();
   },
 
-  // All clients: the one picker set to every client's files, in cards by client, with the rail showing Files.
+  // All work: the one picker set to every client's files, in cards by client, with the rail showing Files.
   async 'files-all'(page) {
     await openApp(page, 'Files');
     const pick = page.getByRole('combobox', { name: 'Library' });
     await pick.click();
-    await pick.fill('All clients');
+    await pick.fill('All work');
     await page
-      .getByRole('option', { name: /^All clients/ })
+      .getByRole('option', { name: /^All work/ })
       .first()
       .click();
     await page.locator('.lib-main .card').first().waitFor();

@@ -2,6 +2,10 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here; for a pull request merged on GitHub, the Release workflow (`.github/workflows/release.yml`) does the same through a small release PR. See `scripts/bump-version.ts`.
 
+## v0.114.0 — 2026-12-05
+
+- **feat**: clearer Working on, calmer top bar and task buttons
+
 ## v0.113.0 — 2026-12-05
 
 - **feat**: merge Images and Documents into one Files area (phase 1)

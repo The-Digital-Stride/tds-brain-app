@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { TimeStatus } from '../../../shared/time-contract.ts';
 import { api } from '../api.ts';
+import { myDay } from '../apps/my-day/store.ts';
+import { Confirm } from '../shell/Confirm.tsx';
 
 /**
  * Settings, General: where TDS Toolbox is (plan 2026-11-28-time-my-day, decision 2). Owners and scouts only; the
@@ -13,6 +15,19 @@ export function ToolboxAddress() {
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   // 'none': this build has no time service (a 404). 'error': it should have, and could not be reached.
   const [failed, setFailed] = useState<'none' | 'error' | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [problem, setProblem] = useState('');
+  const disconnectButton = useRef<HTMLButtonElement>(null);
+  const putBack = useRef(false);
+
+  // Cancelling the Disconnect question puts focus back on the button that asked it.
+  useEffect(() => {
+    if (!asking && putBack.current) {
+      putBack.current = false;
+      disconnectButton.current?.focus();
+    }
+  }, [asking]);
 
   useEffect(() => {
     let live = true;
@@ -49,6 +64,26 @@ export function ToolboxAddress() {
   if (!status) return null;
   const fromEnv = status.address.source === 'env';
 
+  const connected = status.connection.state === 'connected';
+
+  const disconnect = async () => {
+    setAsking(false);
+    setDisconnecting(true);
+    setProblem('');
+    try {
+      const next = await api.timeDisconnect();
+      setStatus(next);
+      // My day and the time controls drop their connected state at once, and My day clears its work items.
+      void myDay.disconnected(next);
+    } catch (err) {
+      setProblem(
+        err instanceof Error && err.message ? err.message : "Couldn't disconnect from Toolbox. Try again.",
+      );
+    } finally {
+      setDisconnecting(false);
+    }
+  };
+
   const save = async () => {
     setBusy(true);
     setMessage(null);
@@ -68,49 +103,92 @@ export function ToolboxAddress() {
   };
 
   return (
-    <div className="setting">
-      <div>
-        <label className="setting-label" htmlFor="toolbox-address">
-          Toolbox address
-        </label>
-        <p className="setting-help" id="toolbox-address-help">
-          {fromEnv
-            ? 'This address is set by TDS_TOOLBOX_URL on this Mac, so it cannot be changed here.'
-            : 'Where TDS Toolbox is, for example https://toolbox.example.com. Changing it disconnects My day.'}
-        </p>
-        {/* The status region is always here and is filled afterwards, so "Saved" is announced. */}
-        <div role="status">
-          {message?.tone === 'ok' ? <p className="setting-help">{message.text}</p> : null}
-        </div>
-        {message?.tone === 'error' ? (
-          <p className="error" role="alert">
-            {message.text}
+    <>
+      <div className="setting">
+        <div>
+          <label className="setting-label" htmlFor="toolbox-address">
+            Toolbox address
+          </label>
+          <p className="setting-help" id="toolbox-address-help">
+            {fromEnv
+              ? 'This address is set by TDS_TOOLBOX_URL on this Mac, so it cannot be changed here.'
+              : 'Where TDS Toolbox is, for example https://toolbox.example.com. Changing it disconnects My day.'}
           </p>
+          {/* The status region is always here and is filled afterwards, so "Saved" is announced. */}
+          <div role="status">
+            {message?.tone === 'ok' ? <p className="setting-help">{message.text}</p> : null}
+          </div>
+          {message?.tone === 'error' ? (
+            <p className="error" role="alert">
+              {message.text}
+            </p>
+          ) : null}
+        </div>
+        <div className="toolbox-address-controls">
+          <input
+            id="toolbox-address"
+            type="url"
+            className="field"
+            autoComplete="off"
+            spellCheck={false}
+            aria-describedby="toolbox-address-help"
+            readOnly={fromEnv}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+          {fromEnv ? null : (
+            <button
+              type="button"
+              className="btn"
+              aria-disabled={busy || undefined}
+              onClick={() => !busy && void save()}
+            >
+              Save address
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="setting">
+        <div>
+          <p className="setting-label" id="toolbox-connection">
+            Toolbox connection
+          </p>
+          <p className="setting-help">
+            {connected ? 'Connected to Toolbox.' : 'Not connected. Connect from My day.'}
+          </p>
+          {problem ? (
+            <p className="error" role="alert">
+              {problem}
+            </p>
+          ) : null}
+        </div>
+        {connected ? (
+          asking ? (
+            <Confirm
+              label="Disconnect from Toolbox"
+              text="Disconnect from Toolbox? Your days stay on this Mac."
+              action="Disconnect"
+              variant="danger"
+              busy={false}
+              onConfirm={() => void disconnect()}
+              onCancel={() => {
+                putBack.current = true;
+                setAsking(false);
+              }}
+            />
+          ) : (
+            <button
+              ref={disconnectButton}
+              type="button"
+              className="btn"
+              aria-disabled={disconnecting || undefined}
+              onClick={() => !disconnecting && setAsking(true)}
+            >
+              Disconnect
+            </button>
+          )
         ) : null}
       </div>
-      <div className="toolbox-address-controls">
-        <input
-          id="toolbox-address"
-          type="url"
-          className="field"
-          autoComplete="off"
-          spellCheck={false}
-          aria-describedby="toolbox-address-help"
-          readOnly={fromEnv}
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-        />
-        {fromEnv ? null : (
-          <button
-            type="button"
-            className="btn"
-            aria-disabled={busy || undefined}
-            onClick={() => !busy && void save()}
-          >
-            Save address
-          </button>
-        )}
-      </div>
-    </div>
+    </>
   );
 }

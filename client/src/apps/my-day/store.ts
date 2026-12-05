@@ -275,12 +275,16 @@ export const myDay = {
   async disconnect(): Promise<void> {
     set({ notice: null });
     try {
-      const status = await api.timeDisconnect();
-      set({ status, workItems: [], workItemsStale: false, workItemsFetchedAt: null, connectUrl: null });
-      if (state.date) await myDay.loadDay(state.date);
+      await myDay.disconnected(await api.timeDisconnect());
     } catch (err) {
       set({ notice: { tone: 'error', text: failureText(err) } });
     }
+  },
+
+  /** After Toolbox was disconnected elsewhere (Settings): the same clearing as Disconnect here, then the day reloads. */
+  async disconnected(status: TimeStatus): Promise<void> {
+    set({ status, workItems: [], workItemsStale: false, workItemsFetchedAt: null, connectUrl: null });
+    if (state.date) await myDay.loadDay(state.date);
   },
 
   setStatus: (status: TimeStatus) => set({ status }),

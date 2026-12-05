@@ -27,7 +27,7 @@ A chat you start from a project opens beside the project's page. You stay in the
 2. Check **Chat for** (1). It is filled in with this project, and reads "Client · Project".
 3. Type your message and press **Send**. The reply appears above, in the same place.
 4. Press **Open full screen** (2) for more room. Your message and **Chat for** go with you.
-5. Press **Hide chat** (3) to close it. A chat you have sent keeps running. The project's [**Chats** tab](help:project-chat-list) lists it.
+5. Press **Hide chat** (3) to close it. In the full-screen chat, press the client by its title for **Open project**. A chat you have sent keeps running. The project's [**Chats** tab](help:project-chat-list) lists it.
 
 ![A new chat open beside a project, with Chat for already filled in.](images/project-chat.webp)
 
@@ -44,7 +44,6 @@ To finish a message later, leave the chat. When Cortex asks about your text, pre
 - A saved message keeps its project and client. It stays until you send it, discard it or clear the box.
 - It is kept in this browser, for you only. Attached files can't be saved.
 - On a task's chat button, point at it to see **Open saved message**.
-- Changing tab inside the project keeps the chat and your text.
 - Pick another client or project in **Chat for** and the chat is filed there instead.
 - On a narrow window the chat sits over the page, not beside it.
 - A project's chat doesn't change **Working on**.

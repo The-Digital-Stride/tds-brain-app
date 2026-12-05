@@ -248,7 +248,10 @@ describe('the left dock', () => {
     await screen.findByRole('heading', { level: 1, name: 'Report check' });
     chatEvent(1, { type: 'state', state: 'working' });
 
-    const chats = railButton(/^Chats/);
+    // The chat's bar also has a "Chats" lead button now, so the rail's own is found by its class.
+    const chats = screen
+      .getAllByRole('button', { name: /^Chats/ })
+      .find((b) => b.classList.contains('rail-item')) as HTMLElement;
     openWithClick(chats);
     expect(chats.getAttribute('aria-expanded')).toBe('true');
 

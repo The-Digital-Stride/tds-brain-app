@@ -5,7 +5,10 @@ import type { ProjectCard, ProjectList as ProjectListData } from '../../../../sh
 import { Icon } from '../../shell/Icon.tsx';
 import { RestrictedBadge } from '../../shell/RestrictedBadge.tsx';
 import { Seg } from '../../shell/Seg.tsx';
-import { useWorkingOn } from '../../state/working-on.ts';
+import { ShowAllLine } from '../../shell/WorkingOnLine.tsx';
+import { clientSlugOf } from '../../state/client-choice.ts';
+import { useShowAll } from '../../state/place-fit.ts';
+import { useWorkingOn, workingOnLabel } from '../../state/working-on.ts';
 import {
   ARCHIVED,
   didYouMean,
@@ -26,9 +29,14 @@ import {
 import { useProjectChange } from './useChange.ts';
 
 const VIEWS: { value: 'all' | 'mine'; label: string }[] = [
-  { value: 'all', label: 'All projects' },
+  { value: 'all', label: 'Everyone' },
   { value: 'mine', label: 'Mine' },
 ];
+
+/** In Working on's client ('' = My projects, the personal ones)? */
+function inScope(c: ProjectCard, slug: string | null): boolean {
+  return slug === '' ? c.space === 'personal' || c.client === null : c.client === slug;
+}
 
 function Select({
   label,
@@ -102,15 +110,37 @@ export function ProjectListView({
   /** The primary action (New project): last in the tools row, at the right end. */
   action?: ReactNode;
 }) {
-  const working = useWorkingOn();
+  const working = useWorkingOn(clients);
+  const [showAll] = useShowAll('projects');
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  const shown = useMemo(() => filterProjects(data.projects, filters, me), [data.projects, filters, me]);
+  // Working on narrows first (a project means its client's projects; My projects means the personal ones), then
+  // Mine, the filters and the search. Show all lifts it until Working on changes.
+  const slug = working.active ? (clientSlugOf(working.on.client) ?? '') : null;
+  const narrowing = slug !== null && !showAll;
+  const scope = useMemo(
+    () => (narrowing ? data.projects.filter((c) => inScope(c, slug)) : data.projects),
+    [data.projects, narrowing, slug],
+  );
+  const shown = useMemo(() => filterProjects(scope, filters, me), [scope, filters, me]);
+  // Matches of the current filters and search that narrowing hides: what Show all would add.
+  const elsewhere = useMemo(
+    () =>
+      slug === null
+        ? 0
+        : filterProjects(
+            data.projects.filter((c) => !inScope(c, slug)),
+            filters,
+            me,
+          ).length,
+    [data.projects, slug, filters, me],
+  );
+  const clientName = workingOnLabel({ client: working.on.client, project: '' }, clients);
   const groups = useMemo(() => groupProjects(shown, clients), [shown, clients]);
   const owners = useMemo(() => ownersIn(data.projects), [data.projects]);
   const services = useMemo(() => servicesIn(data.projects), [data.projects]);
   // Decision 12: archived projects sit outside the count and the empty state; the Archived filter shows them.
-  const live = useMemo(() => data.projects.filter((c) => !c.archived), [data.projects]);
-  const archivedCount = data.projects.length - live.length;
+  const live = useMemo(() => scope.filter((c) => !c.archived), [scope]);
+  const archivedCount = scope.length - live.length;
   const cardless = useMemo(() => live.filter(needsCard).length, [live]);
   const change = useProjectChange();
   const [codesBusy, setCodesBusy] = useState(false);
@@ -120,8 +150,8 @@ export function ProjectListView({
   const codeless = live.filter((c) => c.refState === 'missing').length;
   const canGiveCodes = data.canRefAll === true && data.canChange && codeless > 0;
   const guesses = useMemo(
-    () => (shown.length === 0 && filters.query ? didYouMean(filters.query, data.projects) : []),
-    [shown.length, filters.query, data.projects],
+    () => (shown.length === 0 && filters.query ? didYouMean(filters.query, scope) : []),
+    [shown.length, filters.query, scope],
   );
   const giveCodes = async () => {
     if (codesBusy) return;
@@ -248,9 +278,23 @@ export function ProjectListView({
         </p>
         {action}
       </div>
+      {slug !== null ? (
+        <ShowAllLine
+          place="projects"
+          variant="library"
+          noun="projects"
+          label={clientName}
+          extra={elsewhere > 0 ? `, ${elsewhere} more elsewhere` : ''}
+          anyHidden={elsewhere > 0}
+        />
+      ) : null}
       {live.length === 0 && filters.status !== ARCHIVED ? (
         <p className="proj-note">
-          No projects yet. Use New project to add the first one.
+          {narrowing
+            ? slug === ''
+              ? 'You have no personal projects yet.'
+              : `No projects for ${clientName} yet.`
+            : 'No projects yet. Use New project to add the first one.'}
           {archivedCount > 0 ? (
             <>
               {' '}

@@ -97,7 +97,7 @@ vi.mock('../state/projects.ts', async (orig) => ({
 }));
 
 const { saveChatRequest, savingChat } = await import('../state/save-chat-request.ts');
-const { projectPageRequest } = await import('../state/client-choice.ts');
+const { projectChoice, projectPageRequest, setChoice } = await import('../state/client-choice.ts');
 const { pickOption } = await import('../test/pick.ts');
 const { ChatView } = await import('./Chat.tsx');
 const { ShellProvider, useShell } = await import('../shell/ShellProvider.tsx');
@@ -719,7 +719,7 @@ describe('the chat keeps its "Client · Project" label after Send (plan 2026-12-
       },
     ],
   };
-  const chip = () => document.querySelector('.sheet-bar .chip')?.textContent ?? null;
+  const chip = () => document.querySelector('.sheet-bar .chat-tag')?.textContent ?? null;
 
   it('the full-screen bar says client and project, with the full words in the tooltip', () => {
     h.chat = chatState('idle');
@@ -728,7 +728,7 @@ describe('the chat keeps its "Client · Project" label after Send (plan 2026-12-
     h.projects = projects;
     render(sheet());
     expect(chip()).toBe('Acme Heating · Site rebuild');
-    expect(document.querySelector('.sheet-bar .chip')?.getAttribute('data-tip')).toBe(
+    expect(document.querySelector('.sheet-bar .chat-tag')?.getAttribute('title')).toBe(
       'Acme Heating · Site rebuild',
     );
   });
@@ -861,5 +861,104 @@ describe('Save to project', () => {
     fireEvent.click(save() as HTMLElement);
     expect(screen.queryByLabelText('Save to')).toBeNull();
     expect(saveChatRequest.get()).toEqual({ key: 'acme/seo', chat: SDK, title: 'T' });
+  });
+});
+
+describe('the chat bar: place tag, End chat and the Chats lead (top bar plan, decisions 3, 8 and O6)', () => {
+  const projects = {
+    canChange: true,
+    canSaveChat: false,
+    projects: [
+      {
+        key: 'acme/site',
+        title: 'Site rebuild',
+        slug: 'site',
+        client: 'acme',
+        space: 'client',
+        card: 'ok',
+        archived: false,
+      },
+    ],
+  };
+  const open = () => fireEvent.click(document.querySelector('.sheet-bar .chat-tag') as HTMLElement);
+
+  beforeEach(() => {
+    h.chat = chatState('idle');
+    h.live.client = 'acme';
+    h.live.project = 'acme/site';
+    h.projects = projects;
+    setChoice({ client: '', project: '' });
+    h.openView.mockClear();
+  });
+
+  it('puts the tag inside the title group, right after the h1', () => {
+    render(sheet());
+    const h1 = screen.getByRole('heading', { level: 1 });
+    // The tag's button sits in the menu's wrapper, which is the h1's next sibling.
+    expect(h1.nextElementSibling?.querySelector('.chat-tag')).toBeTruthy();
+  });
+
+  it('is a menu button with Work on and Open project even while Working on is off', () => {
+    render(sheet());
+    const tag = document.querySelector('.sheet-bar .chat-tag') as HTMLElement;
+    expect(tag.tagName).toBe('BUTTON');
+    expect(tag.hasAttribute('data-match')).toBe(false);
+    open();
+    const items = screen.getAllByRole('menuitem').map((m) => m.textContent);
+    expect(items).toEqual(['Work on Acme Heating · Site rebuild', 'Open project']);
+  });
+
+  it('Work on sets Working on to the chat place; Open project opens the project page', () => {
+    render(sheet());
+    open();
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Work on/ }));
+    expect(projectChoice.get()).toEqual({ client: 'client:acme', project: 'acme/site' });
+    expect(document.querySelector('.sheet-bar .chat-tag')?.getAttribute('data-match')).toBe('true');
+    open();
+    // Already working on this place: only Open project is left.
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Open project']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open project' }));
+    expect(projectPageRequest.get()).toBe('acme/site');
+    expect(h.openView).toHaveBeenCalledWith('app:projects');
+    projectPageRequest.set('');
+  });
+
+  it('a client-only chat offers Work on the client and no Open project; another client leaves no wash', () => {
+    h.live.project = undefined;
+    setChoice({ client: 'client:beta', project: '' });
+    render(sheet());
+    expect(document.querySelector('.sheet-bar .chat-tag')?.hasAttribute('data-match')).toBe(false);
+    open();
+    expect(screen.getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Work on Acme Heating']);
+    fireEvent.click(screen.getByRole('menuitem'));
+    expect(projectChoice.get()).toEqual({ client: 'client:acme', project: '' });
+  });
+
+  it('End chat is a labelled standard button', () => {
+    render(sheet());
+    const end = screen.getByRole('button', { name: 'End chat' });
+    expect(end.classList.contains('btn')).toBe(true);
+    expect(end.classList.contains('icon-btn')).toBe(false);
+    expect(end.textContent).toBe('End chat');
+  });
+
+  it('the Chats lead is a button that opens the Chats drawer, never closes it, and focuses its heading', async () => {
+    render(
+      <ShellProvider>
+        <ChatView />
+        <ShellProbe />
+        <aside className="dock-panel" aria-label="Chats">
+          <header className="panel-head">
+            <h2 tabIndex={-1}>Chats</h2>
+          </header>
+        </aside>
+      </ShellProvider>,
+    );
+    const lead = screen.getByRole('button', { name: 'Chats' });
+    fireEvent.click(lead);
+    await waitFor(() => expect(probed.shell?.state.drawer).toBe('chats'));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Chats' })));
+    fireEvent.click(lead);
+    expect(probed.shell?.state.drawer).toBe('chats');
   });
 });

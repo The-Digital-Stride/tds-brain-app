@@ -365,6 +365,9 @@ export type KeyAction = (e: KeyLike, ctx: KeyContext) => ShellAction | null;
 // ── Icons ──────────────────────────────────────────────────────────────────────────────────────
 
 export type IconName =
+  | 'target'
+  | 'fold'
+  | 'unfold'
   | 'end'
   | 'expand'
   | 'home'
@@ -478,6 +481,10 @@ export interface DockProps {
 export interface SheetBarProps {
   title: string;
   crumb?: string;
+  /** Given with `crumb`, the lead word is a button that runs this (Chats opens the Chats drawer). */
+  onCrumb?: () => void;
+  /** Sits right after the title inside the crumb (a chat's place tag). */
+  titleEnd?: ReactNode;
   /** Screen-reader-only text added after the title inside the h1; the `title` attribute carries both. */
   titleHidden?: string;
   /** The right panel's toggle label ("Files and details"). Given, the toggle sits last: top right. */

@@ -5,6 +5,7 @@ import {
   askedStatusLine,
   changeLine,
   chatsRailLabel,
+  handoverFact,
   handoverLine,
   handoverMeta,
   initials,
@@ -259,6 +260,21 @@ describe('handover words', () => {
     expect(handoverLine(h({ via: 'Workbench' }), 'sam-example')).toBe(
       'Passed to you by Ben McAdam, 12 Nov (Workbench)',
     );
+  });
+  it('words the facts row: "Passed to you by", then the name and date, with no repeated words or own app name', () => {
+    expect(handoverFact(h(), 'sam-example')).toEqual({
+      label: 'Passed to you by',
+      value: 'Ben McAdam, 12 Nov',
+    });
+    expect(handoverFact(h({ via: 'TDS Brain App' }), 'sam-example')?.value).toBe('Ben McAdam, 12 Nov');
+    expect(handoverFact(h({ via: 'Workbench' }), 'sam-example')?.value).toBe(
+      'Ben McAdam, 12 Nov (Workbench)',
+    );
+    expect(handoverFact(h({ source: 'history', via: null }), 'sam-example')).toEqual({
+      label: 'From',
+      value: 'Ben McAdam (git history), 12 Nov',
+    });
+    expect(handoverFact(h({}, null), 'sam-example')).toBeNull();
   });
   it('words the editor line', () => {
     expect(handoverLine(h(), 'sam-example')).toBe('Passed to you by Ben McAdam, 12 Nov (TDS Cortex)');

@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TidyList } from '../../../../shared/projects-contract.ts';
-import { card, projectList } from './testing.ts';
+import { card, pressProjectsCrumb, projectList } from './testing.ts';
 
 const store = vi.hoisted(() => ({
   newChat: vi.fn(),
@@ -56,6 +56,7 @@ const { ProjectTodos } = await import('./ProjectTodos.tsx');
 const { projectsStore } = await import('../../state/projects.ts');
 const { keptDrafts } = await import('../../state/kept-drafts.ts');
 const { projectChoice, setChoice } = await import('../../state/client-choice.ts');
+const { showAllStore } = await import('../../state/place-fit.ts');
 
 const SKY = card({ slug: 'site', title: 'Sky site', owner: 'someone' });
 const ACME = card({ slug: 'boiler', client: 'acme', title: 'Boiler leads', owner: 'me' });
@@ -132,6 +133,7 @@ describe('Working on, from the list and the project page', () => {
 
   it('opening a project makes it Working on, replacing another project', async () => {
     projectChoice.set('acme/boiler');
+    showAllStore.set('projects', true);
     await show(projectList([SKY, ACME]));
     expect(projectChoice.get().project).toBe('acme/boiler');
     fireEvent.click(screen.getByRole('button', { name: /Sky site/ }));
@@ -155,6 +157,67 @@ describe('Working on, from the list and the project page', () => {
     fireEvent.click(work);
     expect(projectChoice.get().project).toBe('skyseal/site');
     projectChoice.set('');
+  });
+});
+
+describe('Projects follows Working on', () => {
+  const lineText = () => document.querySelector('.lib-working-on')?.textContent ?? '';
+
+  it('narrows to the client first, counts the rest, and Show all / Back switch it', async () => {
+    setChoice({ client: 'client:acme', project: '' });
+    await show(projectList([SKY, PERSONAL, ACME, MINE_TEAM]));
+    expect(screen.getByRole('button', { name: /Boiler leads/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Sky site/ })).toBeNull();
+    expect(lineText()).toBe('Acme Heating only, 2 more elsewhere · Show all');
+    expect(screen.getByText('2 of 2 projects')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all projects' }));
+    expect(lineText()).toBe('Showing all projects · Back to Acme Heating');
+    expect(screen.getByRole('button', { name: /Sky site/ })).toBeTruthy();
+    expect(screen.getByText('4 of 4 projects')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Acme Heating' }));
+    expect(screen.queryByRole('button', { name: /Sky site/ })).toBeNull();
+  });
+
+  it('a project means its client; the elsewhere count follows Mine, filters and search', async () => {
+    projectChoice.set('acme/boiler');
+    const skyMine = card({ slug: 'm', title: 'Sky mine', owner: 'me' });
+    await show(projectList([SKY, skyMine, ACME]));
+    expect(lineText()).toBe('Acme Heating only, 2 more elsewhere · Show all');
+    fireEvent.click(screen.getByRole('radio', { name: 'Mine' }));
+    expect(lineText()).toBe('Acme Heating only, 1 more elsewhere · Show all');
+    fireEvent.change(screen.getByLabelText('Search projects'), { target: { value: 'nothing here' } });
+    expect(lineText()).toBe('Acme Heating only');
+    expect(screen.queryByRole('button', { name: 'Show all projects' })).toBeNull();
+  });
+
+  it('says so when the client has no projects yet, and still offers Show all', async () => {
+    setChoice({ client: 'client:acme', project: '' });
+    await show(projectList([SKY]));
+    expect(screen.getByText('No projects for Acme Heating yet.')).toBeTruthy();
+    expect(lineText()).toBe('Acme Heating only, 1 more elsewhere · Show all');
+  });
+
+  it('shows everything, with no line, while Working on is off', async () => {
+    await show(projectList([SKY, ACME]));
+    expect(document.querySelector('.lib-working-on')).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Everyone' })).toBeTruthy();
+    expect(screen.getByText('2 of 2 projects')).toBeTruthy();
+  });
+
+  it('My projects narrows to the personal projects', async () => {
+    setChoice({ client: 'personal', project: '' });
+    await show(projectList([SKY, PERSONAL]));
+    expect(screen.getByRole('button', { name: /Taxes/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Sky site/ })).toBeNull();
+    expect(lineText()).toBe('My projects only, 1 more elsewhere · Show all');
+  });
+
+  it('the project page is not narrowed', async () => {
+    setChoice({ client: 'client:acme', project: '' });
+    await show(projectList([SKY, ACME]));
+    showAllStore.set('projects', true);
+    fireEvent.click(await screen.findByRole('button', { name: /Sky site/ }));
+    expect(await screen.findByRole('heading', { level: 2, name: /Sky site/ })).toBeTruthy();
   });
 });
 
@@ -236,7 +299,7 @@ describe('notices on a project', () => {
     fireEvent.click(screen.getByRole('button', { name: /Bare/ }));
     expect(screen.getByRole('button', { name: 'Add a card' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
+    pressProjectsCrumb();
     // Archived projects are off the list until the Archived filter is chosen.
     fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'archived' } });
     fireEvent.click(screen.getByRole('button', { name: /Gone/ }));

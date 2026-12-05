@@ -67,6 +67,7 @@ export function ShowAllLine({
   title,
   extra = '',
   anyHidden = true,
+  variant,
 }: {
   place: ShowAllPlace;
   /** What the place lists, plural: "meetings", "chats". */
@@ -79,10 +80,13 @@ export function ShowAllLine({
   extra?: string;
   /** False when narrowing hides nothing: the line keeps its words and loses the Show all button. */
   anyHidden?: boolean;
+  /** `library` for the libraries' own markup (Projects); the default is a card hint. */
+  variant?: 'card' | 'library';
 }): ReactNode {
   const [all, setAll] = useShowAll(place);
   return all ? (
     <WorkingOnLine
+      variant={variant}
       text={`Showing all ${noun}`}
       action={{
         label: `Back to ${title ?? label}`,
@@ -92,6 +96,7 @@ export function ShowAllLine({
     />
   ) : (
     <WorkingOnLine
+      variant={variant}
       text={`${label} only${extra}`}
       action={
         anyHidden ? { label: 'Show all', name: `Show all ${noun}`, onClick: () => setAll(true) } : undefined

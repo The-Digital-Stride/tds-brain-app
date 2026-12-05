@@ -33,6 +33,7 @@ import { Tooltips } from './shell/Tooltips.tsx';
 import { FULL_WIDTH_AT, useLayerWidth } from './shell/useLayerWidth.ts';
 import { initialChatState, pendingCard } from './state/chat-reducer.ts';
 import { useJustKept } from './state/kept-drafts.ts';
+import { useSheetCrumb } from './state/sheet-crumb.ts';
 import { StoreProvider, useStore, useToolSnapshot } from './store.tsx';
 import { TimerBar, TimerStatus } from './time/TimerBar.tsx';
 import { useAdsPreload } from './tools/ad-manager/use-ads-preload.ts';
@@ -80,6 +81,8 @@ const DRAWER_BODIES: Record<DrawerName, ComponentType> = {
 function SheetContent() {
   const { view, activeChat, boot } = useStore();
   const snap = useToolSnapshot();
+  // A project page registers "Projects / {title}" for the bar (state/sheet-crumb.ts); no other page does.
+  const pageCrumb = useSheetCrumb();
   if (view === 'guide') {
     // Whoever helpVisible turns away (nobody, since 2026-11-15) lands on Home.
     if (!helpVisible(boot?.identity.role ?? 'unknown')) return <Home />;
@@ -116,7 +119,12 @@ function SheetContent() {
     if (!app) return <Home />;
     return (
       <>
-        <SheetBar title={app.title} panel={app.Panel ? (app.panelLabel ?? app.title) : undefined}>
+        <SheetBar
+          title={app.id === 'projects' && pageCrumb ? pageCrumb.title : app.title}
+          crumb={app.id === 'projects' && pageCrumb ? pageCrumb.lead : undefined}
+          onCrumb={app.id === 'projects' && pageCrumb ? pageCrumb.onLead : undefined}
+          panel={app.Panel ? (app.panelLabel ?? app.title) : undefined}
+        >
           {app.BarActions ? (
             <Suspense fallback={null}>
               <app.BarActions />
@@ -244,6 +252,8 @@ function Shell() {
                 actions={
                   <>
                     {drawer === 'chats' ? <HelpLink page="chats-drawer" /> : null}
+                    {/* The Tasks drawer portals its Collapse/Open all sections icon button in here (TodosDrawer). */}
+                    {drawer === 'todos' ? <span id="todo-dock-actions" className="dock-action-slot" /> : null}
                     {drawer === 'todos' ? <HelpLink page="todos" /> : null}
                     {drawer === 'skills' ? <HelpLink page="skills" /> : null}
                     {drawer === 'section' ? <HelpLink page="workbench" /> : null}

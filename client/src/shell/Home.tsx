@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   attentionFor,
   type LibraryItemsResponse,
@@ -50,7 +50,7 @@ import { UrgentBadge } from './UrgentBadge.tsx';
 import { useCardOrder } from './useCardOrder.tsx';
 import { useHomeShortcuts } from './useHomeShortcuts.ts';
 import { WhatsNewCard } from './WhatsNewCard.tsx';
-import { ShowAllLine, WorkingOnLine } from './WorkingOnLine.tsx';
+import { ShowAllLine } from './WorkingOnLine.tsx';
 import { changeLine, placeName, STATE_WORDS, starterSkills, updateWhen, whenWords } from './words.ts';
 
 /** Meta line parts, e.g. "overdue by 2 days", "Acme Heating". Joined with ", " in the text; only the overdue part is late. */
@@ -355,25 +355,9 @@ export function Home() {
   );
   if (!boot) return null;
 
-  // The cards Working on narrows say so, and offer to clear it (a hint under the card head). Nothing until a
-  // project's title is known: no placeholder name to read out. Clear is the chip's ✕, which announces it.
+  // Working on narrows these cards; the chip in the bar says so, so the cards carry no line of their own (only the
+  // Meetings and Recent chats cards keep a "Show all" line).
   const nameKnown = workingOnNameKnown(w.on, projectList?.projects);
-  const clearWorkingOn = (e: MouseEvent<HTMLButtonElement>) => {
-    const card = e.currentTarget.closest('.card');
-    const all = Array.from(card?.querySelectorAll('button') ?? []).find((b) =>
-      /^All /.test(b.textContent ?? ''),
-    );
-    all?.focus();
-    w.clear();
-  };
-  const narrowedLineFor = (urgentOutside: boolean) =>
-    w.active && nameKnown ? (
-      <WorkingOnLine
-        text={`${w.label} only${urgentOutside ? ', plus urgent tasks' : ''}`}
-        action={{ label: 'Clear', name: `Clear ${w.label}`, onClick: clearWorkingOn }}
-      />
-    ) : null;
-  const narrowedLine = narrowedLineFor(false);
   /** The noun an empty narrowed card names: "project" for a project, "client" for a client alone. */
   const narrowedNoun = project ? 'project' : 'client';
 
@@ -554,7 +538,6 @@ export function Home() {
             {c.all}
           </button>
         </div>
-        {narrowedLine}
         {rows.length === 0 &&
         (c.list.failed || (c.list.files !== null && !c.list.waiting && !c.list.complete)) ? (
           <StateNote kind="error">Couldn't load {c.title.toLowerCase()}.</StateNote>
@@ -760,7 +743,6 @@ export function Home() {
                         All tasks
                       </button>
                     </div>
-                    {narrowedLineFor(pinnedTodoRows.some((t) => outsideOf(t) !== null))}
                     {!todos ? (
                       <StateNote kind="loading" />
                     ) : pinnedTodoRows.length === 0 ? (
@@ -845,7 +827,6 @@ export function Home() {
                         All tasks
                       </button>
                     </div>
-                    {narrowedLine}
                     {!todos ? (
                       <StateNote kind="loading" />
                     ) : updateRows.length === 0 ? (
@@ -910,7 +891,6 @@ export function Home() {
                         All tasks
                       </button>
                     </div>
-                    {narrowedLineFor(recentTodoRows.some((t) => outsideOf(t) !== null))}
                     {!todos ? (
                       <StateNote kind="loading" />
                     ) : recentTodoRows.length === 0 ? (
@@ -1154,7 +1134,6 @@ export function Home() {
                         All files
                       </button>
                     </div>
-                    {narrowedLine}
                     {pinnedFiles === null && filesFailed ? (
                       <StateNote kind="error">Couldn't load your pinned files.</StateNote>
                     ) : pinnedFiles === null ? (

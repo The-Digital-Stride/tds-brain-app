@@ -10,7 +10,9 @@ import type {
 } from '../../../shared/contract.ts';
 import { lookedMark, type TodoLooked } from '../../../shared/todo-changes.ts';
 import type { TodoUpdate } from '../../../shared/todo-updates-contract.ts';
+import { myDay } from '../apps/my-day/store.ts';
 import type { HeldTodo } from '../store.tsx';
+import { time } from '../time/store.ts';
 import type { ShellApi } from './contract.ts';
 
 // The real shell (its reducer, its guard for unsaved changes, its keys) with the real drawer and panel. Only the
@@ -148,6 +150,11 @@ const press = (key: string, init: KeyboardEventInit = {}) =>
   fireEvent.keyDown(document.body, { key, ...init });
 const heading = () => within(screen.getByRole('dialog')).getByRole('heading', { level: 2 }).textContent;
 const edit = () => fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+/** A row of the More actions menu: opens the menu, then presses the row. */
+const more = (name: string) => {
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  fireEvent.click(screen.getByRole('menuitem', { name }));
+};
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
@@ -343,10 +350,11 @@ describe('editing and saving', () => {
     expect(api.state.todoPanel).toMatchObject({ key: 'a.md', mode: 'read' });
   });
 
-  it('Delete is a standard button (it has an Undo), and the header runs star, previous, next, close', async () => {
+  it('Delete is a neutral menu row (it has an Undo), and the header runs star, previous, next, close', async () => {
     mount();
     const panel = await open('Second');
-    expect(within(panel).getByRole('button', { name: 'Delete' }).getAttribute('data-variant')).toBeNull();
+    fireEvent.click(within(panel).getByRole('button', { name: 'More actions' }));
+    expect(within(panel).getByRole('menuitem', { name: 'Delete' }).getAttribute('data-variant')).toBeNull();
     const head = panel.querySelector('.todo-head') as HTMLElement;
     const labels = [...head.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
     expect(labels).toEqual(['Pin: Second', 'Previous task', 'Next task', 'Close task']);
@@ -600,11 +608,10 @@ describe('unsaved changes', () => {
     expect(api.state.todoPanel).toBeNull();
   });
 
-  it('Mark as done and Delete close the panel without asking, and hold the change', async () => {
+  it('Delete closes the panel without asking, and holds the change', async () => {
     mount();
     await open('First');
-    edit();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    more('Delete');
     expect(screen.queryByText('Discard your changes?')).toBeNull();
     expect(holdTodo).toHaveBeenCalledWith(expect.objectContaining({ todoId: 'a.md', kind: 'delete' }));
     expect(api.state.todoPanel).toBeNull();
@@ -722,12 +729,17 @@ describe('nothing is lost without asking', () => {
   };
   const asked = () => screen.queryByText('Discard your changes?') !== null;
 
-  it('Start a chat asks first when the draft is unsaved, and starts nothing', async () => {
-    await dirty();
+  it('Start a chat asks first when an update is typed and not sent, and starts nothing', async () => {
+    setStore('on', three());
+    const s = store.current as { todos: TodoList };
+    s.todos = { ...s.todos, canUpdate: true };
+    mount();
+    await open('First');
+    fireEvent.change(screen.getByLabelText('Add an update'), { target: { value: 'Half a thought' } });
     fireEvent.click(screen.getByRole('button', { name: 'Start a chat' }));
     expect(asked()).toBe(true);
     expect(newChat).not.toHaveBeenCalled();
-    expect(api.state.todoPanel).toMatchObject({ key: 'a.md', mode: 'edit' });
+    expect(api.state.todoPanel).toMatchObject({ key: 'a.md', mode: 'read' });
   });
 
   it('a search that reopens the task being edited, in reading mode, asks first', async () => {
@@ -1153,7 +1165,7 @@ describe('updates and hand back', () => {
     mount();
     await open('First');
     fireEvent.change(screen.getByLabelText('Add an update'), { target: { value: 'Rang the client.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add an update' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add update' }));
     await waitFor(() =>
       expect(changeTodos).toHaveBeenCalledWith([{ kind: 'update', id: 'a.md', text: 'Rang the client.' }]),
     );
@@ -1166,17 +1178,17 @@ describe('updates and hand back', () => {
     mount();
     await open('First');
     fireEvent.change(screen.getByLabelText('Add an update'), { target: { value: 'Keep this' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add an update' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add update' }));
     expect(await screen.findByText("Your update wasn't added. Nope.")).toBeTruthy();
     expect((screen.getByLabelText('Add an update') as HTMLTextAreaElement).value).toBe('Keep this');
   });
 
-  it('"Add an update and mark as done" holds one tick that carries the update', async () => {
+  it('Mark as done holds one tick that carries the typed update', async () => {
     withUpdates([todo('a.md', 'First')]);
     mount();
     await open('First');
     fireEvent.change(screen.getByLabelText('Add an update'), { target: { value: 'Finished it.' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add an update and mark as done' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as done' }));
     expect(holdTodo).toHaveBeenCalledWith(
       expect.objectContaining({ todoId: 'a.md', kind: 'tick', note: 'Finished it.' }),
     );
@@ -1207,7 +1219,7 @@ describe('updates and hand back', () => {
       withUpdates([todo('a.md', 'First', { handover: handover() })]);
       mount();
       await open('First');
-      fireEvent.click(screen.getByRole('button', { name: 'Hand back to Ben' }));
+      more('Hand back to Ben');
       fireEvent.change(screen.getByLabelText('Note for Ben (optional)'), {
         target: { value: 'Over to you for the signing.' },
       });
@@ -1233,7 +1245,7 @@ describe('updates and hand back', () => {
       withUpdates([todo('a.md', 'First', { createdBy: 'ben-mcadam' })]);
       mount();
       await open('First');
-      fireEvent.click(screen.getByRole('button', { name: 'Hand back to Ben' }));
+      more('Hand back to Ben');
       fireEvent.click(screen.getByRole('button', { name: 'Hand back' }));
       expect(holdTodo).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1246,7 +1258,7 @@ describe('updates and hand back', () => {
       withUpdates([todo('a.md', 'First', { createdBy: 'ben-mcadam' })]);
       mount();
       await open('First');
-      fireEvent.click(screen.getByRole('button', { name: 'Hand back to Ben' }));
+      more('Hand back to Ben');
       const form = screen.getByRole('form', { name: 'Hand back to Ben' });
       fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
       expect(screen.queryByRole('form', { name: 'Hand back to Ben' })).toBeNull();
@@ -1303,7 +1315,7 @@ describe('updates and hand back', () => {
       const view = mount();
       await open('First');
       typeUpdate('Over to you.');
-      fireEvent.click(screen.getByRole('button', { name: 'Hand back to Ben' }));
+      more('Hand back to Ben');
       const noteBox = screen.getByLabelText('Note for Ben (optional)') as HTMLTextAreaElement;
       expect(noteBox.value).toBe('Over to you.');
       // Edited before sending.
@@ -1329,7 +1341,7 @@ describe('updates and hand back', () => {
       const view = mount();
       await open('First');
       typeUpdate('Over to you.');
-      fireEvent.click(screen.getByRole('button', { name: 'Hand back to Ben' }));
+      more('Hand back to Ben');
       fireEvent.click(screen.getByRole('button', { name: 'Hand back' }));
       const held = holdTodo.mock.calls[0]?.[0] as HeldTodo;
       // The send failed: the change leaves the held list and the store names the task.
@@ -1346,7 +1358,7 @@ describe('updates and hand back', () => {
       mount();
       await open('First');
       typeUpdate('Not sent yet');
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      more('Delete');
       expect(screen.getByText('Discard your changes?')).toBeTruthy();
       expect(holdTodo).not.toHaveBeenCalled();
     });
@@ -1356,7 +1368,7 @@ describe('updates and hand back', () => {
       mount();
       await open('First');
       typeUpdate('Not sent yet');
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      more('Delete');
       expect(holdTodo).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
       expect(holdTodo).toHaveBeenCalledTimes(1);
@@ -1369,7 +1381,7 @@ describe('updates and hand back', () => {
       mount();
       await open('First');
       typeUpdate('Not sent yet');
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      more('Delete');
       fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
       // Closing the panel by another way asks again, and discarding that only closes.
       fireEvent.click(screen.getByRole('button', { name: 'Close task' }));
@@ -1378,13 +1390,13 @@ describe('updates and hand back', () => {
       expect(api.state.todoPanel).toBeNull();
     });
 
-    it('Undo after "Add an update and mark as done" brings the text back into the update box', async () => {
+    it('Undo after Mark as done with an update typed brings the text back into the update box', async () => {
       withUpdates([todo('a.md', 'First')]);
       heldIntoStore();
       const view = mount();
       await open('First');
       typeUpdate('Finished it.');
-      fireEvent.click(screen.getByRole('button', { name: 'Add an update and mark as done' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Mark as done' }));
       expect(holdTodo).toHaveBeenCalled();
       fireEvent.click(await screen.findByRole('button', { name: /Undo/ }));
       reload(view);
@@ -1397,7 +1409,7 @@ describe('updates and hand back', () => {
       heldIntoStore();
       const view = mount();
       await open('First');
-      fireEvent.click(screen.getByRole('button', { name: 'Hand back to Ben' }));
+      more('Hand back to Ben');
       fireEvent.change(screen.getByLabelText('Note for Ben (optional)'), { target: { value: 'Ta.' } });
       fireEvent.click(screen.getByRole('button', { name: 'Hand back' }));
       fireEvent.click(await screen.findByRole('button', { name: /Undo/ }));
@@ -1412,8 +1424,7 @@ describe('updates and hand back', () => {
       mount();
       await open('First');
       typeUpdate('First thoughts.');
-      const button = screen.getByRole('button', { name: 'Hand back to Ben' });
-      fireEvent.click(button);
+      more('Hand back to Ben');
       // The form stands in for the update box while it is open.
       expect(screen.queryByLabelText('Add an update')).toBeNull();
       fireEvent.click(
@@ -1423,7 +1434,7 @@ describe('updates and hand back', () => {
       );
       expect((screen.getByLabelText('Add an update') as HTMLTextAreaElement).value).toBe('First thoughts.');
       typeUpdate('All checked. Back to you.');
-      fireEvent.click(button);
+      more('Hand back to Ben');
       expect((screen.getByLabelText('Note for Ben (optional)') as HTMLTextAreaElement).value).toBe(
         'All checked. Back to you.',
       );
@@ -1437,8 +1448,7 @@ describe('updates and hand back', () => {
       withUpdates([todo('a.md', 'First', { handover: handover() })]);
       mount();
       await open('First');
-      const button = screen.getByRole('button', { name: 'Hand back to Ben' });
-      fireEvent.click(button);
+      more('Hand back to Ben');
       fireEvent.change(screen.getByLabelText('Note for Ben (optional)'), { target: { value: 'Keep me' } });
       fireEvent.click(
         within(screen.getByRole('form', { name: 'Hand back to Ben' })).getByRole('button', {
@@ -1446,11 +1456,9 @@ describe('updates and hand back', () => {
         }),
       );
       expect(screen.queryByRole('form', { name: 'Hand back to Ben' })).toBeNull();
-      fireEvent.click(button);
+      more('Hand back to Ben');
       expect((screen.getByLabelText('Note for Ben (optional)') as HTMLTextAreaElement).value).toBe('Keep me');
-      // Closed again by pressing the button: still kept, and the panel asks before closing.
-      fireEvent.click(button);
-      expect(screen.queryByRole('form', { name: 'Hand back to Ben' })).toBeNull();
+      // Still kept while the form is open, and the panel asks before closing.
       fireEvent.click(screen.getByRole('button', { name: 'Close task' }));
       expect(screen.getByText('Discard your changes?')).toBeTruthy();
     });
@@ -1563,14 +1571,15 @@ describe('updates on a task you passed on', () => {
     fireEvent.change(within(panel).getByLabelText('Add an update'), {
       target: { value: 'Please use the 2025 rates.' },
     });
-    fireEvent.click(within(panel).getByRole('button', { name: 'Add an update' }));
+    expect(within(panel).queryByText('Mark as done adds this update too.')).toBeNull();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Add update' }));
     await waitFor(() =>
       expect(changeTodos).toHaveBeenCalledWith([
         { kind: 'update', id: 'x.md', text: 'Please use the 2025 rates.' },
       ]),
     );
     // Nothing else is offered: no mark as done in the box, no hand back, no edit.
-    for (const name of ['Add an update and mark as done', 'Edit', 'Delete', 'Mark as done']) {
+    for (const name of ['Edit', 'More actions', 'Mark as done']) {
       expect(within(panel).queryByRole('button', { name })).toBeNull();
     }
   });
@@ -1924,5 +1933,172 @@ describe('task change notices', () => {
       expect(within(panel).getByText('1 new since you last looked.')).toBeTruthy();
       expect(within(panel).getByText('New')).toBeTruthy();
     });
+  });
+});
+
+// Top bar and Tasks plan 2026-12-05, decisions 11 to 15: one action row, a More menu, a calmer edit footer.
+describe('Log time and Start timer in the panel', () => {
+  const connected = {
+    connection: {
+      state: 'connected',
+      origin: 'https://toolbox.example',
+      expiresAt: '2027-01-01T00:00:00Z',
+      reconnectSoon: false,
+    },
+    address: { url: 'https://toolbox.example', source: 'settings' },
+    earliest: '2026-09-26',
+    today: '2026-11-28',
+  } as never;
+  beforeEach(() => {
+    myDay.reset();
+    time.reset();
+    myDay.setStatus(connected);
+  });
+  afterEach(() => {
+    myDay.reset();
+    time.reset();
+  });
+
+  it('puts Start timer in the left group, and Log time in More, where Cancel brings focus back', async () => {
+    mount();
+    const panel = await open('First');
+    const groups = panel.querySelectorAll('.todo-foot-group');
+    expect(within(groups[0] as HTMLElement).getByRole('button', { name: /Start timer/ })).toBeTruthy();
+    expect(within(groups[1] as HTMLElement).queryByRole('button', { name: /Start timer/ })).toBeNull();
+    more('Log time');
+    const form = await screen.findByRole('form', { name: /Log time/ });
+    fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More actions' })),
+    );
+  });
+
+  it('starts the next task with the Log time form closed, even after coming back', async () => {
+    mount();
+    const order = rowKeys();
+    const titleOf = (k: string | null | undefined) => three().find((t) => t.key === k)?.title ?? '';
+    await open(titleOf(order[0]));
+    more('Log time');
+    await screen.findByRole('form', { name: /Log time/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Next task' }));
+    expect(heading()).toBe(titleOf(order[1]));
+    expect(screen.queryByRole('form', { name: /Log time/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous task' }));
+    expect(heading()).toBe(titleOf(order[0]));
+    expect(screen.queryByRole('form', { name: /Log time/ })).toBeNull();
+  });
+});
+
+describe('the action row and More menu', () => {
+  it('shows the handover in the facts as "Passed to you by", with the name and date', async () => {
+    setStore('on', [
+      todo('a.md', 'First', {
+        handover: {
+          by: 'ben-mcadam',
+          byName: 'Ben McAdam',
+          at: '2026-11-16T10:00:00+00:00',
+          from: null,
+          via: 'TDS Cortex',
+          source: 'stamp',
+        },
+      }),
+    ]);
+    mount();
+    const panel = await open('First');
+    const facts = panel.querySelector('.todo-facts') as HTMLElement;
+    expect(within(facts).getByText('Passed to you by').nextElementSibling?.textContent).toBe(
+      'Ben McAdam, 16 Nov',
+    );
+    expect(within(facts).queryByText('Handed over')).toBeNull();
+  });
+
+  it('draws More as a bordered button like Edit', async () => {
+    mount();
+    const panel = await open('First');
+    expect(within(panel).getByRole('button', { name: 'More actions' }).className).toContain('btn');
+  });
+
+  const withUpdates = (mine: TodoItem[], over: Partial<TodoList> = {}) => {
+    setStore('on', mine);
+    const s = store.current as { todos: TodoList };
+    s.todos = { ...s.todos, canUpdate: true, ...over };
+  };
+  const names = (el: Element) =>
+    [...el.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent);
+
+  it('has Start a chat, Mark as done, then Edit and More actions in the foot, and no Delete or Hand back there', async () => {
+    withUpdates([todo('a.md', 'First', { createdBy: 'ben-mcadam' })]);
+    mount();
+    const panel = await open('First');
+    const foot = panel.querySelector('.todo-foot') as HTMLElement;
+    expect(names(foot).map((n) => n?.trim())).toEqual([
+      'Start a chat',
+      'Mark as done',
+      'Edit',
+      'More actions',
+    ]);
+    expect(within(foot).queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(within(foot).queryByRole('button', { name: /Hand back/ })).toBeNull();
+  });
+
+  it('lists Hand back, then Delete set apart, in the More menu', async () => {
+    withUpdates([todo('a.md', 'First', { createdBy: 'ben-mcadam' })]);
+    mount();
+    const panel = await open('First');
+    fireEvent.click(within(panel).getByRole('button', { name: 'More actions' }));
+    const rows = within(screen.getByRole('menu')).getAllByRole('menuitem');
+    expect(rows.map((r) => r.textContent)).toEqual(['Hand back to Ben', 'Delete']);
+    expect(rows[1]?.getAttribute('data-separator')).toBe('true');
+  });
+
+  it('has no More menu for someone who can only tick things off', async () => {
+    setStore('restricted', three(), { directWrites: true });
+    mount();
+    const panel = await open('First');
+    expect(within(panel).queryByRole('button', { name: 'More actions' })).toBeNull();
+  });
+
+  it('Delete from the menu keeps its Undo hold', async () => {
+    mount();
+    await open('First');
+    more('Delete');
+    expect(holdTodo).toHaveBeenCalledWith(
+      expect.objectContaining({ todoId: 'a.md', kind: 'delete', label: 'Deleted' }),
+    );
+  });
+
+  it('puts keyboard focus back on More after the Hand back form is cancelled', async () => {
+    withUpdates([todo('a.md', 'First', { createdBy: 'ben-mcadam' })]);
+    mount();
+    await open('First');
+    more('Hand back to Ben');
+    fireEvent.click(
+      within(screen.getByRole('form', { name: 'Hand back to Ben' })).getByRole('button', { name: 'Cancel' }),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More actions' })),
+    );
+  });
+
+  it('shows the facts before the details, files and updates, and says Tomorrow not due tomorrow', async () => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    const tomorrow = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    setStore('on', [todo('a.md', 'First', { due: tomorrow })]);
+    mount();
+    const panel = await open('First');
+    const body = panel.querySelector('.todo-body') as HTMLElement;
+    expect(body.firstElementChild?.classList.contains('todo-facts')).toBe(true);
+    expect(within(body.firstElementChild as HTMLElement).getByText('Tomorrow')).toBeTruthy();
+    expect(screen.queryByText('due tomorrow')).toBeNull();
+  });
+
+  it('the edit footer has only Save then Cancel', async () => {
+    withUpdates([todo('a.md', 'First', { createdBy: 'ben-mcadam' })]);
+    mount();
+    await open('First');
+    edit();
+    const foot = document.querySelector('.todo-edit-form .todo-foot') as HTMLElement;
+    expect(names(foot).map((n) => n?.trim())).toEqual(['Save', 'Cancel']);
   });
 });

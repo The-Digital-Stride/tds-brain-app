@@ -34,11 +34,11 @@ import { keptDraftKey, keptDrafts, useKeptDraft } from '../state/kept-drafts.ts'
 import { useProjects } from '../state/projects.ts';
 import { isUrgent } from '../state/todo-filter.ts';
 import { type ChangeTodosResult, useStore } from '../store.tsx';
-import { TodoTime } from '../time/TodoTime.tsx';
 import { isFaithful, setTask } from '../todo-doc/index.ts';
 import { Confirm } from './Confirm.tsx';
 import type { TodoPanelMode } from './contract.ts';
 import { Icon } from './Icon.tsx';
+import { Menu, type MenuItem } from './Menu.tsx';
 import { Seg } from './Seg.tsx';
 import { useShell } from './ShellProvider.tsx';
 import { NO_FAVOURITES, StarButton } from './StarButton.tsx';
@@ -63,18 +63,26 @@ import {
   useTypedDrafts,
 } from './TodoForms.tsx';
 import { TodoHistory } from './TodoHistory.tsx';
+import { useTodoTime } from './TodoTimeActions.tsx';
 import { type TodoUpdateCompose, TodoUpdates } from './TodoUpdates.tsx';
 import { UrgentBadge } from './UrgentBadge.tsx';
 import {
   askedStatusLine,
   doneStatusLine,
   firstName,
+  handoverFact,
   handoverLine,
   placeName,
   teamNote,
   teamStatusLine,
   todoChatDraft,
 } from './words.ts';
+
+/** The Due fact says "Tomorrow", not "due tomorrow": the label already says due. (format.ts is shared, so it is trimmed here.) */
+export function factDue(words: string): string {
+  const bare = words.replace(/^due /, '');
+  return bare.charAt(0).toUpperCase() + bare.slice(1);
+}
 
 const LONG_NOTE = 'These details are too long to edit here. Change them in a chat instead.';
 const UNFAITHFUL_NOTE =
@@ -463,7 +471,7 @@ function Facts({
 }) {
   const { boot, sessions } = useStore();
   const { list } = useProjects();
-  const due = todo.due ? dueInWords(todo.due) : '';
+  const due = todo.due ? factDue(dueInWords(todo.due)) : '';
   const places = placeFacts(todo, list?.projects, boot?.clients ?? []);
   const who =
     todo.assignee === null
@@ -471,7 +479,7 @@ function Facts({
       : todo.assignee === me
         ? 'You'
         : (team.find((m) => m.slug === todo.assignee)?.name ?? todo.assignee);
-  const handover = handoverLine(todo, me);
+  const handover = handoverFact(todo, me);
   const chat = sessions ? chatForTodo(todo.key, sessions.live) : null;
   const rows: { label: string; value: React.ReactNode }[] = [
     {
@@ -504,7 +512,7 @@ function Facts({
       : []),
     ...places,
     ...(todo.stage ? [{ label: 'Stage', value: todo.stage }] : []),
-    ...(handover ? [{ label: 'Handed over', value: handover }] : []),
+    ...(handover ? [handover] : []),
     ...(chat ? [{ label: 'Chat', value: 'Has a chat' }] : []),
   ];
   return (
@@ -578,7 +586,8 @@ function ReadView({
 }) {
   const chat = useChat(todo);
   const uid = useId();
-  const handBackButton = useRef<HTMLButtonElement>(null);
+  // The More button: focus comes back to it after Hand back's form or the Log time form closes.
+  const moreButton = useRef<HTMLButtonElement>(null);
   const links = todo.links ?? [];
   const canChangeLinks = p.canEdit && p.canLink === true;
   // Someone who can edit sees, ticks and sends exactly the edit text, and the Files block only with the attach
@@ -609,6 +618,7 @@ function ReadView({
   const backOpen = target !== null && drafts.backOpen;
   const { dispatch: shellDispatch } = useShell();
   const typedUpdate = drafts.updateText.trim();
+  const timer = useTodoTime(todo, onLogDirty, moreButton);
   const canTickDetails = p.canEdit && faithful && !tooLong;
   const note = tooLong ? LONG_NOTE : faithful ? null : UNFAITHFUL_NOTE;
   // A tick shows at once, while it saves, and only while the details it was made on are still the ones shown.
@@ -625,9 +635,44 @@ function ReadView({
         void p.onTick(todo, next).finally(() => setTicked(null));
       }
     : undefined;
+  // Less-used actions. Delete is neutral, not red: it has an Undo (rule 5).
+  const moreItems: MenuItem[] = [
+    ...(timer.logItem ? [timer.logItem] : []),
+    ...(target
+      ? [
+          {
+            label: `Hand back to ${targetFirst}`,
+            icon: 'go' as const,
+            disabled: p.busy,
+            // Opens holding what was typed in the update box, to edit; the box gives way to the form.
+            onSelect: () => drafts.setBackOpen(true),
+          },
+        ]
+      : []),
+    ...(p.canEdit
+      ? [
+          {
+            label: 'Delete',
+            icon: 'bin' as const,
+            separator: true,
+            disabled: p.busy,
+            onSelect: () => {
+              // Typed text would be lost: the panel asks "Discard your changes?" first.
+              if (typedUpdate !== '') {
+                deleteAfterAsk.current = todo;
+                return shellDispatch({ type: 'close-todo' });
+              }
+              p.onDelete(todo);
+            },
+          },
+        ]
+      : []),
+  ];
   return (
     <>
       <div className="todo-body">
+        {/* The facts come first in the page order (Files and Updates follow); the wide panel puts them in a side strip. */}
+        <Facts todo={todo} me={p.me} team={p.team} canUsePersonal={p.canUsePersonal} />
         <div className="todo-main-col" aria-busy={p.busy}>
           {shown ? (
             <TodoDetailsEditor
@@ -673,9 +718,8 @@ function ReadView({
           />
           {todo.scope !== 'personal' ? <TodoHistory key={todo.key} todoKey={todo.key} team={p.team} /> : null}
         </div>
-        <Facts todo={todo} me={p.me} team={p.team} canUsePersonal={p.canUsePersonal} />
       </div>
-      <TodoTime key={todo.key} todo={todo} onDirty={onLogDirty} />
+      {timer.block}
       {target && backOpen ? (
         <HandBackForm
           first={targetFirst}
@@ -686,7 +730,7 @@ function ReadView({
           onCancel={() => {
             // The note stays as the task's draft: it shows in the update box, and in the form when it opens again.
             drafts.setBackOpen(false);
-            requestAnimationFrame(() => handBackButton.current?.focus({ preventScroll: true }));
+            requestAnimationFrame(() => moreButton.current?.focus({ preventScroll: true }));
           }}
         />
       ) : null}
@@ -702,7 +746,7 @@ function ReadView({
               aria-disabled={p.busy || undefined}
               onClick={() => {
                 if (p.busy) return;
-                // Text in the update box goes with the tick, as "Add an update and mark as done" does.
+                // Text in the update box goes with the tick: "Mark as done adds this update too."
                 if (compose?.canDone && typedUpdate !== '') {
                   void compose.onAdd(typedUpdate, true);
                   return;
@@ -713,51 +757,27 @@ function ReadView({
               Mark as done
             </button>
           ) : null}
-          {target ? (
-            <button
-              type="button"
-              className="btn"
-              ref={handBackButton}
-              aria-expanded={backOpen}
-              aria-disabled={p.busy || undefined}
-              onClick={() => {
-                if (p.busy) return;
-                if (backOpen) return drafts.setBackOpen(false);
-                // Opens holding what was typed in the update box, to edit; the box gives way to the form.
-                drafts.setBackOpen(true);
-              }}
-            >
-              Hand back to {targetFirst}
-            </button>
-          ) : null}
-          {/* Delete is a standard button: it has an Undo, so it isn't red (rule 5). */}
-          {p.canEdit ? (
-            <button
-              type="button"
-              className="btn"
-              aria-disabled={p.busy || undefined}
-              onClick={() => {
-                if (p.busy) return;
-                // Typed text would be lost: the panel asks "Discard your changes?" first.
-                if (typedUpdate !== '') {
-                  deleteAfterAsk.current = todo;
-                  return shellDispatch({ type: 'close-todo' });
-                }
-                p.onDelete(todo);
-              }}
-            >
-              Delete
-            </button>
-          ) : null}
+          {timer.startButton}
         </div>
-        {p.canEdit ? (
-          <div className="todo-foot-group">
+        <div className="todo-foot-group">
+          {p.canEdit ? (
             <button type="button" className="btn" ref={editButton} onClick={() => p.onEdit(todo)}>
               <Icon name="edit" size={14} />
               Edit
             </button>
-          </div>
-        ) : null}
+          ) : null}
+          {moreItems.length > 0 ? (
+            <Menu
+              label="More actions"
+              icon="more"
+              className="btn todo-more"
+              side="top"
+              align="end"
+              items={moreItems}
+              triggerRef={moreButton}
+            />
+          ) : null}
+        </div>
       </footer>
     </>
   );
@@ -875,10 +895,26 @@ function ReadOnlyView({
 }) {
   // The Files and Updates sections are shown as blocks below the details, so they are left out of the text.
   const details = splitTodoSections(item.details).details;
-  const due = item.due ? dueInWords(item.due) : '';
+  const due = item.due ? factDue(dueInWords(item.due)) : '';
   return (
     <>
       <div className="todo-body">
+        <dl className="todo-facts">
+          <div>
+            <dt>Status</dt>
+            <dd>{item.status}</dd>
+          </div>
+          {item.assigned ? (
+            <div>
+              <dt>Assigned to</dt>
+              <dd>{item.assigned}</dd>
+            </div>
+          ) : null}
+          <div>
+            <dt>Due</dt>
+            <dd>{due ? <span className={item.overdue ? 'late' : undefined}>{due}</span> : 'No date'}</dd>
+          </div>
+        </dl>
         <div className="todo-main-col">
           {details ? (
             <TodoDetailsEditor markdown={details} editable={false} label="Details" />
@@ -908,22 +944,6 @@ function ReadOnlyView({
           />
           <TodoHistory key={item.historyKey ?? item.key} todoKey={item.historyKey ?? item.key} team={team} />
         </div>
-        <dl className="todo-facts">
-          <div>
-            <dt>Status</dt>
-            <dd>{item.status}</dd>
-          </div>
-          {item.assigned ? (
-            <div>
-              <dt>Assigned to</dt>
-              <dd>{item.assigned}</dd>
-            </div>
-          ) : null}
-          <div>
-            <dt>Due</dt>
-            <dd>{due ? <span className={item.overdue ? 'late' : undefined}>{due}</span> : 'No date'}</dd>
-          </div>
-        </dl>
       </div>
       <footer className="todo-foot">
         <p className="todo-note todo-foot-note">{item.note}</p>
@@ -1071,7 +1091,6 @@ function EditView({
 }) {
   const uid = useId();
   const { dispatch } = useShell();
-  const chat = useChat(todo);
   const [askDrop, setAskDrop] = useState(false);
   const saveButton = useRef<HTMLButtonElement>(null);
   const { list: projectList } = useProjects();
@@ -1321,32 +1340,6 @@ function EditView({
       ) : null}
       <footer className="todo-foot">
         <div className="todo-foot-group">
-          <button type="button" className="btn" onClick={chat.go}>
-            {chat.label}
-          </button>
-          <button
-            type="button"
-            className="btn"
-            aria-disabled={p.busy || dirty || undefined}
-            aria-describedby={dirty ? `${uid}-dirty` : undefined}
-            onClick={() => {
-              if (!p.busy && !dirty) p.onDone(todo);
-            }}
-          >
-            Mark as done
-          </button>
-          <button
-            type="button"
-            className="btn"
-            aria-disabled={p.busy || undefined}
-            onClick={() => {
-              if (!p.busy) p.onDelete(todo);
-            }}
-          >
-            Delete
-          </button>
-        </div>
-        <div className="todo-foot-group">
           <button
             type="submit"
             className="btn"
@@ -1377,11 +1370,6 @@ function EditView({
         {noTitle ? (
           <p className="todo-note todo-foot-note" id={`${uid}-no-title`}>
             Add a title to save.
-          </p>
-        ) : null}
-        {dirty ? (
-          <p className="todo-note todo-foot-note" id={`${uid}-dirty`}>
-            Save or cancel your changes before marking it as done.
           </p>
         ) : null}
       </footer>

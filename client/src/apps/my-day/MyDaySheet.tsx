@@ -5,12 +5,12 @@ import { useShell } from '../../shell/ShellProvider.tsx';
 import { CONNECTION_STRIP_ID } from '../../time/ConnectionStrip.tsx';
 import { LogTimeForm, TimeButtons } from '../../time/LogTime.tsx';
 import { time } from '../../time/store.ts';
-import { ConnectPanel } from './ConnectPanel.tsx';
 import { Duration } from './Duration.tsx';
 import { EntryRow, workItemName } from './EntryRow.tsx';
 import { myDay, useMyDay } from './store.ts';
 import {
   addDays,
+  CONNECTED_WORDS,
   dayTitle,
   emptyDayWords,
   endClock,
@@ -303,6 +303,14 @@ export function MyDaySheet() {
                 <span className="myday-sum">{needWords(needing, day.entries.length)}</span>
               </>
             ) : null}
+            {status.connection.state === 'connected' ? (
+              <>
+                <span className="myday-sep" aria-hidden="true">
+                  {' · '}
+                </span>
+                <span className="myday-sum">{CONNECTED_WORDS}</span>
+              </>
+            ) : null}
           </div>
         ) : null}
         <div className="myday-actions">
@@ -338,8 +346,6 @@ export function MyDaySheet() {
           </button>
         </div>
       </div>
-
-      <ConnectPanel status={status} />
 
       {starting ? (
         <LogTimeForm

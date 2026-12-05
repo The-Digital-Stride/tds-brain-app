@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TodoChangeAccess, TodoItem, TodoList } from '../../../shared/contract.ts';
 import type { HeldTodo } from '../store.tsx';
@@ -93,6 +93,12 @@ const openAdd = async () => {
 const openEdit = async (title = 'Renew contract') => {
   fireEvent.click(screen.getByRole('button', { name: `Edit "${title}"` }));
   await screen.findByRole('form', { name: /^Edit/ });
+};
+
+/** The task's read view, as pressing its title opens it. */
+const openRead = async (title = 'Renew contract') => {
+  fireEvent.click(screen.getByRole('button', { name: title }));
+  return screen.findByRole('dialog');
 };
 
 beforeEach(() => {
@@ -289,10 +295,11 @@ describe('Tasks drawer, changing tasks', () => {
 
   it('deletes without a second question, held with an Undo and nothing sent yet', async () => {
     render(<TodosDrawer />);
-    await openEdit('Renew contract');
-    // Delete has an Undo, so it is a standard button, not red (design-system.md rule 5).
-    expect(screen.getByRole('button', { name: 'Delete' }).getAttribute('data-variant')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await openRead('Renew contract');
+    // Delete has an Undo, so it is a neutral row in the More menu, not red (design-system.md rule 5).
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Delete' }).getAttribute('data-variant')).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     await waitFor(() => expect(holdTodo).toHaveBeenCalled());
     expect(holdTodo).toHaveBeenCalledWith({
       todoId: 't1.md',
@@ -309,7 +316,7 @@ describe('Tasks drawer, changing tasks', () => {
   it('has no tick box: Mark as done in the opened task holds it instead of sending it', async () => {
     render(<TodosDrawer />);
     expect(screen.queryByRole('checkbox')).toBeNull();
-    await openEdit('Renew contract');
+    await openRead('Renew contract');
     fireEvent.click(screen.getByRole('button', { name: 'Mark as done' }));
     expect(holdTodo).toHaveBeenCalledWith({
       todoId: 't1.md',
@@ -322,16 +329,19 @@ describe('Tasks drawer, changing tasks', () => {
     expect(screen.queryByRole('form', { name: /^Edit/ })).toBeNull();
   });
 
-  it('waits for unsaved edits before Mark as done, and says so', async () => {
+  it('edit mode has only Save and Cancel: no Start a chat, Mark as done or Delete, and no note about them', async () => {
     render(<TodosDrawer />);
     await openEdit('Renew contract');
     type('Title', 'Renew it');
-    // Busy and held-back buttons are aria-disabled, never disabled (rule 12).
-    const done = screen.getByRole('button', { name: 'Mark as done' });
-    expect(done.getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByText('Save or cancel your changes before marking it as done.')).toBeTruthy();
-    type('Title', 'Renew contract');
-    expect(done.getAttribute('aria-disabled')).toBeNull();
+    const form = screen.getByRole('form', { name: /^Edit/ });
+    const foot = form.querySelector('.todo-foot') as HTMLElement;
+    expect([...foot.querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([
+      'Save',
+      'Cancel',
+    ]);
+    for (const name of ['Start a chat', 'Mark as done', 'Delete'])
+      expect(within(form).queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByText('Save or cancel your changes before marking it as done.')).toBeNull();
   });
 
   // A held row is the shared Undo line now (plan 2026-11-22-ux-consistency, decision 12): a sentence saying what
@@ -632,7 +642,7 @@ describe('Tasks drawer, edge cases', () => {
       action: null,
     };
     const { rerender } = render(<TodosDrawer />);
-    await openEdit('Renew contract');
+    await openRead('Renew contract');
     fireEvent.click(screen.getByRole('button', { name: 'Mark as done' }));
     setStore('on', undefined, [held]);
     rerender(<TodosDrawer />);

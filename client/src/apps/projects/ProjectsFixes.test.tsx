@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { TidyList } from '../../../../shared/projects-contract.ts';
-import { card, projectList } from './testing.ts';
+import { card, pressProjectsCrumb, projectList } from './testing.ts';
 
 const store = vi.hoisted(() => ({
   libraryVersion: 0,
@@ -508,7 +508,7 @@ describe('the list (fix 4) and focus (fix 7)', () => {
     expect(screen.queryByRole('button', { name: /Sky site/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Bare/ }));
     expect(document.activeElement?.tagName).toBe('H2');
-    fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
+    pressProjectsCrumb();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: /Bare/ }));
   });
 });

@@ -78,7 +78,7 @@ export const TOUR_STEPS: TourStep[] = [
     id: 'working-on',
     anchor: '#working-on',
     title: 'What are you working on?',
-    text: 'Pick a client, or a client and project, to see only its tasks and files, here and in Images and Documents. It stays in the top bar on every screen, and the cross clears it. Urgent tasks still show.',
+    text: 'Pick a client, or a client and project, to see only its tasks and files, here and in Files. It stays in the top bar on every screen, and the cross clears it. Urgent tasks still show.',
   },
   {
     id: 'client',

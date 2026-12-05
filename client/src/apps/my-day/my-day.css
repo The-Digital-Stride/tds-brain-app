@@ -163,12 +163,6 @@
   .myday-live:empty {
     margin-bottom: calc(-1 * var(--sp-12));
   }
-  .myday-connected {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--sp-8) var(--sp-12);
-  }
 
   /* Rows */
   .myday-row {

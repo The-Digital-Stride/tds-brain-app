@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SaveChatRequest } from '../../../../shared/chat-summary-contract.ts';
 import type { TeamMember } from '../../../../shared/contract.ts';
 import { isRestricted } from '../../../../shared/project-visibility.ts';
@@ -17,6 +17,7 @@ import { projectChatPlace } from '../../state/chat-project.ts';
 import { keptDraftKey, useKeptDraft } from '../../state/kept-drafts.ts';
 import { useProjects } from '../../state/projects.ts';
 import { saveChatRequest, savingChat, takeSaveChatRequest } from '../../state/save-chat-request.ts';
+import { sheetCrumb } from '../../state/sheet-crumb.ts';
 import { useWorkingOn } from '../../state/working-on.ts';
 import { useStore } from '../../store.tsx';
 import { LogTimeForm, TimeButtons, TimeLogged } from '../../time/LogTime.tsx';
@@ -670,6 +671,15 @@ export function ProjectPage({
     if (shell?.sheetHold.dirty) shell.guardLeave(go);
     else go();
   };
+  // The sheet bar reads "Projects / {title}": its h1 is this project's title and the lead goes back to the list
+  // (through the leave guard, as the old back button did). The crumb clears when the page goes.
+  const backRef = useRef<() => void>(() => {});
+  backRef.current = () => held(onBack);
+  const goBack = useRef(() => backRef.current()).current;
+  useLayoutEffect(() => {
+    sheetCrumb.set({ lead: 'Projects', title: card.title, onLead: goBack });
+  }, [card.title, goBack]);
+  useLayoutEffect(() => () => sheetCrumb.set(null), []);
   openSaveRef.current = (req) =>
     held(() => {
       setSaving(req);
@@ -724,16 +734,6 @@ export function ProjectPage({
   return (
     <>
       <div className="proj-head">
-        <button
-          type="button"
-          className="btn proj-back"
-          data-variant="quiet"
-          data-size="small"
-          onClick={() => held(onBack)}
-        >
-          <Icon name="chevron" size={14} />
-          All projects
-        </button>
         <h2 className="proj-title" data-focus="title" tabIndex={-1}>
           {card.title}
           {isRestricted(card) ? <RestrictedBadge /> : null}

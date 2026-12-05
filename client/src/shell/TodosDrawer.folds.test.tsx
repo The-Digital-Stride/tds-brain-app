@@ -212,44 +212,66 @@ describe('choices survive closing the drawer', () => {
 
 describe('Collapse all / Open all', () => {
   const toggle = (name: string) => screen.getByRole('button', { name });
+  // The icon button is portalled into the dock header's actions slot (App.tsx).
+  beforeEach(() => document.body.insertAdjacentHTML('beforeend', '<span id="todo-dock-actions"></span>'));
+  afterEach(() => document.getElementById('todo-dock-actions')?.remove());
+
+  it('is an icon button in the drawer header, with a tooltip, and the old text button row is gone', () => {
+    setStore([late, now]);
+    render(<TodosDrawer />);
+    const button = toggle('Open all sections');
+    expect(button.closest('#todo-dock-actions')).not.toBeNull();
+    expect(button.classList.contains('icon-btn')).toBe(true);
+    expect(button.getAttribute('data-tip')).toBe('Open all sections');
+    expect(button.textContent).toBe('');
+    expect(document.querySelector('.todo-folds-bar')).toBeNull();
+    fireEvent.click(button);
+    expect(toggle('Collapse all sections').getAttribute('data-tip')).toBe('Collapse all sections');
+  });
+
+  it('is not offered with fewer than two sections', () => {
+    setStore([now]);
+    render(<TodosDrawer />);
+    expect(screen.queryByRole('button', { name: /all sections$/ })).toBeNull();
+  });
 
   it('says Open all at first, opens every section, then Collapse all closes every one, and says so', () => {
     setStore([urgent, late, now, later]);
     render(<TodosDrawer />);
-    fireEvent.click(toggle('Open all'));
+    fireEvent.click(toggle('Open all sections'));
     for (const name of [/^Urgent\s*\d/, /^Today\s*\d/, /^Overdue\s*\d/, /^Later\s*\d/])
       expect(expanded(name)).toBe('true');
     expect(screen.getByText('All sections open.')).toBeTruthy();
-    fireEvent.click(toggle('Collapse all'));
+    fireEvent.click(toggle('Collapse all sections'));
     for (const name of [/^Urgent\s*\d/, /^Today\s*\d/, /^Overdue\s*\d/, /^Later\s*\d/])
       expect(expanded(name)).toBe('false');
     expect(screen.getByText('All sections collapsed.')).toBeTruthy();
-    expect(toggle('Open all')).toBeTruthy();
+    expect(toggle('Open all sections')).toBeTruthy();
   });
 
   it('says Collapse all once the last closed section is opened by hand', () => {
     setStore([late, now]);
     render(<TodosDrawer />);
-    expect(toggle('Open all')).toBeTruthy();
+    expect(toggle('Open all sections')).toBeTruthy();
     fireEvent.click(section(/^Overdue\s*\d/));
-    expect(toggle('Collapse all')).toBeTruthy();
+    expect(toggle('Collapse all sections')).toBeTruthy();
   });
 
   it('is kept after the drawer closes and opens again', () => {
     setStore([late, now, later]);
     const first = render(<TodosDrawer />);
-    fireEvent.click(toggle('Open all'));
+    fireEvent.click(toggle('Open all sections'));
     first.unmount();
     render(<TodosDrawer />);
     expect(expanded(/^Overdue\s*\d/)).toBe('true');
-    expect(toggle('Collapse all')).toBeTruthy();
+    expect(toggle('Collapse all sections')).toBeTruthy();
   });
 
   it('announces in a hidden status line, which is empty again once Working on changes', async () => {
     const { projectChoice } = await import('../state/client-choice.ts');
     setStore([late, now]);
     const first = render(<TodosDrawer />);
-    fireEvent.click(toggle('Open all'));
+    fireEvent.click(toggle('Open all sections'));
     const said = screen.getByText('All sections open.');
     expect(said.className).toContain('visually-hidden');
     first.unmount();
@@ -260,7 +282,7 @@ describe('Collapse all / Open all', () => {
     ]);
     render(<TodosDrawer />);
     expect(screen.queryByText('All sections open.')).toBeNull();
-    expect(toggle('Open all')).toBeTruthy();
+    expect(toggle('Open all sections')).toBeTruthy();
   });
 
   it('colours a closed Overdue count as danger, and the usual colour once open', () => {

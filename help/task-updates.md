@@ -24,9 +24,9 @@ Every task has an **Updates** list. It shows what happened to the task, newest f
 ## How to use it
 
 1. Open a task. **Updates** is under its files.
-2. Type in the box under **Updates**, then press **Add an update**. A web address in your update becomes a link.
-3. When the job is finished, press **Add an update and mark as done**. Your update is saved and the task is ticked off.
-4. To return a task to the person who gave it to you, press **Hand back to** and their name. Add a note if you like, then press **Hand back**.
+2. Type in the box under **Updates**, then press **Add update**. A web address in your update becomes a link.
+3. When the job is finished, press **Mark as done**. What you typed is saved as an update, and the task is ticked off. A line under the box says so.
+4. To return a task to the person who gave it to you, press **More actions**, then **Hand back to** and their name. Add a note if you like, then press **Hand back**.
 5. To pass a task to someone else, press **Edit** and change **Assigned to**. You can add a note for them.
 6. On a task you passed on, open it from the **Asked** tab and add an update there.
 
@@ -44,4 +44,4 @@ Every task has an **Updates** list. It shows what happened to the task, newest f
 
 ## Try this
 
-Open a task a teammate gave you, write one line about where it stands and press **Add an update**.
+Open a task a teammate gave you, write one line about where it stands and press **Add update**.

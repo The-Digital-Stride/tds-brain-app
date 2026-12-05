@@ -1,6 +1,8 @@
+import { useSyncExternalStore } from 'react';
 import { FileDeleteNotice } from '../apps/shared/parts.tsx';
 import { CLIENT_VERSION, isOutdated } from '../build-version.ts';
 import { useUpdate } from '../state/update.ts';
+import { focusWorkingOnChip, staleSentence, staleWorkingOn } from '../state/working-on.ts';
 import { useStore } from '../store.tsx';
 import type { SheetNoticesProps } from './contract.ts';
 import { UpdateBanner } from './UpdateBanner.tsx';
@@ -17,6 +19,8 @@ export function SheetNotices(_: SheetNoticesProps) {
   const { boot, streamUp, actionError, clearError, notice, fileNotice } = useStore();
   // Stays subscribed even when the banner is hidden, so the tab that started an update still reloads.
   const { restarting } = useUpdate();
+  // A kept Working on that could not be used any more was cleared: say so until it is dismissed or Working on is set.
+  const cleared = useSyncExternalStore(staleWorkingOn.subscribe, staleWorkingOn.get);
   const outdated = isOutdated(CLIENT_VERSION, boot?.appVersion);
   return (
     <>
@@ -53,6 +57,27 @@ export function SheetNotices(_: SheetNoticesProps) {
           </button>
         </div>
       ) : null}
+      {/* The wrapper is always on the page, so a screen reader announces the strip when it arrives. */}
+      <div role="status">
+        {cleared ? (
+          <div className="notice" data-shape="strip" data-level="info" data-testid="working-on-cleared">
+            <span>{staleSentence(cleared)}</span>
+            <button
+              type="button"
+              className="btn"
+              data-variant="quiet"
+              data-size="small"
+              onClick={() => {
+                staleWorkingOn.dismiss();
+                // The strip and its button leave together: the keyboard goes to the chip.
+                focusWorkingOnChip();
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        ) : null}
+      </div>
       <FileDeleteNotice />
       {notice ? (
         // A deleted file's note is spoken by the status line in FileDeleteNotice (always on the page), and a

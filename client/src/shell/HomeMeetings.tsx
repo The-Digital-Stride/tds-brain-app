@@ -6,7 +6,10 @@ import {
   type HomeMeetingsResponse,
 } from '../../../shared/home-meetings-contract.ts';
 import { api } from '../api.ts';
-import { projectPageRequest } from '../state/client-choice.ts';
+import { clientSlugOf, projectPageRequest } from '../state/client-choice.ts';
+import { placeFit, startsSoon, useShowAll } from '../state/place-fit.ts';
+import { useProjects } from '../state/projects.ts';
+import { useWorkingOn, workingOnNameKnown, workingOnTitle } from '../state/working-on.ts';
 import { useStore } from '../store.tsx';
 import { InviteIcon, JoinLink, joinOpen } from './MeetingActions.tsx';
 import { clockTime, dayParts, dayWords, localDay, parseDay, weekLabel, withWords } from './meeting-words.ts';
@@ -14,6 +17,7 @@ import { ShowMore } from './ShowMore.tsx';
 import { StateNote } from './StateNote.tsx';
 import type { CardDragProps } from './useCardOrder.tsx';
 import { useNow } from './useNow.ts';
+import { ShowAllLine } from './WorkingOnLine.tsx';
 
 const HOUR = 60 * 60 * 1000;
 /** Rows shown before "Show N more meetings" when today has fewer. */
@@ -148,7 +152,10 @@ export function HomeMeetings({
   grip?: React.ReactNode;
   cardProps?: CardDragProps;
 } = {}) {
-  const { openView } = useStore();
+  const { openView, boot } = useStore();
+  const working = useWorkingOn(boot?.clients ?? []);
+  const [showingAll] = useShowAll('meetings');
+  const cards = useProjects().list?.projects;
   const [data, setData] = useState<HomeMeetingsResponse | null>(null);
   const [error, setError] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -198,7 +205,24 @@ export function HomeMeetings({
     body = <StateNote kind="empty">Your meetings show here after /gm has checked your calendar.</StateNote>;
   } else {
     const checked = checkedWords(data.checked, now, data.cache === 'stale');
-    const rows = data.meetings.filter((m) => !ended(m, now));
+    const live = data.meetings.filter((m) => !ended(m, now));
+    // Working on narrows the card: a client alone, or a project plus that client's unmatched meetings. A call in
+    // progress or within the hour always shows. My projects (personal) does not narrow meetings; Show all lifts it.
+    // Never narrows before the label is known (projects still loading or failed): nothing hides without its line.
+    const narrowing =
+      working.active && clientSlugOf(working.on.client) !== '' && workingOnNameKnown(working.on, cards);
+    const fits = narrowing
+      ? live.map((m) =>
+          placeFit(
+            { client: m.client?.slug ?? null, project: m.project?.key ?? null, soon: startsSoon(m, now) },
+            working.on,
+          ),
+        )
+      : live.map(() => 'in' as const);
+    const rows = narrowing && !showingAll ? live.filter((_, i) => fits[i] !== 'out') : live;
+    const nameKnown = workingOnNameKnown(working.on, cards);
+    const soonShown = narrowing && !showingAll && fits.includes('soon-outside');
+    const anyHidden = narrowing && fits.includes('out');
     const today = localDay(now);
     const todayCount = rows.filter((m) => m.day === today).length;
     // All of today, topped up to MEETING_ROWS with what comes next (design review: compact by default).
@@ -220,8 +244,22 @@ export function HomeMeetings({
     body = (
       <>
         {checked ? <p className="hint">{checked}</p> : null}
+        {narrowing && nameKnown ? (
+          <ShowAllLine
+            place="meetings"
+            noun="meetings"
+            label={working.label}
+            title={workingOnTitle(working.on, cards)}
+            extra={soonShown ? ', plus calls now or soon' : ''}
+            anyHidden={anyHidden}
+          />
+        ) : null}
         {rows.length === 0 ? (
-          <StateNote kind="empty">No meetings coming up in your calendar.</StateNote>
+          <StateNote kind="empty">
+            {narrowing && !showingAll && nameKnown
+              ? `No meetings coming up for ${working.label}.`
+              : 'No meetings coming up in your calendar.'}
+          </StateNote>
         ) : (
           <>
             {weeks.map((w) => (

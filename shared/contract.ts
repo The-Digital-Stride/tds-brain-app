@@ -855,7 +855,18 @@ export interface ClientGuessRequest {
  *   could be guessed (Jev unavailable), so the person picks from the full list.
  */
 export type ClientGuessResponse =
-  | { kind: 'sure'; client: string; how: 'named' | 'jev' }
+  | {
+      kind: 'sure';
+      client: string;
+      how: 'named' | 'jev' | 'ref';
+      /**
+       * R3 decision 6: the client's open project the message clearly names (a project code, or every distinctive title
+       * word), matched on this Mac only; absent when none or unsure. Older clients ignore it. `how: 'ref'`: a project
+       * code named the client too, so Jev was never asked.
+       */
+      project?: string;
+      projectHow?: 'ref' | 'title';
+    }
   | { kind: 'none' }
   | { kind: 'ask'; options: string[] };
 
@@ -1347,6 +1358,12 @@ export interface AppPrefs {
   /** Favourite skills' names, in the order the person starred them (still called `pins`, so older versions agree). */
   pins: string[];
   lastClient: string | null;
+  /**
+   * Working on, kept on this Mac across reloads (plan 2026-12-04-project-picking-r3, decision 1). `client` is a scope id
+   * as client-choice.ts holds it ('' when off, never NO_CLIENT); `project` a ProjectKey or ''. null or absent: off.
+   * The server keeps it only when the client is known; the client clears a stale one out loud once the brain has read.
+   */
+  workingOn?: { client: string; project: string } | null;
   todoPanelOpen: boolean;
   /**
    * Off by default while the app is in testing. Shown in Settings as "Let the app change to-dos".

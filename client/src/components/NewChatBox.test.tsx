@@ -307,4 +307,37 @@ describe('what is sent is what is shown', () => {
     expect(api.clientGuess).toHaveBeenCalled();
     expect(api.startSession).toHaveBeenCalledWith({ prompt: 'Something for Northwind', client: 'northwind' });
   });
+
+  it('Auto files the chat under a project the server matched, when it is open and belongs to that client', async () => {
+    api.clientGuess.mockResolvedValue({ kind: 'sure', client: 'acme', how: 'named', project: 'acme/site' });
+    await open();
+    pickOption('Chat for', 'Auto');
+    send('Acme site rebuild please');
+    await waitFor(() => expect(api.startSession).toHaveBeenCalledTimes(1));
+    expect(api.startSession).toHaveBeenCalledWith({
+      prompt: 'Acme site rebuild please',
+      client: 'acme',
+      project: 'acme/site',
+    });
+  });
+
+  it("Auto drops a guessed project that is not open in the cards or is not that client's project", async () => {
+    api.projects.mockResolvedValue({
+      projects: [{ ...card('acme/old', 'acme', 'Old'), archived: true }, card('acme/site', 'acme', 'Site')],
+      duplicates: [],
+    });
+    for (const project of ['acme/old', 'acme/site', 'acme/gone']) {
+      api.startSession.mockClear();
+      api.clientGuess.mockResolvedValue({ kind: 'sure', client: 'northwind', how: 'named', project });
+      cleanup();
+      await open();
+      pickOption('Chat for', 'Auto');
+      send('Something for Northwind');
+      await waitFor(() => expect(api.startSession).toHaveBeenCalledTimes(1));
+      expect(api.startSession).toHaveBeenCalledWith({
+        prompt: 'Something for Northwind',
+        client: 'northwind',
+      });
+    }
+  });
 });

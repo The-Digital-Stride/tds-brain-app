@@ -71,6 +71,9 @@ export function WorkingOnChip() {
   };
 
   const full = `Working on: ${w.label}`;
+  // On a narrow sheet the client drops away and the project's title stays (decision 8); the full label is the name.
+  const title = w.on.project ? (list?.projects.find((p) => p.key === w.on.project)?.title ?? '') : '';
+  const split = title && w.label.endsWith(title) && w.label.length > title.length;
   return (
     <div className="wo" data-on={w.active || undefined}>
       {picking ? (
@@ -108,8 +111,16 @@ export function WorkingOnChip() {
             title={full}
             onClick={() => setPicking(true)}
           >
-            <span className="wo-prefix">Working on:</span>
-            <span className="wo-label">{w.label}</span>
+            <span className="wo-prefix">Working on:</span>{' '}
+            <span className="wo-label">
+              {split ? (
+                <>
+                  <span className="wo-lead">{w.label.slice(0, -title.length).trimEnd()}</span> {title}
+                </>
+              ) : (
+                w.label
+              )}
+            </span>
           </button>
           {w.active ? (
             <button

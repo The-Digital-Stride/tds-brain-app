@@ -34,7 +34,7 @@ Once you have a personal chat, a second switch appears. It filters by **All**, *
 
 ## Good to know
 
-- Each chat shows its client and project under its title, such as Acme Heating · Site rebuild. The list isn't narrowed by **Working on**, so every chat is always shown.
+- Each chat shows its client and project under its title, such as Acme Heating · Site rebuild. With **Working on** set, **Earlier** shows only that work's chats. Press **Show all** to see the rest. Open chats always show.
 - You can have up to four chats open at once. If you start a fifth, the one you left longest is closed. If all four are busy, wait or end one.
 - A chat you haven't used for 30 minutes goes to sleep, and so does every open chat when the app updates. Send a message in it as usual: it wakes up where you left off, with your message, and goes back under **Open**.
 - To end an open chat, press the **End chat** button on its row. You can only delete a chat once it has ended.

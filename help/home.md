@@ -18,7 +18,7 @@ Home is the first screen you see in TDS Cortex. It has a message box for startin
 ## Why it helps
 
 - You can start work straight away.
-- Claude uses the right client's notes, so answers fit the job.
+- Claude uses the right client's notes.
 - Your pinned tasks, chats and files are one click away.
 
 ## How to use it
@@ -33,14 +33,15 @@ Home is the first screen you see in TDS Cortex. It has a message box for startin
 
 ![The top bar, with the Working on chip set to Acme Heating.](images/working-on.webp)
 
-At the top of every screen, the **Working on** chip shows what you are busy on. It reads "Working on: All work" until you set it. Press it to pick a client or project, and **✕** to stop. Tasks, Images and Documents then show only that work, except **Urgent** tasks. See [Tasks](help:todos).
+At the top of every screen, the **Working on** chip shows what you are busy on. It reads "Working on: All work" until you set it. Press it to pick a client or project, and **✕** to stop. It is kept after a reload. Tasks, Images and Documents then show only that work, except **Urgent** tasks. See [Tasks](help:todos).
 
-**Start my day**, above the box, runs the good morning skill in a new chat. It shows only if your Brain has that skill. Under the box are cards: your [meetings](help:meetings), [task updates](help:task-notices), the things you pinned, and the newest things. While an Ads change waits for your yes, an **Ads approvals** card shows too. A skill is a saved set of steps Claude follows. See [Skills](help:skills).
+**Start my day**, above the box, runs the good morning skill in a new chat. It shows only if your Brain has that skill. Under the box are cards: your [meetings](help:meetings), [task updates](help:task-notices), the things you pinned, and the newest things. While an Ads change waits for your yes, an **Ads approvals** card shows too.
 
 ## Good to know
 
 - To choose what shows here, see [Customise Home](help:customise-home).
 - With **Working on** set, the task and file cards say "{name} only" and have a **Clear** button.
+- **Meetings** and **Recent chats** follow it too, with a **Show all** button. A call now or soon always shows.
 - **Chat for** starts from **Working on**. Changing it for one chat never changes **Working on**.
 - The **Recent** cards list your own newest things. Personal ones stay off.
 - Follow your chat in the [Chats drawer](help:chats-drawer).

@@ -166,4 +166,20 @@ describe('WorkingOnChip in the sheet bar', () => {
     fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'Site rebuild, Acme' }));
     expect(screen.getByRole('button', { name: /^Working on:\s*Acme · Site rebuild/ })).toBeTruthy();
   });
+
+  it('keeps the full name on the button and wraps the client so a narrow sheet can drop it, keeping the title', () => {
+    renderBar();
+    act(() => workOnProject('acme/site'));
+    const btn = screen.getByRole('button', { name: 'Working on: Acme · Site rebuild' });
+    const lead = btn.querySelector('.wo-lead');
+    expect(lead?.textContent).toBe('Acme ·');
+    expect(btn.querySelector('.wo-label')?.textContent).toBe('Acme · Site rebuild');
+  });
+
+  it('a client alone has no lead part to drop', () => {
+    renderBar();
+    act(() => workOnProject('acme/site'));
+    act(() => setChoice({ client: 'client:acme', project: '' }));
+    expect(document.querySelector('.wo-lead')).toBeNull();
+  });
 });

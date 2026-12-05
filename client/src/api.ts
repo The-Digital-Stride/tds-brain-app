@@ -381,7 +381,8 @@ export const api = {
     request<ProjectTodosResponse>('GET', `${ROUTES.projectTodos}?key=${encodeURIComponent(key)}`),
   tidy: () => request<TidyList>('GET', ROUTES.projectsTidy),
   applyTidy: (apply: TidyApply) => request<TidyList>('POST', ROUTES.projectsTidy, apply),
-  updatePrefs: (patch: Partial<AppPrefs>) => request<AppPrefs>('PUT', ROUTES.prefs, patch),
+  updatePrefs: (patch: Partial<AppPrefs>, opts?: SendOptions) =>
+    request<AppPrefs>('PUT', ROUTES.prefs, patch, undefined, opts),
   engineChoices: () => request<EngineChoices>('GET', ROUTES.engineChoices),
   sessions: () => request<SessionList>('GET', ROUTES.sessions),
   startSession: (req: StartSessionRequest) => request<StartSessionResponse>('POST', ROUTES.sessions, req),

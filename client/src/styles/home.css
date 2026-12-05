@@ -120,6 +120,7 @@
   .tray .card > .hint.home-narrowed {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: var(--sp-6);
     min-width: 0;
     white-space: nowrap;
@@ -129,6 +130,12 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* A long "Back to {project}" is left-aligned and cut with an ellipsis at its right end. */
+  .home-narrowed .btn {
+    max-width: 100%;
+    justify-content: flex-start;
+    text-align: left;
   }
   /* "…only, plus urgent tasks" is long: it wraps rather than cutting off. */
   .home-narrowed-text {

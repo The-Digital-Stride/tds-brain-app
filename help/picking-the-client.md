@@ -15,7 +15,9 @@ reviewed: 2026-12-04
 
 Each new chat can be about one client. The **Chat for** picker, inside the message box, tells Claude which one. Claude then reads that client's notes. The list has a heading for each client, with **No project** first and then its open projects. Finished projects are left out. A chat for a project is filed under that project. The chat shows the same "Client · Project" before and after you press **Send**.
 
-Chat for starts from **Working on**, the chip in the top bar. A chat opened from a project or task starts on that project. Change Chat for and only that chat changes. **Working on** stays as it was.
+Chat for starts from **Working on**, the chip in the top bar. Cortex keeps **Working on** after a reload. A chat opened from a project or task starts on that project. Changing Chat for never changes **Working on**.
+
+If a kept **Working on** can't be used, Cortex clears it and says why.
 
 ## Why it helps
 
@@ -27,7 +29,7 @@ Chat for starts from **Working on**, the chip in the top bar. A chat opened from
 
 1. Click the **Chat for** picker on Home.
 2. Leave it on **Auto** to let Cortex guess from your first message.
-3. Or pick a client (**No project** under its name) or a project. Type to search by client or project name.
+3. Or pick a client (**No project** under its name) or a project. Type to search.
 4. Choose **No client** if the job isn't about one.
 5. Type your message and press **Send**.
 
@@ -37,11 +39,11 @@ If Cortex isn't sure, it asks **Which client is this for?** Pick a name, pick **
 
 ## Good to know
 
-- Auto only works on the first message of a new chat. Cortex first looks for a client's name in your message. If it can't tell, it sends that message and the client list to Jev, a TypeSafe service, to work it out.
+- Auto only works on the first message of a new chat. Cortex first looks for a client's name in your message. If it can't tell, it sends that message and the client list to Jev, a TypeSafe service.
 - If you pick a client, a project or **No client** yourself, nothing is sent to Jev. Nor is it when **Working on** set it.
-- Auto picks a client only, never a project.
 - The picker remembers the clients you used recently.
 - You can read this note in Settings, on the **General** tab, under **Working out the client**.
+- Auto can also pick the project when your message names its code or full title.
 
 ## Try this
 

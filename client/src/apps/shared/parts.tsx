@@ -13,16 +13,6 @@ import { useCopy } from './copy.ts';
 import { FIRST_SHOWN, libraryPickerOptions } from './library.ts';
 import { dateWords } from './words.ts';
 
-/** A list row's "when it last changed" cell, shared by documents and pictures (hidden on a narrow sheet by `library.css`). */
-export function DateCell({ modified }: { modified: string }) {
-  return (
-    <span className="doc-col doc-date">
-      <span className="visually-hidden">Changed </span>
-      {dateWords(modified)}
-    </span>
-  );
-}
-
 /** While a file is open that is not in Working on's project, the library says so (text only). */
 export function OutsideProjectNote({ item, scope }: { item: LibraryItem | null; scope?: string }) {
   const picked = useProjectChoice();

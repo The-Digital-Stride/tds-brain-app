@@ -1,6 +1,7 @@
 import { FileStar } from '../../shell/FileStar.tsx';
+import { DateCell } from '../shared/DateCell.tsx';
 import type { ItemProps, KindSpec } from '../shared/LibraryBrowser.tsx';
-import { DateCell, ViewButton } from '../shared/parts.tsx';
+import { ViewButton } from '../shared/parts.tsx';
 import { Thumb } from '../shared/Thumb.tsx';
 import { TypeBadge, TypeWord } from '../shared/TypeBadge.tsx';
 import { countWords, filterImages, metaWords, summaryWords, tileWords } from './library.ts';

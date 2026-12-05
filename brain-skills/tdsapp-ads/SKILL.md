@@ -81,6 +81,20 @@ Release 3 (version 0.4), add-only:
 - `approvals` carries `people`: `{ "<name-slug>": "<Name>" }` for everyone on `.team-config/roles.json`, keyed by
   the name slug proposals and configs use (`pete-tyler`) and by the roster's own `slug`. Names only, never emails.
 
+Release 4 preview (Workbench prototype, Pete 2026-12-01), add-only. Listed in `capabilities.previewFeatures`
+(`changes-v1`), not `features`, until Cortex's `ads-contract.ts` adopts it. Plan:
+`plans/20261201-google-ads-change-history-and-deep-dive-section.md`. Logic in `ads-manager/scripts/lib/changes.cjs`.
+
+| Action | Fields | What it does |
+|---|---|---|
+| `timeline` | `client`, optional `days` (1–183, default 30) | Every change to the client's Google Ads account, newest first: `entries` of `{key, at, lane, who, what, source, count, needsReason, canGiveReason, reason, proposal, events, detail}`, plus `needReason` and `historyFrom`. Lanes: `proposal`, `claude`, `manual`, `tool`, `automated`. Google's history is copied daily by `changes-sync.cjs` and kept 6 months |
+| `change-reason` | `client`, `key` (a `customers/…/changeEvents/…` entry key), `reason` | Saves why a `manual` or `tool` change was made, in your name, to `context/changes/reasons.json`. Reasons are required for changes from 1 Dec 2026 |
+| `my-week` | optional `all` (owners) | One queue across your clients (`ppc:` or `owner:` in `profile.md`, or reviewer/owner in `management.json`), most urgent first: `items` of `{client, name, kind, priority, title, detail, …}`. Kinds: `reasons` (changes made by hand needing a reason), `pack` (latest weekly pack not marked reviewed; `blocked` while reasons are owed), `proposals` (waiting for you; `lowRisk` lists tier 0–1 ids that can be approved together with `decide`), `measure` (settling windows that ended in the last 7 days) |
+| `pack-reviewed` | `client`, optional `note` | Marks the latest weekly pack reviewed (`proposals/evidence/<date>/reviewed.json`, in your name). Refused (`changed`) while any change made by hand still needs a reason; only the client's reviewer, owner or an owner |
+| `deep-dive` | `client`, optional `run` (YYYY-MM-DD, default the newest) | The deep dive section: `register` (one record per finding: wave, route, commands, status), live `prep` check (Step 1), `waves` with `locked`/`lockedBy` and `clashes` (direct changes since the run that touch the wave; a warning, never a block), `steps` progress, `canWrite` (Ads writers) and `managed` (proposal-only client). `{run: null}` when there's no register |
+| `deep-dive-finding` | `client`, `run`, `id` | One finding's full text from the findings document (plain words, Finding, Evidence, Impact, Acts on it, Status) |
+| `deep-dive-set` | `client`, `run`, `id`, `status` (`accepted`, `rejected`, `done-by-hand`, `to-review`), `reason` (needed to reject or mark done by hand) | Records a decision in the register and `context/memory/`. Dry runs and applies happen in sessions, which record their own result with `ads-manager/scripts/deep-dive.cjs --set=` |
+
 It prints one line of JSON: `{"ok":true,…}` or `{"ok":false,"code":…,"error":…}`. Exit 0 means it
 worked, exit 2 means it refused, exit 1 means something went wrong. The codes are `bad-request`,
 `not-found`, `not-allowed`, `changed` (the proposal isn't in a state that allows it), `unknown-outcome`

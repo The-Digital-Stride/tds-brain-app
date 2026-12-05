@@ -133,12 +133,18 @@ function signMonthly({ client, id: month, by, note }) {
 }
 
 // A decision-type proposal is "applied" when the human records what was decided.
+// One step (Pete, 30 Nov 2026): "Approve" on a decision didn't say which option it picked, so a
+// decision that doesn't need the client is approved and recorded together. P.approve still runs
+// first, so the same reviewer/owner check, expiry check and approved_by stamp apply. A decision
+// that needs the client's agreement keeps two steps: approve (drafts the client email), then record.
 function recordDecision({ client, id, by, text }) {
+  if (!by) throw new Error('no identity for this machine; the Workbench cannot tell who you are');
   const clientDir = clientDirFor(client); checkId(id);
-  const p = P.read({ clientDir, id });
+  let p = P.read({ clientDir, id });
   if (p.fm.type !== 'decision') throw new Error('not a decision proposal');
-  if (p.fm.status !== 'approved') throw new Error(`${id} is ${p.fm.status}; approve it first`);
   const outcome = String(text || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 1000); if (!outcome) throw new Error('say what was decided');
+  if (['proposed', 'changes-requested'].includes(p.fm.status) && !p.fm.needs_client_approval) p = P.approve({ clientDir, id, by });
+  if (p.fm.status !== 'approved') throw new Error(`${id} is ${p.fm.status}; approve it first`);
   P.stamp({ clientDir, id }, { status: 'applied', applied_at: new Date().toISOString(), outcome: `Decision recorded by ${by}: ${outcome}` });
   return { ok: true };
 }

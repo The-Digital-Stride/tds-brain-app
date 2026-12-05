@@ -50,6 +50,9 @@ const ADS_TOTALS_CAPABILITY = 'totals-v1';
 const ADS_EARLIER_MONTHS_CAPABILITY = 'earlier-months-v1';
 const ADS_DRAFT_CHANGE_CAPABILITY = 'draft-change-v1';
 const ADS_TASK_RESULTS_CAPABILITY = 'task-results-v1';
+// Release 4 preview (Workbench prototype, Pete 2026-12-01; plan 20261201-google-ads-change-history-and-deep-dive-section).
+// Listed under capabilities.previewFeatures, not features, until Cortex's ads-contract.ts adopts them.
+const ADS_CHANGES_PREVIEW = 'changes-v1';
 const ADS_TOTALS_DAYS = [7, 30, 90];
 const ADS_EARLIER_MONTHS_MAX = 12;
 const ADS_TRIAGE_STALE_DAYS = 2;
@@ -316,6 +319,7 @@ function capabilities(_input, ctx) {
       ADS_DRAFT_CHANGE_CAPABILITY,
       ADS_TASK_RESULTS_CAPABILITY,
     ],
+    previewFeatures: [ADS_CHANGES_PREVIEW],
     adsAccess: hasAdsAccess(ctx),
     adsManager: Boolean(L),
     me: L ? whoAmI(L, ctx) : null,
@@ -1205,6 +1209,102 @@ function standupFeedback(input, ctx) {
   return { file: out.file, message: 'Rating saved.' };
 }
 
+// ---- change history (release 4 preview) --------------------------------------------------------------
+// The logic lives in ads-manager/scripts/lib/changes.cjs; these two actions only check the input and who you are.
+
+function changesLib(ctx) {
+  try { return require(path.join(ctx.root, '.claude', 'skills', 'ads-manager', 'scripts', 'lib', 'changes.cjs')); }
+  catch { throw refuse('unavailable', 'the change history library (ads-manager lib/changes.cjs) is missing'); }
+}
+
+function changeClient(input, ctx) {
+  const slug = String(input.client || '');
+  if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(slug)) throw refuse('bad-request', 'client must be a client folder slug');
+  if (!fs.existsSync(path.join(ctx.root, 'clients', slug, 'profile.md'))) throw refuse('not-found', `no client folder ${slug}`);
+  return slug;
+}
+
+// { client, days? } -> the merged timeline: entries newest first, each with lane, who, what, source, reason.
+function timeline(input, ctx) {
+  const days = Math.max(1, Math.min(183, Number(input.days) || 30));
+  return changesLib(ctx).timeline(changeClient(input, ctx), { root: ctx.root, days });
+}
+
+// { client, key, reason } -> saves why a change made by hand (or by an unlogged tool) was made.
+function changeReason(input, ctx) {
+  const L = needLibs(ctx);
+  const me = requireMe(L, ctx);
+  const slug = changeClient(input, ctx);
+  try {
+    return { saved: changesLib(ctx).setReason(slug, String(input.key || ''), String(input.reason || ''), me.slug, { root: ctx.root }) };
+  } catch (e) {
+    if (e && e.code === 'unavailable') throw e;
+    throw refuse('bad-request', e && e.message ? String(e.message) : 'could not save the reason');
+  }
+}
+
+// { all? } -> the "My week" queue across this person's clients (ads-manager lib/my-week.cjs). `all` is for owners.
+function myWeek(input, ctx) {
+  const L = needLibs(ctx);
+  const me = requireMe(L, ctx);
+  let W;
+  try { W = require(path.join(ctx.root, '.claude', 'skills', 'ads-manager', 'scripts', 'lib', 'my-week.cjs')); }
+  catch { throw refuse('unavailable', 'the My week library (ads-manager lib/my-week.cjs) is missing'); }
+  return W.myWeek(me, { root: ctx.root, all: input.all === true });
+}
+
+// { client, note? } -> marks the client's latest weekly pack reviewed. Refused while changes made by hand need a reason.
+function packReviewed(input, ctx) {
+  const L = needLibs(ctx);
+  const me = requireMe(L, ctx);
+  const slug = changeClient(input, ctx);
+  const W = require(path.join(ctx.root, '.claude', 'skills', 'ads-manager', 'scripts', 'lib', 'my-week.cjs'));
+  try { return W.markReviewed(slug, me, { root: ctx.root, note: input.note }); }
+  catch (e) { throw refuse(e.code || 'bad-request', e.message); }
+}
+
+// ---- deep dive (release 4 preview) ---------------------------------------------------------------------
+function deepDiveLib(ctx) {
+  try { return require(path.join(ctx.root, '.claude', 'skills', 'ads-manager', 'scripts', 'lib', 'deep-dive.cjs')); }
+  catch { throw refuse('unavailable', 'the deep dive library (ads-manager lib/deep-dive.cjs) is missing'); }
+}
+const RUN_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// { client, run? } -> the section's state: register, live prep check, wave locks, clash warnings, and whether you may
+// make live writes (Ads writers) and decide (anyone on the roster may accept or reject; the account owner signs off).
+function deepDive(input, ctx) {
+  const slug = changeClient(input, ctx);
+  const run = input.run === undefined ? undefined : String(input.run);
+  if (run !== undefined && !RUN_RE.test(run)) throw refuse('bad-request', 'run must be YYYY-MM-DD');
+  const st = deepDiveLib(ctx).state(slug, { root: ctx.root, run });
+  let canWrite = false;
+  try { canWrite = Boolean(require(path.join(ctx.root, 'tools', 'skill-access.cjs')).canWriteAds(ctx.root).allowed); } catch { /* fails closed */ }
+  let managed = false;
+  try { managed = fs.existsSync(path.join(ctx.root, 'clients', slug, 'config', 'management.json')); } catch { /* no */ }
+  return { ...st, canWrite, managed };
+}
+
+// { client, run, id } -> one finding's full text from the findings document.
+function deepDiveFinding(input, ctx) {
+  const slug = changeClient(input, ctx);
+  if (!RUN_RE.test(String(input.run || ''))) throw refuse('bad-request', 'run must be YYYY-MM-DD');
+  try { return { finding: deepDiveLib(ctx).findingDetail(slug, String(input.run), String(input.id || ''), ctx.root) }; }
+  catch (e) { throw refuse('not-found', e.message); }
+}
+
+// { client, run, id, status (accepted | rejected | done-by-hand | to-review), reason } -> records a decision.
+// Live changes are never made here: dry runs and applies happen in sessions, which record their own result.
+function deepDiveSet(input, ctx) {
+  const L = needLibs(ctx);
+  const me = requireMe(L, ctx);
+  const slug = changeClient(input, ctx);
+  if (!RUN_RE.test(String(input.run || ''))) throw refuse('bad-request', 'run must be YYYY-MM-DD');
+  const status = String(input.status || '');
+  if (!['accepted', 'rejected', 'done-by-hand', 'to-review'].includes(status)) throw refuse('bad-request', 'status must be accepted, rejected, done-by-hand or to-review');
+  try { return { finding: deepDiveLib(ctx).setStatus(slug, String(input.run), String(input.id || ''), status, { root: ctx.root, by: me.slug, reason: String(input.reason || '') }) }; }
+  catch (e) { throw refuse('bad-request', e.message); }
+}
+
 // ---- command line ------------------------------------------------------------------------------
 
 const ACTIONS = {
@@ -1226,6 +1326,13 @@ const ACTIONS = {
   'standup-feedback': standupFeedback,
   'task-run': taskRun,
   'task-result': taskResult,
+  timeline,
+  'change-reason': changeReason,
+  'my-week': myWeek,
+  'pack-reviewed': packReviewed,
+  'deep-dive': deepDive,
+  'deep-dive-finding': deepDiveFinding,
+  'deep-dive-set': deepDiveSet,
 };
 
 // Runs one action. Returns the exit code and the reply; never throws.

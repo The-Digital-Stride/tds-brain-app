@@ -33,6 +33,7 @@ vi.mock('../../shell/ShellProvider.tsx', () => ({
 const { FilesSheet } = await import('./FilesSheet.tsx');
 const { FilesPanel } = await import('./FilesPanel.tsx');
 const { docsStore } = await import('./store.ts');
+const { libraryScope } = await import('../shared/store.ts');
 
 const logo = item({ id: 'client:acme.1', name: 'acme-logo.png', title: 'Acme logo' });
 const mark = item({
@@ -65,6 +66,8 @@ const noPicture = item({
 
 beforeEach(() => {
   docsStore.reset();
+  // Working on is off here: a fresh Files opens on All clients, so these cases start on Acme's library.
+  libraryScope.set('client:acme');
   // These cases are about pictures: the Images tab, which opens as a grid.
   docsStore.set({ format: 'image' });
   store.libraryVersion = 0;
@@ -96,8 +99,8 @@ describe('FilesSheet on the Images tab', () => {
     expect(screen.getByText('4 files, 4.6 MB')).toBeTruthy();
   });
 
-  it('opens on the last client used, never on the personal files, with the picker grouped', async () => {
-    store.boot.prefs.lastClient = 'northwind';
+  it('opens on the client Working on holds, never on the personal files, with the picker grouped', async () => {
+    libraryScope.set('client:northwind');
     render(<FilesSheet />);
     await card('Brand');
     expect(api.library).toHaveBeenCalledWith('client:northwind');
@@ -113,7 +116,7 @@ describe('FilesSheet on the Images tab', () => {
             g.getAttribute('aria-labelledby') &&
             document.getElementById(g.getAttribute('aria-labelledby') ?? '')?.textContent,
         ),
-    ).toEqual(['My files', 'Clients']);
+    ).toEqual(['Acme Heating Ltd', 'Northwind', 'My files']);
     fireEvent.keyDown(picker, { key: 'Escape' });
   });
 
@@ -126,7 +129,7 @@ describe('FilesSheet on the Images tab', () => {
     fireEvent.keyDown(picker, { key: 'Escape' });
   });
 
-  it('opens on the first client when none was used', async () => {
+  it('opens on the client Working on holds', async () => {
     render(<FilesSheet />);
     await card('Brand');
     expect(api.library).toHaveBeenCalledWith('client:acme');
@@ -266,9 +269,7 @@ describe('FilesSheet on the Images tab', () => {
   it('narrows by search and says when nothing matches', async () => {
     render(<FilesSheet />);
     await card('Brand');
-    expect(screen.getByLabelText('Search files').getAttribute('placeholder')).toBe(
-      'Search by name or folder',
-    );
+    expect(screen.getByLabelText('Search files').getAttribute('placeholder')).toBe('Search by name');
     fireEvent.change(screen.getByLabelText('Search files'), { target: { value: 'van' } });
     expect(screen.getByText('1 file, 184 KB')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Search files'), { target: { value: 'zebra' } });
@@ -430,6 +431,8 @@ describe('opening a picture from the panel', () => {
     expect(shell.dispatch).toHaveBeenCalledWith({ type: 'set-panel', open: false });
     cleanup();
     docsStore.reset();
+    libraryScope.set('client:acme');
+    docsStore.set({ format: 'image' });
     shell.modes = { panelOverlays: false };
     render(all());
     await card('Brand');

@@ -25,6 +25,7 @@ vi.mock('../../shell/ShellProvider.tsx', () => ({
 const { FilesSheet } = await import('./FilesSheet.tsx');
 const { FilesPanel } = await import('./FilesPanel.tsx');
 const { docsStore, showFileType } = await import('./store.ts');
+const { libraryScope } = await import('../shared/store.ts');
 
 const audit = doc({
   id: 'client:acme.d1',
@@ -77,6 +78,8 @@ const picture = item({ id: 'client:acme.i1', group: 'Brand' });
 
 beforeEach(() => {
   docsStore.reset();
+  // Working on is off here: a fresh Files opens on All clients, so these cases start on Acme's library.
+  libraryScope.set('client:acme');
   store.libraryVersion = 0;
   store.heldFiles = [];
   store.hiddenFileIds = new Set();
@@ -117,9 +120,7 @@ describe('FilesSheet', () => {
   it('has seven type tabs, counted by what each file is, and the search hint', async () => {
     render(<FilesSheet />);
     await card('Reports');
-    expect(screen.getByLabelText('Search files').getAttribute('placeholder')).toBe(
-      'Search by name or folder',
-    );
+    expect(screen.getByLabelText('Search files').getAttribute('placeholder')).toBe('Search by name');
     expect(screen.getAllByRole('radio', { name: /, \d+$/ }).map((r) => r.textContent)).toEqual([
       'All, 6',
       'Images, 1',
@@ -157,7 +158,7 @@ describe('FilesSheet', () => {
     expect(screen.getByText(/^2 files, /)).toBeTruthy();
   });
 
-  it('has the Library picker with Mine and Clients, and shows the failure with Try again', async () => {
+  it('has the Library picker with each client, then My files, and shows the failure with Try again', async () => {
     api.libraryScopes.mockRejectedValueOnce(new Error('Could not reach TDS Cortex.'));
     render(<FilesSheet />);
     expect(await screen.findByText('Could not reach TDS Cortex.')).toBeTruthy();
@@ -168,7 +169,7 @@ describe('FilesSheet', () => {
       screen
         .getAllByRole('group')
         .map((g) => document.getElementById(g.getAttribute('aria-labelledby') ?? '')?.textContent),
-    ).toEqual(['My files', 'Clients']);
+    ).toEqual(['Acme Heating Ltd', 'Northwind', 'My files']);
   });
 
   it('says so when the library has no files', async () => {

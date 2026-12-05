@@ -318,6 +318,15 @@ describe('the Links tab', () => {
     expect(screen.getByRole('button', { name: 'Delete link: Staging login.html' })).toBeTruthy();
   });
 
+  it("keeps a link's Delete link on the All tab, and gives the files beside it none", async () => {
+    answer([PLAN, STAGING], []);
+    show();
+    await screen.findByRole('radio', { name: 'All, 2' });
+    await waitFor(() => expect(titles().sort()).toEqual(['Staging login.html', 'plan.docx']));
+    expect(screen.getByRole('button', { name: 'Delete link: Staging login.html' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Delete file: plan.docx' })).toBeNull();
+  });
+
   it('lists a claude.ai link card under Links, with no bin when it cannot be deleted', async () => {
     answer([CARD], []);
     show();

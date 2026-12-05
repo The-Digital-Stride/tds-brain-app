@@ -379,8 +379,8 @@ function Files({
         hiddenLinks: type === 'link' ? 0 : (docs.data?.hidden ?? 0) + (images.data?.hidden ?? 0),
       }}
       nested
-      // Only the Links tab gets the bin (a link file lives in the project's folder, so it can be deleted like any file).
-      bin={type === 'link'}
+      // Only links get the bin (a link file lives in the project's folder, so it can be deleted like any file), on any tab.
+      bin={isLinkItem}
       empty="No files in this project yet."
       // A file opens in the viewer drawer, which has "Open in Files"; no row stays selected.
       onChoose={(item) => onView(original(item))}

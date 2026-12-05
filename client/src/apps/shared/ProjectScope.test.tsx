@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { pickOption } from '../../test/pick.ts';
+import { openPicker, pickerText, pickOption } from '../../test/pick.ts';
 import { card, projectList } from '../projects/testing.ts';
-import { doc, item, listing, SCOPES } from './testing.ts';
+import { doc, listing, SCOPES } from './testing.ts';
 
 const store = vi.hoisted(() => ({
   newChat: vi.fn(),
@@ -26,6 +26,7 @@ const api = vi.hoisted(() => ({
   library: vi.fn(),
   projects: vi.fn(),
   projectFiles: vi.fn(),
+  libraryAll: vi.fn(),
 }));
 vi.mock('../../api.ts', () => ({ api }));
 vi.mock('../../store.tsx', () => ({ useStore: () => store }));
@@ -39,6 +40,7 @@ const { FilesSheet } = await import('../documents/FilesSheet.tsx');
 const { docsStore } = await import('../documents/store.ts');
 
 const { libraryScope } = await import('./store.ts');
+const { ALL_SCOPE, libraryPickerOptions } = await import('./library.ts');
 const { projectChoice, clientChoice } = await import('../../state/client-choice.ts');
 const { projectsStore } = await import('../../state/projects.ts');
 
@@ -76,6 +78,7 @@ beforeEach(() => {
   api.library.mockImplementation(async (scope: string) =>
     listing(scope, [doc({ id: `${scope}.d` })], ['Reports']),
   );
+  api.libraryAll.mockResolvedValue({ files: [], total: 0, truncated: false });
   api.projects.mockResolvedValue(projectList([rebuild]));
   api.projectFiles.mockResolvedValue({ items: [doc({ id: 'p.d', title: 'Rebuild brief' })], hidden: 0 });
 });
@@ -117,66 +120,149 @@ describe('a file open outside Working on', () => {
   });
 });
 
-describe('the line that says what narrows the library', () => {
-  it('says "{label} only · Clear" while Working on holds a project, and Clear is the chip clear', async () => {
-    projectChoice.set(rebuildKey as never);
-    host();
-    expect(await screen.findByText(/only ·/)).toBeTruthy();
-    expect(screen.getByText(/Acme Heating Ltd · Rebuild only/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /^Clear / }));
-    expect(projectChoice.get()).toEqual({ client: '', project: '' });
-    expect(screen.queryByText(/only ·/)).toBeNull();
-  });
+describe('the library picker', () => {
+  const optionTexts = () => screen.getAllByRole('option').map((o) => o.textContent ?? '');
 
-  it('puts the keyboard on the chip when Clear (which leaves with its line) is pressed', async () => {
-    const chip = document.createElement('button');
-    chip.id = 'working-on';
-    document.body.append(chip);
-    try {
-      projectChoice.set(rebuildKey as never);
-      host();
-      const clear = await screen.findByRole('button', { name: /^Clear / });
-      clear.focus();
-      fireEvent.click(clear);
-      expect(screen.queryByRole('button', { name: /^Clear / })).toBeNull();
-      expect(document.activeElement).toBe(chip);
-    } finally {
-      chip.remove();
-    }
-  });
-
-  it('says nothing for a client alone, or when Working on is off', async () => {
-    projectChoice.set('' as never);
-    clientChoice.set('client:acme');
+  it('lists All clients, then each client with its projects, then your own files', async () => {
     host();
     await act(async () => {});
-    expect(screen.queryByText(/only ·/)).toBeNull();
-    expect(screen.queryByText(/Outside Working on/)).toBeNull();
-    clientChoice.set('');
-    await act(async () => {});
-    expect(screen.queryByText(/Outside Working on/)).toBeNull();
+    openPicker('Library');
+    const rows = optionTexts().map((r) => r.replace(/, chosen$/, ''));
+    expect(rows[0]).toBe('All clients');
+    // Acme: the whole client, then its project; then Northwind; then personal files (SCOPES has no shared place).
+    expect(rows.indexOf('Whole client, Acme Heating Ltd')).toBeGreaterThan(0);
+    expect(rows.indexOf('Rebuild, Acme Heating Ltd')).toBe(
+      rows.indexOf('Whole client, Acme Heating Ltd') + 1,
+    );
+    expect(rows.indexOf('Whole client, Northwind')).toBeGreaterThan(
+      rows.indexOf('Rebuild, Acme Heating Ltd'),
+    );
+    expect(rows.at(-1)).toBe('My personal files');
   });
-});
 
-describe('picking a client in the library box', () => {
-  it('makes that client Working on; the same client keeps the project; your own files leave it be', async () => {
+  it('has the Shared places under their own heading, after your own files', () => {
+    const shared = [...SCOPES, { id: 'shared:templates', name: 'Templates', kind: 'shared' as const }];
+    const o = libraryPickerOptions(shared, [], store.boot.clients);
+    expect(o.at(-1)).toMatchObject({ value: 'shared:templates', group: 'Shared' });
+    expect(o.at(-2)).toMatchObject({ value: 'personal', group: 'My files' });
+  });
+
+  it('shows "Client · Project" when Working on holds a project on the library client', async () => {
     projectChoice.set(rebuildKey as never);
+    host();
+    await act(async () => {});
+    expect(pickerText('Library')).toBe('Acme Heating Ltd · Rebuild');
+  });
+
+  it('shows the client alone otherwise, and All clients on the All view', async () => {
+    host({ scope: 'client:northwind' });
+    await act(async () => {});
+    expect(pickerText('Library')).toBe('Northwind');
+    cleanup();
+    host({ scope: ALL_SCOPE });
+    await act(async () => {});
+    expect(pickerText('Library')).toBe('All clients');
+  });
+
+  it('a client makes it Working on alone; a project makes that Working on; All clients turns it off', async () => {
+    // Working on is off, so Files would open on All clients: start on Acme.
+    libraryScope.set('client:acme');
     render(<FilesSheet />);
     await waitFor(() => expect(docsStore.get().scope).toBe('client:acme'));
+    pickOption('Library', 'Rebuild');
+    expect(projectChoice.get()).toEqual({ client: 'client:acme', project: rebuildKey });
+    expect(docsStore.get().scope).toBe('client:acme');
     pickOption('Library', 'Acme Heating Ltd');
-    expect(projectChoice.get()).toEqual({ client: 'client:acme', project: rebuildKey });
-    pickOption('Library', 'My personal files');
-    expect(projectChoice.get()).toEqual({ client: 'client:acme', project: rebuildKey });
-    expect(await screen.findByText(/Outside Working on/)).toBeTruthy();
+    expect(projectChoice.get()).toEqual({ client: 'client:acme', project: '' });
     pickOption('Library', 'Northwind');
     expect(projectChoice.get()).toEqual({ client: 'client:northwind', project: '' });
     expect(docsStore.get().scope).toBe('client:northwind');
-    await waitFor(() => expect(screen.queryByText(/Outside Working on/)).toBeNull());
+    pickOption('Library', 'All clients');
+    expect(projectChoice.get()).toEqual({ client: '', project: '' });
+    expect(docsStore.get().scope).toBe(ALL_SCOPE);
+  });
+
+  it('your own files leave Working on as it is, with no line about it', async () => {
+    projectChoice.set(rebuildKey as never);
+    // Working on is off, so Files would open on All clients: start on Acme.
+    libraryScope.set('client:acme');
+    render(<FilesSheet />);
+    await waitFor(() => expect(docsStore.get().scope).toBe('client:acme'));
+    pickOption('Library', 'My personal files');
+    expect(docsStore.get().scope).toBe('personal');
+    expect(projectChoice.get()).toEqual({ client: 'client:acme', project: rebuildKey });
+    expect(screen.queryByText(/Outside Working on/)).toBeNull();
+    expect(screen.queryByText(/only ·/)).toBeNull();
+    expect(pickerText('Library')).toBe('My personal files');
+  });
+
+  it('clearing Working on from the top bar moves the library to All clients', async () => {
+    projectChoice.set(rebuildKey as never);
+    // Working on is off, so Files would open on All clients: start on Acme.
+    libraryScope.set('client:acme');
+    render(<FilesSheet />);
+    await waitFor(() => expect(docsStore.get().scope).toBe('client:acme'));
+    act(() => {
+      projectChoice.set('');
+      clientChoice.set('');
+    });
+    await waitFor(() => expect(docsStore.get().scope).toBe(ALL_SCOPE));
+    await waitFor(() => expect(api.libraryAll).toHaveBeenCalled());
+  });
+
+  it('clearing Working on leaves your own files where they are', async () => {
+    projectChoice.set(rebuildKey as never);
+    // Working on is off, so Files would open on All clients: start on Acme.
+    libraryScope.set('client:acme');
+    render(<FilesSheet />);
+    await waitFor(() => expect(docsStore.get().scope).toBe('client:acme'));
+    pickOption('Library', 'My personal files');
+    act(() => {
+      projectChoice.set('');
+      clientChoice.set('');
+    });
+    await act(async () => {});
+    expect(docsStore.get().scope).toBe('personal');
+  });
+});
+
+describe('the All clients view', () => {
+  const north = doc({ id: 'client:northwind.d1', title: 'North plan', modified: '2026-11-04T10:00:00.000Z' });
+  const acme = doc({ id: 'client:acme.d1', title: 'Acme audit', modified: '2026-11-05T10:00:00.000Z' });
+  const all = (over: Record<string, unknown> = {}) => ({
+    files: [
+      { item: acme, scope: SCOPES[1] },
+      { item: north, scope: SCOPES[2] },
+    ],
+    total: 2,
+    truncated: false,
+    ...over,
+  });
+
+  it('lists every client through api.libraryAll in one card each, with no Upload', async () => {
+    api.libraryAll.mockResolvedValue(all());
+    docsStore.set({ scope: ALL_SCOPE });
+    render(<FilesSheet />);
+    expect(await screen.findByRole('heading', { name: 'Acme Heating Ltd' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Northwind' })).toBeTruthy();
+    expect(screen.getByText('Acme audit')).toBeTruthy();
+    expect(screen.getByText('North plan')).toBeTruthy();
+    expect(api.library).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /Upload/ })).toBeNull();
+    expect(screen.queryByText(/Showing the newest/)).toBeNull();
+  });
+
+  it('says so when the list was cut, or some places were not ready', async () => {
+    api.libraryAll.mockResolvedValue(all({ total: 912, truncated: true, partial: true }));
+    docsStore.set({ scope: ALL_SCOPE });
+    render(<FilesSheet />);
+    expect(await screen.findByText(/Showing the newest 2 files of 912/)).toBeTruthy();
+    expect(screen.getByText(/Some places were still loading/)).toBeTruthy();
   });
 });
 
 describe('Working on Acme · Rebuild, browsing another client', () => {
-  it('leaves Working on alone, Images follows, and Back restores Acme', async () => {
+  it("leaves Working on alone and shows that client's whole library, not narrowed", async () => {
     projectChoice.set(rebuildKey as never);
     render(<FilesSheet />);
     // On Acme the library is narrowed to the project.
@@ -184,40 +270,10 @@ describe('Working on Acme · Rebuild, browsing another client', () => {
     expect(docsStore.get().scope).toBe('client:acme');
 
     act(() => docsStore.set({ scope: 'client:northwind' }));
-    // Working on is unchanged and Images follows to the other client.
     expect(projectChoice.get()).toEqual({ client: 'client:acme', project: rebuildKey });
     expect(docsStore.get().scope).toBe('client:northwind');
-    // The whole library of the other client, not narrowed.
     await waitFor(() => expect(api.library).toHaveBeenCalledWith('client:northwind'));
-    api.projectFiles.mockClear();
-    expect(await screen.findByText(/Outside Working on/)).toBeTruthy();
-    expect(screen.queryByText(/only ·/)).toBeNull();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Acme Heating Ltd' }));
-    expect(docsStore.get().scope).toBe('client:acme');
-    expect(docsStore.get().scope).toBe('client:acme');
-    expect(projectChoice.get()).toEqual({ client: 'client:acme', project: rebuildKey });
-    await waitFor(() => expect(api.projectFiles).toHaveBeenCalledWith(rebuildKey, 'document'));
     expect(screen.queryByText(/Outside Working on/)).toBeNull();
-  });
-
-  it('Images shows the same line when its library is outside Working on', async () => {
-    projectChoice.set(rebuildKey as never);
-    render(<FilesSheet />);
-    await act(async () => {});
-    act(() => docsStore.set({ scope: 'client:northwind' }));
-    expect(await screen.findByText(/Outside Working on/)).toBeTruthy();
-    expect(projectChoice.get().project).toBe(rebuildKey);
-    expect(docsStore.get().scope).toBe('client:northwind');
-  });
-
-  it('clearing Working on leaves the library where it is', async () => {
-    projectChoice.set(rebuildKey as never);
-    render(<FilesSheet />);
-    await waitFor(() => expect(docsStore.get().scope).toBe('client:acme'));
-    act(() => projectChoice.set(''));
-    await act(async () => {});
-    expect(docsStore.get().scope).toBe('client:acme');
-    expect(item()).toBeTruthy();
+    expect(screen.queryByText(/only ·/)).toBeNull();
   });
 });

@@ -27,11 +27,14 @@ vi.mock('../../shell/ShellProvider.tsx', () => ({
 
 const { FilesSheet } = await import('../documents/FilesSheet.tsx');
 const { docsStore } = await import('../documents/store.ts');
+const { libraryScope } = await import('../shared/store.ts');
 const { projectsStore } = await import('../../state/projects.ts');
 
 let flag = true;
 beforeEach(() => {
   docsStore.reset();
+  // Working on is off here: a fresh Files opens on All clients, so these cases start on Acme's library.
+  libraryScope.set('client:acme');
   projectsStore.reset();
   flag = true;
   api.libraryScopes.mockResolvedValue(SCOPES);

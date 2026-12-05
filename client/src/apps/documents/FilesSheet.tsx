@@ -32,7 +32,10 @@ export function FilesSheet() {
   // A file opens in the viewer drawer over the right of the page, the same everywhere in the app.
   const view = (file: LibraryItem) => {
     docsStore.set({ current: file });
-    dispatch({ type: 'open-viewer', viewer: { item: file, place: data.scopeName || undefined } });
+    dispatch({
+      type: 'open-viewer',
+      viewer: { item: file, place: (data.all ? file.group : data.scopeName) || undefined },
+    });
   };
 
   // The browser shows one layout; which of the two remembered ones it is depends on the tab.

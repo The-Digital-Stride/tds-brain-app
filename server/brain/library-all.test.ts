@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { LIBRARY_ALL_MAX } from '../../shared/contract.ts';
 import { listClients } from './clients.ts';
 import { createLibrary, type LibraryOptions } from './library.ts';
+import type { ProjectsIndex } from './projects.ts';
 
 const temps: string[] = [];
 afterAll(() => {
@@ -93,6 +94,23 @@ describe('library all (Files area, All clients)', () => {
     const second = await l.all();
     expect(second.partial).toBe(false);
     expect(names(second)).toEqual(['b.md', 'a.md']);
+  });
+
+  it("leaves out a restricted project's files (plan 2026-11-27, decision 5)", async () => {
+    const SECRET = 'clients/acme/projects/secret';
+    const hiding: () => Promise<ProjectsIndex> = async () => ({
+      cards: [],
+      byKey: () => null,
+      keysForPath: (rel: string) => (rel.startsWith(`${SECRET}/`) ? ['acme/secret'] : []),
+      resolve: () => ({ how: 'none' }),
+      hiddenPath: (rel) => rel.startsWith(`${SECRET}/`),
+      hiddenKey: (key) => key === 'acme/secret',
+      hiddenCount: 1,
+    });
+    const root = brain({ [`${SECRET}/plan.md`]: 3000, 'clients/acme/open.md': 1000 });
+    const r = await lib(root, { projects: hiding }).all();
+    expect(names(r)).toEqual(['open.md']);
+    expect(r.total).toBe(1);
   });
 
   it('answers an empty list for an empty brain', async () => {

@@ -6,10 +6,9 @@ import { LINKS } from '../links/kind.tsx';
 import { linkToWords } from '../links/words.ts';
 import { validArtifact } from '../shared/artifact-words.ts';
 import type { ItemProps, KindSpec } from '../shared/LibraryBrowser.tsx';
-import { ViewButton } from '../shared/parts.tsx';
+import { DateCell, ViewButton } from '../shared/parts.tsx';
 import { Thumb } from '../shared/Thumb.tsx';
 import { TypeBadge, TypeWord } from '../shared/TypeBadge.tsx';
-import { dateWords } from '../shared/words.ts';
 import { FILE_TYPES, fileTypeOf } from './file-types.ts';
 import { FORMAT_ICONS } from './icons.ts';
 import {
@@ -121,10 +120,7 @@ function Row(p: ItemProps) {
             {metaWords(p)}
           </span>
         </span>
-        <span className="doc-col doc-date">
-          <span className="visually-hidden">Changed </span>
-          {dateWords(doc.modified)}
-        </span>
+        <DateCell modified={doc.modified} />
       </button>
       <FileStar item={doc} />
       {onOpen ? <ViewButton title={doc.title} onView={doc.view ? onOpen : null} /> : null}
@@ -138,7 +134,7 @@ export const DOCUMENTS: KindSpec = {
   id: 'docs',
   words: {
     searchLabel: 'Search documents',
-    placeholder: 'Search by name or folder',
+    placeholder: 'Search by name',
     heading: 'Documents',
     none: "Nothing here yet. Documents saved in this library's folders will appear here.",
     noMatch: 'No documents match. Try another search or type.',
@@ -185,7 +181,7 @@ export const FILES: KindSpec = {
   noun: (item) => (fileTypeOf(item) === 'link' ? 'link' : 'file'),
   words: {
     searchLabel: 'Search files',
-    placeholder: 'Search by name or folder',
+    placeholder: 'Search by name',
     heading: 'Files',
     none: "Nothing here yet. Files saved in this library's folders will appear here.",
     noMatch: 'No files match. Try another search or tab.',

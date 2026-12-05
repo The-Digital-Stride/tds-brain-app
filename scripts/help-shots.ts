@@ -60,6 +60,7 @@ const VIEWPORTS: Record<string, { width: number; height: number }> = {
   'todos-drawer': { width: 1000, height: 600 },
   'skills-drawer': { width: 1000, height: 560 },
   'files-grid': { width: 920, height: 640 },
+  'files-all': { width: 1400, height: 820 },
   'delete-chat': { width: 1000, height: 420 },
   'todo-add': { width: 1000, height: 640 },
   'todo-edit': { width: 1000, height: 700 },
@@ -583,6 +584,14 @@ const SCENES: Record<string, Scene> = {
 
   async 'files-grid'(page) {
     await openApp(page, 'Files');
+    // Files opens on All clients (Working on is off); this picture is one client's library, with Upload.
+    const pick = page.getByRole('combobox', { name: 'Library' });
+    await pick.click();
+    await pick.fill('Acme Heating');
+    await page
+      .getByRole('option', { name: /^Acme Heating/ })
+      .first()
+      .click();
     await page
       .locator('.lib-filter')
       .getByRole('radio', { name: /^Images/ })
@@ -590,6 +599,20 @@ const SCENES: Record<string, Scene> = {
     await page.locator('.img-tile img').first().waitFor();
     await thumbsLoaded(page);
     await page.locator('.img-tile .tick').first().check();
+  },
+
+  // All clients: the one picker set to every client's files, in cards by client, with the rail showing Files.
+  async 'files-all'(page) {
+    await openApp(page, 'Files');
+    const pick = page.getByRole('combobox', { name: 'Library' });
+    await pick.click();
+    await pick.fill('All clients');
+    await page
+      .getByRole('option', { name: /^All clients/ })
+      .first()
+      .click();
+    await page.locator('.lib-main .card').first().waitFor();
+    await sleep(300);
   },
 
   // -- Phase 2 scenes --------------------------------------------------------------------------------------------

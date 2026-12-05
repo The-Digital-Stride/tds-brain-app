@@ -163,6 +163,19 @@
     "alt": "The Skills drawer with a pinned skill at the top."
   },
   {
+    "id": "files-all",
+    "alt": "Files showing All clients: every client's files in one list, a card for each client.",
+    "scene": "files-all",
+    "crop": "body",
+    "pad": 0,
+    "callouts": [
+      {
+        "n": 1,
+        "target": ".lib-tools .lib-client"
+      }
+    ]
+  },
+  {
     "id": "files-grid",
     "scene": "files-grid",
     "crop": ".lib-main",

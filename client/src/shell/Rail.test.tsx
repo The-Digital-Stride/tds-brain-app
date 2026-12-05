@@ -22,6 +22,10 @@ vi.mock('./SyncStamp.tsx', () => ({ SyncStamp: () => null }));
 vi.mock('./RailUpdate.tsx', () => ({ RailUpdate: () => null }));
 
 const { Rail } = await import('./Rail.tsx');
+const { projectsStore } = await import('../state/projects.ts');
+const { projectChoice, clientChoice } = await import('../state/client-choice.ts');
+const { showAllStore } = await import('../state/place-fit.ts');
+const { card, projectList } = await import('../apps/projects/testing.ts');
 
 const at = new Date(Date.now() - 3_600_000).toISOString();
 const todo = (id: string, by: string | null): TodoItem => ({
@@ -73,6 +77,37 @@ afterEach(() => {
   cleanup();
   desk.current = { railShowsNames: false, width: 1400 };
   desk.shell = { drawer: null, singleKeys: true };
+});
+
+describe('Rail tasks count and Working on', () => {
+  afterEach(() => {
+    act(() => {
+      projectChoice.set('');
+      clientChoice.set('');
+    });
+  });
+  it('counts what the drawer shows for Working on, says both counts, and all of them after Show all', () => {
+    projectsStore.apply(projectList([card({ slug: 'site', client: 'acme', title: 'Website' })]));
+    const inSite = {
+      ...todo('a.md', null),
+      client: 'acme',
+      project: 'acme/site',
+      projectMatch: { how: 'key' as const, key: 'acme/site' },
+    };
+    const elsewhere = { ...todo('b.md', null), client: 'bolt' };
+    setStore([inSite, elsewhere, { ...todo('c.md', null), client: 'bolt' }], {
+      'a.md': at,
+      'b.md': at,
+      'c.md': at,
+    });
+    act(() => projectChoice.set('acme/site'));
+    const { container } = render(<Rail />);
+    expect(screen.getByRole('button', { name: /^Tasks, 1 for .*Website, 3 of yours in all$/ })).toBeTruthy();
+    expect(container.querySelector('.rail-badge')?.textContent).toBe('1');
+    act(() => showAllStore.set('todos', true));
+    expect(screen.getByRole('button', { name: 'Tasks, 3 of yours' })).toBeTruthy();
+    expect(container.querySelector('.rail-badge')?.textContent).toBe('3');
+  });
 });
 
 describe('Rail tasks item', () => {

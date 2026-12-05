@@ -18,6 +18,7 @@ import {
 import { dueInWords, isOverdue, todayIso } from '../format.ts';
 import { chatForTodo } from '../state/attention.ts';
 import { projectPageRequest } from '../state/client-choice.ts';
+import { useShowAll } from '../state/place-fit.ts';
 import { labelForKey, todoPlaceParts, todoProjectChip, useProjects } from '../state/projects.ts';
 import { useTeamTodo } from '../state/team-todo.ts';
 import { changedTodos } from '../state/todo-changed.ts';
@@ -34,7 +35,7 @@ import {
 } from '../state/todo-filter.ts';
 import { groupTodos } from '../state/todo-groups.ts';
 import { newToYou } from '../state/todo-new.ts';
-import { useWorkingOn } from '../state/working-on.ts';
+import { useWorkingOn, WORKING_ON_OFF } from '../state/working-on.ts';
 import { type ChangeTodosResult, type HeldTodo, useStore } from '../store.tsx';
 import { AskedList, askedOrder } from './AskedList.tsx';
 import type { TodoFilter, TodoPanelState } from './contract.ts';
@@ -53,6 +54,7 @@ import type { TodoPanelProps } from './TodoPanel.tsx';
 import { todoOpener } from './todo-opener.ts';
 import { pressedByKeyboard, UNDO_MS, UndoLine } from './UndoLine.tsx';
 import { UrgentBadge } from './UrgentBadge.tsx';
+import { WorkingOnLine } from './WorkingOnLine.tsx';
 import { cap, changeLine, handoverMeta, updateWhen } from './words.ts';
 
 // The panel, its editor and the converter load as one chunk the first time a to-do is opened (plan decision 19).
@@ -514,6 +516,7 @@ export function TodosDrawer() {
   const { list: projectCards, refresh: refreshProjects } = useProjects();
   // Working on is the drawer's one project filter (a client alone narrows to that client). Its "Clear" is the chip's.
   const w = useWorkingOn(boot?.clients ?? NO_CLIENTS);
+  const [showAllTasks, setShowAllTasks] = useShowAll('todos');
   const workingKey = `${w.on.client}|${w.on.project}`;
   const favs = boot?.prefs.favouriteTodos ?? NO_FAVOURITES;
   // The held to-do whose Undo takes focus: only after a keyboard press. After a pointer press focus goes to the
@@ -830,6 +833,10 @@ export function TodosDrawer() {
   // others, is TDS.
   const cards = projectCards?.projects;
   const project = w.on.project || null;
+  // "Show all" (the line under Mine) lets go of Working on in the drawer until Working on changes (state/place-fit).
+  // `narrow` is what the list, the counts and the tab filters follow; `w.active` still drives the top line.
+  const narrow = w.active && !showAllTasks;
+  const narrowOn = narrow ? w.on : WORKING_ON_OFF;
   const kindOnMine = todos.canUsePersonal || todos.mine.some((t) => t.scope === 'personal');
   const slugsOf = (list: readonly { client?: string | null }[]) => [
     ...new Set(list.map((t) => t.client ?? null).filter((c): c is string => c !== null)),
@@ -839,7 +846,7 @@ export function TodosDrawer() {
     return {
       scope: which === 'mine' && kindOnMine ? filter.scope : 'all',
       client:
-        !w.active && slugs.length >= 2 && filter.client !== null && slugs.includes(filter.client)
+        !narrow && slugs.length >= 2 && filter.client !== null && slugs.includes(filter.client)
           ? filter.client
           : null,
     };
@@ -852,7 +859,7 @@ export function TodosDrawer() {
     run: (list: T[], skipWorkingOn: boolean) => T[],
   ): T[] => {
     const out = run(all as T[], false);
-    if (!revealed || !w.active) return out;
+    if (!revealed || !narrow) return out;
     if (out.some((t) => t.key === revealed.key)) return out;
     const hidden = all.find((t) => t.key === revealed.key);
     if (!hidden || run([hidden], true).length === 0) return out;
@@ -860,25 +867,25 @@ export function TodosDrawer() {
   };
   /** Open tasks: Working on (urgent ones cut through), then the drawer's own filters. */
   const filterOpen = (list: TodoItem[], f: TodoFilter, skipWorkingOn: boolean) =>
-    filterTodos(skipWorkingOn ? list : narrowToWorkingOn(list, w.on, cards), f, clients);
+    filterTodos(skipWorkingOn ? list : narrowToWorkingOn(list, narrowOn, cards), f, clients);
   /** The Working on label an urgent open task is outside of, else null: what the row says to screen readers. */
   const outsideOf = (t: {
     client?: string | null;
     projectMatch?: TodoItem['projectMatch'];
-  }): string | null => (w.active && todoFit(t, w.on, cards) === 'urgent-outside' ? w.label : null);
+  }): string | null => (narrow && todoFit(t, w.on, cards) === 'urgent-outside' ? w.label : null);
   const askedAll = asked ? [...asked.waiting, ...asked.done] : [];
   const doneAll = doneSnap.list?.items ?? null;
   const tabItems = tab === 'asked' ? askedAll : tab === 'done' ? (doneAll ?? []) : items;
   const showKind = tab === 'mine' && kindOnMine;
   const clientSlugs = slugsOf(tabItems);
-  const showClient = !w.active && clientSlugs.length >= 2;
+  const showClient = !narrow && clientSlugs.length >= 2;
   const active = activeFor(tab, tabItems);
-  const filtering = filterActive(active) || w.active;
+  const filtering = filterActive(active) || narrow;
   const shown = withRevealed(items, (l, skip) => filterOpen(l, active, skip));
   const askedActive = activeFor('asked', askedAll);
   // An asked task that is still waiting can be urgent; a finished one never cuts through.
   const narrowAsked = (list: AskedTodo[]) =>
-    w.active ? list.filter((t) => todoFit(t, w.on, cards, t.state === 'done') !== 'out') : list;
+    narrow ? list.filter((t) => todoFit(t, w.on, cards, t.state === 'done') !== 'out') : list;
   const askedShown = asked
     ? {
         ...asked,
@@ -890,7 +897,7 @@ export function TodosDrawer() {
   const doneShown = doneAll
     ? searchDone(
         withRevealed(doneAll, (l, skip) =>
-          filterDone(skip ? l : narrowToWorkingOn(l, w.on, cards, true), active),
+          filterDone(skip ? l : narrowToWorkingOn(l, narrowOn, cards, true), active),
         ),
         doneQueryText,
         {
@@ -907,6 +914,34 @@ export function TodosDrawer() {
     open: withRevealed(todos.open, (l, skip) => filterOpen(l, activeFor('open', todos.open), skip)).length,
     asked: askedShown ? askedShown.waiting.length : null,
   };
+  // Mine's tasks Working on hides (the drawer's own filters still apply), and how many of those have news: the line
+  // under Mine says so, so the rail's total and the drawer never disagree without a word.
+  const mineElsewhere = narrow
+    ? filterOpen(todos.mine, activeFor('mine', todos.mine), true).filter(
+        (t) => todoFit(t, w.on, cards) === 'out',
+      )
+    : [];
+  const elsewhereKeys = new Set(mineElsewhere.map((t) => t.key));
+  const elsewhereNews =
+    mineElsewhere.length === 0
+      ? 0
+      : new Set([
+          ...newToYou(mineElsewhere, me, seenMap, new Date()).map((t) => t.key),
+          ...changed.held.filter((h) => elsewhereKeys.has(h.todo.key)).map((h) => h.todo.key),
+        ]).size;
+  // The Back button's short words: the project's own title, else Working on's label.
+  const backTitle = (w.on.project ? cards?.find((c) => c.key === w.on.project)?.title : '') || w.label;
+  /** Show all / Back to: the button that replaces the pressed one takes the keyboard. */
+  const pickShowAll = (all: boolean) => {
+    setShowAllTasks(all);
+    // Back on a tab with no Show all line (Open, Asked, Done): the top line's Clear is what replaced it.
+    requestAnimationFrame(() =>
+      (all
+        ? document.getElementById('todo-back-to')
+        : (document.getElementById('todo-show-all') ?? document.getElementById('todo-clear-working-on'))
+      )?.focus(),
+    );
+  };
   const shownCount =
     tab === 'asked'
       ? askedShown
@@ -918,7 +953,7 @@ export function TodosDrawer() {
   // The revealed task, when Working on would have hidden it: the note says so above the list. A finished task is
   // judged as finished (it never cuts through), an open one as open (an urgent one is outside but shown anyway).
   const outsideRevealed =
-    revealed && w.active
+    revealed && narrow
       ? tab === 'done'
         ? (doneShown ?? []).find((t) => t.key === revealed.key)
         : shown.find((t) => t.key === revealed.key)
@@ -1038,7 +1073,8 @@ export function TodosDrawer() {
   };
   const clearFilters = () => {
     setFilter(EMPTY_FILTER);
-    if (w.active) w.clear();
+    // While Show all is on, Working on filters nothing here: leave it be.
+    if (narrow) w.clear();
     // The button leaves with the "No to-dos match" panel: put the keyboard on a filter, now reset.
     focusFilters();
   };
@@ -1412,7 +1448,7 @@ export function TodosDrawer() {
   // own, right-aligned to line up with that +. Both primary: adding is the drawer's main action.
   const hasFilterRow = showKind || showClient || w.active;
   // What the drawer is narrowed to, for the Asked tab's empty lines: Working on, else the client.
-  const filterName = w.active
+  const filterName = narrow
     ? project
       ? (labelForKey(project, cards, clients) ?? w.label)
       : w.label
@@ -1529,7 +1565,23 @@ export function TodosDrawer() {
             </>
           ) : null}
           {addToggle}
-          {w.active ? (
+          {w.active && showAllTasks ? (
+            // Show all was pressed under Mine: the drawer lets go of Working on until Back (or Working on changes).
+            <span className="todo-project-why" id="todo-working-on">
+              Showing all tasks <span aria-hidden="true">·</span>{' '}
+              <button
+                id="todo-back-to"
+                type="button"
+                className="btn"
+                data-variant="quiet"
+                data-size="small"
+                aria-label={`Back to ${w.label}`}
+                onClick={() => pickShowAll(false)}
+              >
+                Back to {backTitle}
+              </button>
+            </span>
+          ) : w.active ? (
             // What narrows the drawer, and the way out: Clear is the chip's ✕ (no Undo). After the +, so the +
             // keeps the end of the select's line and Tab runs select, +, Clear.
             <span className="todo-project-why" id="todo-working-on">
@@ -1539,6 +1591,7 @@ export function TodosDrawer() {
                 className="btn"
                 data-variant="quiet"
                 data-size="small"
+                id="todo-clear-working-on"
                 aria-label={`Clear ${w.label}`}
                 onClick={() => {
                   w.clear();
@@ -1810,6 +1863,22 @@ export function TodosDrawer() {
               ))}
             </>
           )}
+          {tab === 'mine' && mineElsewhere.length > 0 ? (
+            // The rest of Mine, hidden by Working on: the rail counts what the drawer shows, so the rest is said here.
+            <div className="todo-elsewhere">
+              <WorkingOnLine
+                text={`${mineElsewhere.length} more of yours elsewhere${
+                  elsewhereNews > 0 ? `, ${elsewhereNews} with updates` : ''
+                }`}
+                action={{
+                  label: 'Show all',
+                  name: 'Show all tasks',
+                  id: 'todo-show-all',
+                  onClick: () => pickShowAll(true),
+                }}
+              />
+            </div>
+          ) : null}
           {/* It counts everyone's, filter or not: left out while filtering so the numbers don't disagree. */}
           {(tab === 'mine' || tab === 'open') && !filtering && todos.othersCount > 0 ? (
             <p className="dock-empty">

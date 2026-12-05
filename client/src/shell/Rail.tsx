@@ -2,9 +2,13 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { Attention } from '../../../shared/contract.ts';
 import { helpVisible, skillsMenuVisible } from '../help/visibility.ts';
 import { mostUrgent } from '../state/chats.ts';
+import { useShowAll } from '../state/place-fit.ts';
+import { useProjects } from '../state/projects.ts';
 import { RAIL_NAMES_FROM } from '../state/shell.ts';
 import { changedTodos } from '../state/todo-changed.ts';
+import { narrowToWorkingOn } from '../state/todo-filter.ts';
 import { newToYou } from '../state/todo-new.ts';
+import { useWorkingOn } from '../state/working-on.ts';
 import { useStore, useToolSnapshot } from '../store.tsx';
 import { useTourOpen } from '../tour/request.ts';
 import { appsFor } from './app-roles.ts';
@@ -20,6 +24,7 @@ import { chatsRailLabel, initials, ROLE_WORDS, todosRailLabel } from './words.ts
 
 /** Apps shown in the top group, straight under Home, rather than in the Apps group. */
 const TOP_APPS = new Set(['projects']);
+const NO_RAIL_CLIENTS: readonly { slug: string; name: string }[] = [];
 
 /** The labels the left dock shows for each drawer. App.tsx passes the same text to `Dock`. */
 export const DRAWER_LABELS: Record<DrawerName, string> = {
@@ -176,12 +181,19 @@ export function Rail({ inert = false }: { inert?: boolean }) {
   useEffect(() => {
     if (wide || blocked) hover.current?.collapse();
   }, [wide, blocked]);
+  // The Tasks number follows Working on, as the drawer does (its Show all lets go until Working on changes).
+  const working = useWorkingOn(boot?.clients ?? NO_RAIL_CLIENTS);
+  const { list: projectList } = useProjects();
+  const [allTasks] = useShowAll('todos');
   const expanded = hoverOpen && can.current;
   const showsNames = wide || expanded;
   if (!boot) return null;
 
   const live = sessions?.live ?? [];
-  const mine = todos?.mine.length ?? 0;
+  const total = todos?.mine.length ?? 0;
+  const narrowed = working.active && !allTasks;
+  const mine =
+    todos && narrowed ? narrowToWorkingOn(todos.mine, working.on, projectList?.projects).length : total;
   // "New to you" plus the tasks with a change since the person looked. While the Asked list is loading, or
   // failed, only the tasks they hold are counted.
   const now = new Date();
@@ -282,7 +294,7 @@ export function Rail({ inert = false }: { inert?: boolean }) {
           choose={choose}
           icon="todos"
           label="Tasks"
-          name={todosRailLabel(mine, fresh)}
+          name={todosRailLabel(mine, fresh, narrowed ? { label: working.label, total } : undefined)}
           fresh={fresh > 0}
           freshCount={fresh}
           wide={showsNames}

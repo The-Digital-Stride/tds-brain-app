@@ -74,7 +74,7 @@ export function startsSoon(m: { start: string; end: string | null; allDay: boole
 
 // ---- "Show all": per place, in memory, back to narrowed whenever Working on changes ---------------------------
 
-export type ShowAllPlace = 'meetings' | 'chats' | 'recent-chats';
+export type ShowAllPlace = 'meetings' | 'chats' | 'recent-chats' | 'todos';
 
 const shown = new Set<ShowAllPlace>();
 const listeners = new Set<() => void>();

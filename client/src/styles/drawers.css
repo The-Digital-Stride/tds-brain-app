@@ -509,7 +509,8 @@
     max-width: calc(100% + 7px);
   }
   /* "{label} only · Show all" in a drawer's fixed band (Chats, Earlier): one truncating line, like Home's cards. */
-  .drawer-tools > .working-on-line {
+  .drawer-tools > .working-on-line,
+  .todo-elsewhere > .working-on-line {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -518,7 +519,12 @@
     margin: 0;
   }
   /* A long "Back to {project}" stays on the line, left-aligned, and is cut with an ellipsis at its right end. */
-  .drawer-tools > .working-on-line > .btn {
+  /* Mine's "N more of yours elsewhere · Show all", under the list. */
+  .todo-elsewhere {
+    margin-top: var(--sp-12);
+  }
+  .drawer-tools > .working-on-line > .btn,
+  .todo-elsewhere > .working-on-line > .btn {
     max-width: 100%;
     justify-content: flex-start;
     text-align: left;

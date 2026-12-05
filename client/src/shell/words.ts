@@ -114,8 +114,16 @@ export function chatsRailLabel(live: LiveSession[]): string {
  * The Tasks rail button's accessible name: "Tasks, 5 of yours, 2 new or updated". The count is "New to you" plus the
  * tasks with a change since the person looked, so it says both. Undefined when there is nothing to add.
  */
-export function todosRailLabel(mine: number, fresh: number): string | undefined {
+export function todosRailLabel(
+  mine: number,
+  fresh: number,
+  /** While Working on narrows the drawer: its label and all the person's open tasks (`mine` is then the narrowed count). */
+  narrowed?: { label: string; total: number },
+): string | undefined {
   const news = fresh > 0 ? `, ${fresh} new or updated` : '';
+  if (narrowed && narrowed.total > 0) {
+    return `Tasks, ${mine} for ${narrowed.label}, ${narrowed.total} of yours in all${news}`;
+  }
   // Someone who holds no task can still have news on the ones they asked for: the red count must be said too.
   if (mine === 0) return fresh > 0 ? `Tasks${news}` : undefined;
   return `Tasks, ${mine} of yours${news}`;

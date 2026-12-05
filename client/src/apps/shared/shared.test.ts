@@ -55,6 +55,12 @@ describe('pictureWords', () => {
 });
 
 describe('pickScope', () => {
+  it('drops a kept All clients choice when only your own files are listed', () => {
+    const mineOnly = SCOPES.filter((s) => s.kind === 'personal');
+    expect(pickScope(mineOnly, null, ALL_SCOPE)).toBe('personal');
+    expect(pickScope(mineOnly, null, ALL_SCOPE, false)).toBe('personal');
+  });
+
   it('keeps what was chosen while it is still listed', () => {
     expect(pickScope(SCOPES, 'acme', 'client:northwind')).toBe('client:northwind');
     expect(pickScope(SCOPES, null, 'personal')).toBe('personal');

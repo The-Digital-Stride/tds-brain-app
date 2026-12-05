@@ -104,5 +104,14 @@ B1: file-types.test.ts (typeOf/filter/count incl. links), Files app tabs + per-t
 B2: alias opens Files on Images tab; old 'images' shortcut parses and opens; search hits open Files; tour test.
 B3: project Files tabs. B4: listing route (scopes, no personal, newest first, cap). B5: picker sets/clears Working on.
 
-## Review outcomes
-(filled in at the end)
+## Review outcomes (2026-12-05)
+- Overseer pre-review: 8 blocking (alias at openView, legacy shortcut resolution, help aliases, ownership overlaps,
+  image tile ratio, unowned files, tour covers) — all folded into O1–O11 before building.
+- Correctness (Opus): no blockers. Fixed: restricted-project test for Library.all(); reload with Working on off opens
+  All clients; link rows keep Delete on a project's All tab. Fix-round recheck: kept All clients choice dropped when
+  only personal files exist (fixed, tested).
+- UI/a11y (Sonnet): fixed toolbar wrap at 920px (search shrinks; hint "Search by name"), picture rows' date column,
+  seven tabs scroll under 640px. Help length finding dropped (help test passes).
+- Overseer sign-off: signed off, no blockers. Follow-ups left open: link-row tick focus order (CSS order: -1), the
+  personal-project edge (switching to a personal project sends Files to All clients, a fresh load picks the last
+  client), "All work" (chip) vs "All clients" (picker) wording.

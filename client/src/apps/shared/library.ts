@@ -24,7 +24,8 @@ export function pickScope(
   chosen: string,
   workingOn = true,
 ): string {
-  if (chosen === ALL_SCOPE) return ALL_SCOPE;
+  // All clients only while there is a client or shared place to show; a brain with only your own files falls through.
+  if (chosen === ALL_SCOPE && scopes.some((s) => s.kind !== 'personal')) return ALL_SCOPE;
   const listed = (id: string) => scopes.some((s) => s.id === id);
   if (chosen && listed(chosen)) return chosen;
   // Working on off and nothing chosen: All clients, when there is any client or shared place to show.

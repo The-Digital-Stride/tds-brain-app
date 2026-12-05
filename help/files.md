@@ -40,11 +40,11 @@ Files shows everything in the Brain that you're allowed to see: pictures, PDFs, 
 - In **My personal files**, uploads stay on this Mac only.
 - The first box works like **Working on** in the top bar. Pick a client or project and **Working on** follows it. Pick **All clients** and it turns off. **All clients** shows the newest files from every client, one card each. You can't upload there.
 - **My personal files** and shared places leave **Working on** as it is.
-
-![Files showing All clients: every client's files in one list, a card for each client.](images/files-all.webp)
 - You only see what your role lets you see.
 - To delete a file, point at it and press its bin. It's kept for 30 days. See [Deleting files](help:deleting-files).
 - Old shortcuts and links to Images still work. They open Files on the **Images** tab.
+
+![Files showing All clients: every client's files in one list, a card for each client.](images/files-all.webp)
 
 ## Try this
 

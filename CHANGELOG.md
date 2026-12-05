@@ -2,6 +2,14 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here; for a pull request merged on GitHub, the Release workflow (`.github/workflows/release.yml`) does the same through a small release PR. See `scripts/bump-version.ts`.
 
+## v0.113.0 — 2026-12-05
+
+- **feat**: merge Images and Documents into one Files area (phase 1)
+- **feat**: one picker, All clients view and review fixes (phase 2)
+- **fix**: date cell in its own module so the lazy sheet rule holds
+- **fix**: All clients only when a client library exists; help picture placement; review outcomes
+- **fix**: link tick first in its row, picker says All work like the chip, personal project tests
+
 ## v0.112.0 — 2026-12-05
 
 - **feat**: picking a client sets Working on everywhere

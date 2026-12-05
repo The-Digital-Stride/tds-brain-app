@@ -7,6 +7,7 @@ import { pickOption } from '../test/pick.ts';
 
 const store = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 vi.mock('../store.tsx', () => ({ useStore: () => store.current, TODO_UNDO_MS: 10_000 }));
+const { projectChoice } = await import('../state/client-choice.ts');
 vi.mock('./ShellProvider.tsx', async () => ({
   useShell: (await import('./todo-test-kit.tsx')).useFakeShell,
 }));
@@ -264,7 +265,7 @@ describe('filters', () => {
     clientChoice.set('');
   });
 
-  it('says when nothing matches, with a Clear filters button that works', () => {
+  it('says when nothing matches, with a Clear filters button that works', async () => {
     setStore(
       [personal('p.md', 'Secret plan', { client: 'acme' }), todo('b.md', 'Ring Bob', { client: 'bolt' })],
       {
@@ -273,12 +274,28 @@ describe('filters', () => {
     );
     render(<TodosDrawer />);
     fireEvent.click(screen.getByRole('radio', { name: 'Personal' }));
+    // The client box sets Working on now; Working on and the kind together still match nothing.
     pickOption('Client', 'Bolt');
     expect(screen.getByText('No tasks match.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(screen.getByText('Ring Bob', { exact: false })).toBeTruthy();
+    expect(projectChoice.get().client).toBe('');
     // The keyboard lands on a filter, now reset, not on the unnamed scroll area.
-    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Client' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Client' })),
+    );
+  });
+
+  it('a client picked in the Client box becomes Working on, and the keyboard goes to its Clear', async () => {
+    setStore(items);
+    render(<TodosDrawer />);
+    pickOption('Client', 'Bolt');
+    expect(projectChoice.get()).toMatchObject({ client: 'client:bolt', project: '' });
+    expect(screen.queryByRole('combobox', { name: 'Client' })).toBeNull();
+    const clear = screen.getByRole('button', { name: /^Clear / });
+    await waitFor(() => expect(document.activeElement).toBe(clear));
+    fireEvent.click(clear);
+    expect(projectChoice.get().client).toBe('');
   });
 
   it('announces the number of matches a moment after a filter changes, and only while filtering', async () => {
@@ -296,10 +313,11 @@ describe('filters', () => {
       todo('b.md', 'Ring Bob', { client: 'bolt' }),
       todo('c.md', 'Someday idea', { client: 'acme', due: null }),
     ]);
+    (store.current.todos as { canUsePersonal: boolean }).canUsePersonal = true;
     render(<TodosDrawer />);
     const noDate = () => screen.getByRole('button', { name: /No date/ });
     expect(noDate().getAttribute('aria-expanded')).toBe('false');
-    pickOption('Client', 'Acme');
+    fireEvent.click(screen.getByRole('radio', { name: 'TDS' }));
     expect(noDate().getAttribute('aria-expanded')).toBe('true');
   });
 
@@ -451,13 +469,13 @@ describe('revealTodo (from the global search)', () => {
   it('clears the filters first, so the task is not hidden by them', () => {
     const a = todo('a.md', 'Renew contract', { client: 'acme' });
     const b = todo('b.md', 'Ring Bob', { client: 'bolt' });
-    setStore([a, b]);
+    setStore([a, b], { canUsePersonal: true });
     const { rerender } = render(<TodosDrawer />);
-    pickOption('Client', 'Acme');
+    fireEvent.click(screen.getByRole('radio', { name: 'Personal' }));
     expect(screen.queryByText('Ring Bob', { exact: false })).toBeNull();
     ask(b);
     rerender(<TodosDrawer />);
-    expect((screen.getByRole('combobox', { name: 'Client' }) as HTMLInputElement).value).toBe('All clients');
+    expect(screen.getByRole('radio', { name: 'All' }).getAttribute('aria-checked')).toBe('true');
     expect(fakeShell.state.todoPanel).toMatchObject({ key: 'b.md', mode: 'read' });
   });
 
@@ -949,7 +967,7 @@ describe('Pinned', () => {
   it('keeps the choices for each tab, and sets a filter apart from them', () => {
     const a = todo('late.md', 'Late thing', { due: '2000-01-01', client: 'acme' });
     const b = todo('later.md', 'Later thing', { due: '2999-01-01', client: 'bolt' });
-    setStore([a, b]);
+    setStore([a, b], { canUsePersonal: true });
     render(<TodosDrawer />);
     const overdue = () => screen.getByRole('button', { name: /^Overdue/ });
     expect(overdue().getAttribute('aria-expanded')).toBe('false');
@@ -959,10 +977,10 @@ describe('Pinned', () => {
     fireEvent.click(screen.getByRole('radio', { name: /^Mine/ }));
     expect(overdue().getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(overdue());
-    pickOption('Client', 'Acme');
+    fireEvent.click(screen.getByRole('radio', { name: 'TDS' }));
     // A filter of the drawer's own opens every section.
     expect(overdue().getAttribute('aria-expanded')).toBe('true');
-    pickOption('Client', 'All clients');
+    fireEvent.click(screen.getByRole('radio', { name: 'All' }));
     expect(overdue().getAttribute('aria-expanded')).toBe('false');
   });
 

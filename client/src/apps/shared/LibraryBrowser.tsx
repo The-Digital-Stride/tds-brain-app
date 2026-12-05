@@ -2,6 +2,7 @@ import { type ReactNode, useMemo, useRef } from 'react';
 import type { LibraryItem } from '../../../../shared/contract.ts';
 import { Icon } from '../../shell/Icon.tsx';
 import { Seg } from '../../shell/Seg.tsx';
+import { workOnClient } from '../../state/working-on.ts';
 import { useStore } from '../../store.tsx';
 import { useCopy } from './copy.ts';
 import type { LibraryData } from './data.ts';
@@ -167,6 +168,14 @@ export function LibraryBrowser({
   const summary = useRef<HTMLParagraphElement>(null);
   const focusAfter = useDeleteFocus(root, summary, false);
   const format = view.format ?? 'all';
+  // Picking a client's library makes it Working on, so the whole app follows (Ian, 2026-12-05). The team's or your
+  // own library is no client: Working on stays, and the line under the tools offers "Back to".
+  const chooseScope = pickers
+    ? (scope: string) => {
+        pickers.onScope(scope);
+        if (scope.startsWith('client:')) workOnClient(scope, { keepProject: true });
+      }
+    : undefined;
 
   // A file being deleted is out of the list at once, even if a refresh still carries it.
   const items = useMemo(
@@ -273,7 +282,7 @@ export function LibraryBrowser({
           id={spec.id}
           scopes={pickers?.scopes}
           scope={pickers?.scope}
-          onScope={pickers?.onScope}
+          onScope={chooseScope}
           query={view.query}
           onQuery={(query) => onView({ query })}
           searchLabel={spec.words.searchLabel}
@@ -299,7 +308,9 @@ export function LibraryBrowser({
           )}
           {actions}
         </LibraryTools>
-        {pickers && !nested ? <WorkingOnLine scope={pickers.scope} onBack={pickers.onScope} /> : null}
+        {pickers && !nested ? (
+          <WorkingOnLine scope={pickers.scope} onBack={chooseScope ?? pickers.onScope} />
+        ) : null}
         {pickers && !nested ? <OutsideProjectNote item={view.current ?? null} scope={pickers.scope} /> : null}
 
         {formats ? (

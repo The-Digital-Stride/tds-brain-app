@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pickOption } from '../../test/pick.ts';
 import { card, projectList } from '../projects/testing.ts';
 import { doc, item, listing, SCOPES } from './testing.ts';
 
@@ -155,6 +156,23 @@ describe('the line that says what narrows the library', () => {
     clientChoice.set('');
     await act(async () => {});
     expect(screen.queryByText(/Outside Working on/)).toBeNull();
+  });
+});
+
+describe('picking a client in the library box', () => {
+  it('makes that client Working on; the same client keeps the project; your own files leave it be', async () => {
+    projectChoice.set(rebuildKey as never);
+    render(<DocumentsSheet />);
+    await waitFor(() => expect(docsStore.get().scope).toBe('client:acme'));
+    pickOption('Library', 'Acme Heating Ltd');
+    expect(projectChoice.get()).toEqual({ client: 'client:acme', project: rebuildKey });
+    pickOption('Library', 'My personal files');
+    expect(projectChoice.get()).toEqual({ client: 'client:acme', project: rebuildKey });
+    expect(await screen.findByText(/Outside Working on/)).toBeTruthy();
+    pickOption('Library', 'Northwind');
+    expect(projectChoice.get()).toEqual({ client: 'client:northwind', project: '' });
+    expect(docsStore.get().scope).toBe('client:northwind');
+    await waitFor(() => expect(screen.queryByText(/Outside Working on/)).toBeNull());
   });
 });
 

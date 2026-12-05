@@ -40,8 +40,8 @@ Documents shows the files in the Brain that you're allowed to see. You can brows
 - Files are saved in the chosen client's library. In **My personal files**, they stay on this Mac only.
 - Anyone on the team can upload. You can't drag files in.
 - Documents has no project filter of its own. **Working on**, in the top bar, is the only one. A line says "{name} only" and has a **Clear** button.
-- Pick another client here and you can browse freely. **Working on** stays as it was. A line says "Outside Working on" and has a **Back to** button.
-- If you pick **Working on** again, Documents follows it.
+- Pick another client here and **Working on** follows it, across the app.
+- **My personal files** and shared folders are no client. **Working on** stays, and a line says "Outside Working on" with a **Back to** button.
 - You only see what your role lets you see.
 - PDFs, text, Markdown and web pages open inside the app.
 - Very large libraries may not list every file.

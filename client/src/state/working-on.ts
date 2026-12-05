@@ -301,6 +301,17 @@ export function checkStaleWorkingOn(): void {
 
 setMissingProjectHandler(checkStaleWorkingOn);
 
+/**
+ * Works on a client picked in a client box (the Tasks drawer's Client, the libraries' "whose library"): the whole app
+ * follows it, as it does a project page. `keepProject` leaves a project of that same client in place (a library is
+ * one client's, and Working on's project already narrows it).
+ */
+export function workOnClient(client: string, opts: { keepProject?: boolean } = {}): void {
+  const now = projectChoice.get();
+  if (now.client === client && (opts.keepProject || now.project === '')) return;
+  setWorkingOn({ client, project: '' });
+}
+
 /** Works on one project: sets its client with it. */
 export function workOnProject(key: ProjectKey): void {
   setWorkingOn({ client: clientForProject(key), project: key });

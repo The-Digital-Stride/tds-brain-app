@@ -28,7 +28,7 @@ The Tasks drawer shows your tasks and the team's open ones. They live in the Bra
 1. Open the Tasks drawer from the rail.
 2. To make changes, first switch on **Let the app change tasks** in Settings (**General** tab). Until then you can only read the list.
 3. **Mine** shows what is yours. **Open** shows jobs nobody has taken. **Asked** shows what you passed on to others (see Asked of others).
-4. To see one client's or project's tasks, set **Working on** in the top bar. A line says "{name} only" with a **Clear** button.
+4. To see one client's or project's tasks, set **Working on** in the top bar. A line says "{name} only" with a **Clear** button. The rail's number counts the same tasks. A line under **Mine** says how many are elsewhere, with **Show all**.
 5. A task marked **Urgent** sits in an **Urgent** group at the top of **Mine** and **Open**. It shows even when **Working on** would hide it.
 6. Only **Urgent** and **Today** start open. Press a heading to open or close it, or use **Open all** and **Collapse all**. Your choice stays until **Working on** changes.
 7. Press a task's title to read it in a wide panel. Press **Mark as done** when it's finished.

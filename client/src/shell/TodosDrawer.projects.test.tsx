@@ -189,6 +189,81 @@ describe('project chips on rows', () => {
   });
 });
 
+describe('the rest of Mine, outside Working on', () => {
+  it('says how many of yours are elsewhere; Show all lets go until Back, and the keyboard follows', async () => {
+    projectChoice.set('acme/site');
+    render(<TodosDrawer />);
+    await waitFor(() => expect(tabs()[0]).toBe('Mine, 1'));
+    const line = screen.getByText('2 more of yours elsewhere').closest('p') as HTMLElement;
+    fireEvent.click(within(line).getByRole('button', { name: 'Show all tasks' }));
+    expect(tabs()[0]).toBe('Mine, 3');
+    expect(screen.getByText('Write the brief', { exact: false })).toBeTruthy();
+    expect(screen.queryByText(/more of yours elsewhere/)).toBeNull();
+    const back = screen.getByRole('button', { name: 'Back to Acme · Website' });
+    expect(back.textContent).toBe('Back to Website');
+    await waitFor(() => expect(document.activeElement).toBe(back));
+    fireEvent.click(back);
+    expect(tabs()[0]).toBe('Mine, 1');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show all tasks' })),
+    );
+  });
+
+  it('says how many of those have news, and goes back to narrowed when Working on changes', async () => {
+    setStore(
+      [
+        todo('m1.md', 'Fix the header', { client: 'acme', project: 'acme/site', ...inProject('acme/site') }),
+        todo('m2.md', 'Write the brief', {
+          client: 'bolt',
+          project: 'bolt/seo',
+          ...inProject('bolt/seo'),
+          handover: {
+            by: 'ben-mcadam',
+            byName: 'Ben McAdam',
+            at: new Date().toISOString(),
+            from: null,
+            via: null,
+            source: 'stamp',
+          },
+        }),
+      ],
+      [],
+    );
+    projectChoice.set('acme/site');
+    render(<TodosDrawer />);
+    expect(await screen.findByText('1 more of yours elsewhere, 1 with updates')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all tasks' }));
+    expect(tabs()[0]).toBe('Mine, 2');
+    act(() => projectChoice.set('bolt/seo'));
+    expect(tabs()[0]).toBe('Mine, 1');
+    expect(screen.getByText('1 more of yours elsewhere')).toBeTruthy();
+  });
+
+  it('Back on a tab with no Show all line puts the keyboard on Clear', async () => {
+    projectChoice.set('acme/site');
+    render(<TodosDrawer />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Show all tasks' }));
+    fireEvent.click(screen.getByRole('radio', { name: /^Open/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Acme · Website' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Clear Acme · Website' })),
+    );
+  });
+
+  it('shows no line when nothing of yours is hidden, or with Working on off', () => {
+    render(<TodosDrawer />);
+    expect(screen.queryByText(/more of yours elsewhere/)).toBeNull();
+    cleanup();
+    setStore(
+      [todo('m1.md', 'Fix the header', { client: 'acme', project: 'acme/site', ...inProject('acme/site') })],
+      [],
+    );
+    projectChoice.set('acme/site');
+    render(<TodosDrawer />);
+    expect(screen.queryByText(/more of yours elsewhere/)).toBeNull();
+  });
+});
+
 describe('Working on is the only project filter', () => {
   it('has no Project select and no "Set by Working on" line; it says "<label> only" with a Clear that clears Working on', async () => {
     projectChoice.set('acme/site');

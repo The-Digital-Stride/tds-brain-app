@@ -17,6 +17,8 @@ export function WorkingOnLine({
     label: string;
     /** The accessible name when it says more than the label ("Clear Acme", "Show all meetings"). */
     name?: string;
+    /** For moving the keyboard to it after the press that brings it. */
+    id?: string;
     onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
   };
   variant?: 'card' | 'library';
@@ -28,6 +30,7 @@ export function WorkingOnLine({
       data-variant="quiet"
       data-size="small"
       aria-label={action.name}
+      id={action.id}
       onClick={action.onClick}
     >
       {action.label}

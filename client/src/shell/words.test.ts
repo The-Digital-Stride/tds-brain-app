@@ -409,6 +409,16 @@ describe('todosRailLabel', () => {
   });
 });
 
+describe('todosRailLabel while Working on narrows', () => {
+  it('says the narrowed count, the whole count and the news', () => {
+    expect(todosRailLabel(3, 2, { label: 'Acme · Website', total: 14 })).toBe(
+      'Tasks, 3 for Acme · Website, 14 of yours in all, 2 new or updated',
+    );
+    expect(todosRailLabel(0, 0, { label: 'Acme', total: 4 })).toBe('Tasks, 0 for Acme, 4 of yours in all');
+    expect(todosRailLabel(0, 0, { label: 'Acme', total: 0 })).toBeUndefined();
+  });
+});
+
 describe('todosRailLabel with news', () => {
   it('says the new or updated count even when the person holds no task (UX gate R2)', () => {
     expect(todosRailLabel(0, 2)).toBe('Tasks, 2 new or updated');

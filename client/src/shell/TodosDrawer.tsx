@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useReducer, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   type AskedTodo,
@@ -489,6 +489,9 @@ function PanelHost({
 }
 
 export function TodosDrawer() {
+  // The header's actions slot (App's dock), where Collapse all / Open all sections is portalled.
+  const [foldSlot, setFoldSlot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => setFoldSlot(document.getElementById('todo-dock-actions')), []);
   const {
     todos,
     boot,
@@ -1551,7 +1554,7 @@ export function TodosDrawer() {
                 className="todo-client-pick"
                 value={active.client ?? ''}
                 options={[
-                  { value: '', label: 'All clients' },
+                  { value: '', label: 'All work' },
                   ...clientSlugs.map((slug) => {
                     const known = clients.find((c) => c.slug === slug);
                     return {
@@ -1565,7 +1568,7 @@ export function TodosDrawer() {
                 recentKey="clients"
                 onChange={(value) => {
                   // A client picked here becomes Working on, so the whole app follows (Ian, 2026-12-05); the line
-                  // "{client} only · Clear" then takes the select's place. All clients only clears a choice.
+                  // "{client} only · Clear" then takes the select's place. All work only clears a choice.
                   if (!value) {
                     setFilter({ ...filter, client: null });
                     return;
@@ -1754,27 +1757,33 @@ export function TodosDrawer() {
           ) : (
             <>
               {sections.length >= 2 ? (
-                <div className="todo-folds-bar">
-                  <button
-                    type="button"
-                    className="btn"
-                    data-variant="quiet"
-                    data-size="small"
-                    onClick={() =>
-                      setFolds(
-                        sections.map(([id]) => id),
-                        !allOpen,
-                        allOpen ? 'All sections collapsed.' : 'All sections open.',
+                <>
+                  {/* Collapse all / Open all is an icon button in the drawer's header (the dock's actions slot). */}
+                  {foldSlot
+                    ? createPortal(
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label={allOpen ? 'Collapse all sections' : 'Open all sections'}
+                          data-tip={allOpen ? 'Collapse all sections' : 'Open all sections'}
+                          onClick={() =>
+                            setFolds(
+                              sections.map(([id]) => id),
+                              !allOpen,
+                              allOpen ? 'All sections collapsed.' : 'All sections open.',
+                            )
+                          }
+                        >
+                          <Icon name={allOpen ? 'fold' : 'unfold'} size={18} />
+                        </button>,
+                        foldSlot,
                       )
-                    }
-                  >
-                    {allOpen ? 'Collapse all' : 'Open all'}
-                  </button>
+                    : null}
                   {/* Hidden, so nothing on screen moves under the pointer; gone once Working on changes. */}
                   <span className="visually-hidden" role="status">
                     {keptFolds.said}
                   </span>
-                </div>
+                </>
               ) : null}
               {urgentRows.length > 0 ? (
                 <Fold

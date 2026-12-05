@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ProjectActivityResponse } from '../../../../shared/project-activity-contract.ts';
-import { card, projectList } from './testing.ts';
+import { card, pressProjectsCrumb, projectList } from './testing.ts';
 
 const store = vi.hoisted(() => ({
   newChat: vi.fn(),
@@ -349,7 +349,7 @@ describe('Clear', () => {
     api.projectActivity.mockResolvedValue(reply({ items: CHANGES }));
     await openProject();
     await screen.findByText('Task added: Book the photographer');
-    fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
+    pressProjectsCrumb();
     await new Promise((r) => setTimeout(r, 20));
     expect(api.projectSeen).not.toHaveBeenCalled();
   });
@@ -371,7 +371,7 @@ describe('Clear', () => {
       expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Since you last looked' })),
     );
     // Leaving now marks the empty card seen with the fresh read's token, as on any empty visit.
-    fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
+    pressProjectsCrumb();
     await waitFor(() => expect(api.projectSeen).toHaveBeenLastCalledWith({ key: SKY.key, token: 'tok-2' }));
   });
 
@@ -391,7 +391,7 @@ describe('Clear', () => {
       ),
     );
     // The fresh list still has rows, so leaving marks nothing either.
-    fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
+    pressProjectsCrumb();
     await new Promise((r) => setTimeout(r, 20));
     expect(api.projectSeen).toHaveBeenCalledTimes(1);
   });
@@ -447,7 +447,7 @@ describe('marking it seen', () => {
     await openProject();
     await screen.findByText('Nothing new since you last looked.');
     expect(api.projectSeen).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
+    pressProjectsCrumb();
     await waitFor(() => expect(api.projectSeen).toHaveBeenCalledWith({ key: SKY.key, token: 'tok-1' }));
     expect(api.projectSeen).toHaveBeenCalledTimes(1);
   });
@@ -459,7 +459,7 @@ describe('marking it seen', () => {
     await screen.findByText('No updates yet.');
     fireEvent.click(screen.getByRole('button', { name: 'Overview' }));
     await screen.findByText('Nothing new since you last looked.');
-    fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
+    pressProjectsCrumb();
     await waitFor(() => expect(api.projectSeen).toHaveBeenCalledWith({ key: SKY.key, token: 'tok-1' }));
     expect(api.projectActivity).toHaveBeenCalledTimes(1);
   });
@@ -471,7 +471,7 @@ describe('marking it seen', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Updates' }));
     resolve(reply());
     await screen.findByText('No updates yet.');
-    fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
+    pressProjectsCrumb();
     await new Promise((r) => setTimeout(r, 20));
     expect(api.projectSeen).not.toHaveBeenCalled();
   });

@@ -32,7 +32,7 @@ My day shows one day of your time. TDS Cortex builds it from when you were chatt
 3. Press an entry to change its description, work item, start time, minutes or billable setting. Press **Save**.
    Pick the work item, then a sub-item if needed.
 4. Press **Add an entry** for time Cortex missed. Press **Refresh** to re-read your chats.
-5. If it says **Connect to Toolbox**, press it, then press Allow in Toolbox.
+5. If a strip says **Connect to Toolbox**, press it, then press Allow in Toolbox.
 6. Press **Start timer** to time your work. See [Log time and the timer](help:log-time).
 7. Press **Confirm day** when the day looks right.
 
@@ -44,13 +44,12 @@ My day shows one day of your time. TDS Cortex builds it from when you were chatt
 - **Suggest from chat** has Claude read that chat and suggest a one-line description. It only runs when you press it. Nothing is kept unless you save it.
 - The chat's title is shown as a hint. It only reaches Toolbox if you press **Use as description**.
 - Personal chats never count for a client.
-- If an admin merges two projects in Toolbox, your days follow.
 - **Refresh** keeps your descriptions and work items. Times follow your chats until you edit them.
 - Lost connection? **Reconnect**.
 - A confirmed day can be changed later. It then shows **Changed since confirmed** until you confirm it again.
 - A failed send keeps your day: press **Confirm day** again.
 - Tick **This removes private detail** when you change a description, before the first confirm. After that, an admin removes old wording in Toolbox.
-- Owners and scouts set the Toolbox address in Settings.
+- Owners and scouts set the Toolbox address in Settings. **Disconnect** is there too.
 
 ![The strip across the top of the screen saying Cortex has lost its Toolbox connection, so your time isn't being sent, with a Reconnect button.](images/connection-strip.webp)
 

@@ -78,7 +78,7 @@ export interface TodoUpdateCompose {
   setText: (text: string) => void;
   /** A change is running: the buttons wait. */
   busy: boolean;
-  /** This person can mark the task as done: offers "Add update and mark as done". */
+  /** This person can mark the task as done: typed text then goes with the tick (the panel's Mark as done). */
   canDone: boolean;
   /** Sends the update. True when it went (or, with `markDone`, was held with an Undo). */
   onAdd: (text: string, markDone: boolean) => Promise<boolean>;
@@ -223,15 +223,18 @@ function AddUpdate({
   const uid = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   const { text, setText, busy, canDone, onAdd } = compose;
+  const hintId = `${uid}-hint`;
   const empty = text.trim() === '';
   const nearLimit = text.length >= COUNT_FROM;
+  // The panel's Mark as done saves typed text with the tick; say so once there is some.
+  const showHint = canDone && !empty;
 
   // Set before the call and cleared after it, so a second press before the reply sends nothing.
   const sending = useRef(false);
   const [inFlight, setInFlight] = useState(false);
   const off = busy || inFlight;
 
-  const send = async (markDone: boolean) => {
+  const send = async () => {
     if (busy || sending.current) return;
     if (empty) {
       onStatus('Write an update first.', true);
@@ -241,13 +244,11 @@ function AddUpdate({
     sending.current = true;
     setInFlight(true);
     try {
-      const ok = await onAdd(text.trim(), markDone);
+      const ok = await onAdd(text.trim(), false);
       if (!ok) return;
-      if (!markDone) {
-        setText('');
-        onStatus('Update added.');
-        box.current?.focus({ preventScroll: true });
-      }
+      setText('');
+      onStatus('Update added.');
+      box.current?.focus({ preventScroll: true });
     } finally {
       sending.current = false;
       setInFlight(false);
@@ -255,18 +256,20 @@ function AddUpdate({
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void send(false);
+    void send();
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
-      void send(false);
+      void send();
     }
   };
   return (
     <form className="todo-update-form" onSubmit={submit} onKeyDown={onKeyDown}>
       <div className="form-field">
-        <label htmlFor={`${uid}-text`}>Add an update</label>
+        <label className="visually-hidden" htmlFor={`${uid}-text`}>
+          Add an update
+        </label>
         <textarea
           id={`${uid}-text`}
           ref={box}
@@ -289,23 +292,18 @@ function AddUpdate({
           className="btn"
           data-size="small"
           aria-disabled={off || undefined}
+          aria-describedby={showHint ? hintId : undefined}
           onClick={(e) => {
             // aria-disabled keeps focus on the button, so the press itself must do nothing.
             if (off) e.preventDefault();
           }}
         >
-          Add an update
+          Add update
         </button>
-        {canDone ? (
-          <button
-            type="button"
-            className="btn"
-            data-size="small"
-            aria-disabled={off || undefined}
-            onClick={() => void send(true)}
-          >
-            Add an update and mark as done
-          </button>
+        {showHint ? (
+          <p className="hint" id={hintId}>
+            Mark as done adds this update too.
+          </p>
         ) : null}
       </div>
     </form>

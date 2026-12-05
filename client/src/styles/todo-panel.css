@@ -93,6 +93,9 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) 220px;
     align-items: start;
+    /* Rows keep their own height: without this the spare height of a tall panel was shared out as a gap (the empty
+       space above Due date when the edit fields stack). */
+    align-content: start;
     gap: 18px;
     padding: var(--sp-4) 18px 14px;
   }
@@ -118,7 +121,7 @@
     gap: var(--sp-10);
     min-width: 0;
   }
-  /* Narrow panel: the strip goes under the details. Measured on the panel, not the window. */
+  /* Narrow panel: the strip goes above the details. Measured on the panel, not the window. */
   @container todo-panel (max-width: 639px) {
     .todo-body {
       grid-template-columns: minmax(0, 1fr);
@@ -237,6 +240,28 @@
   .todo-facts .late {
     color: var(--danger);
   }
+  /* The facts come first in the page order, so a narrow panel shows them above Files and Updates; the wide panel
+   puts them back in the side strip. */
+  .todo-body > .todo-main-col {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .todo-body > .todo-facts {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  /* Narrow panel: the facts sit above the details, two to a row. */
+  @container todo-panel (max-width: 639px) {
+    .todo-body > .todo-main-col,
+    .todo-body > .todo-facts {
+      grid-column: 1;
+      grid-row: auto;
+    }
+    .todo-body > .todo-facts {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--sp-10) var(--sp-16);
+    }
+  }
 
   .todo-panel .todo-status {
     flex: none;
@@ -257,6 +282,11 @@
     justify-content: space-between;
     gap: var(--sp-8) var(--sp-12);
     padding: var(--sp-10) 18px 14px;
+  }
+  /* More: icon only, the same bordered 32px button as Edit beside it. */
+  .btn.todo-more {
+    width: 32px;
+    padding: 0;
   }
   .todo-foot-group {
     display: flex;

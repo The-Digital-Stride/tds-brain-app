@@ -166,6 +166,39 @@
   .hint[data-kind="error"] {
     color: var(--danger);
   }
+  /* Menu (shell/Menu.tsx): a short list of actions under its button. */
+  .menu-wrap {
+    position: relative;
+    display: inline-flex;
+  }
+  .popover.menu-pop {
+    position: absolute;
+    top: calc(100% + var(--sp-6));
+    z-index: var(--z-popover);
+    min-width: 200px;
+  }
+  .popover.menu-pop[data-side="top"] {
+    top: auto;
+    bottom: calc(100% + var(--sp-6));
+  }
+  .popover.menu-pop[data-align="end"] {
+    right: 0;
+  }
+  .popover.menu-pop[data-align="start"] {
+    left: 0;
+  }
+  .menu-row.menu-item {
+    grid-auto-flow: column;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: var(--sp-8);
+    white-space: nowrap;
+  }
+  .menu-row.menu-item[data-separator="true"] {
+    margin-top: var(--sp-6);
+    box-shadow: 0 -1px 0 var(--line);
+    border-radius: 0 0 var(--r-8) var(--r-8);
+  }
   .menu-row {
     display: grid;
     gap: 1px;

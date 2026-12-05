@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AUTO, chatPlaceOptions, NONE } from '../state/chat-project.ts';
 import { useProjects } from '../state/projects.ts';
 import {
@@ -15,11 +15,13 @@ import type { PickOption } from './search-select.ts';
 
 const ALL = '@all';
 const SELECT_ID = 'working-on-select';
+const NOTE = 'Narrows Home, Tasks, Files, Projects and Earlier chats. My day and open chats show everything.';
 
 /**
- * Working on, in the top bar of every sheet (Release 2, decision 1). Off it reads "Working on: All work";
- * on, "Working on: Acme" or "Working on: Acme · Site rebuild" with a ✕ that clears it. Pressing it opens one
- * SearchSelect: All work, then each client followed by its live projects, as Chat for lists them.
+ * Working on, in the top bar of every sheet. An outlined button: target icon, a small "Working on" label, the value
+ * ("All work", "Acme" or "Acme · Site rebuild") and a chevron. On, it takes the blue wash, a filled target and a bold
+ * name, and an attached ✕ clears it. Pressing it opens a drop-down under the chip (the chip never turns into a box)
+ * holding one SearchSelect: All work, then each client followed by its live projects, as Chat for lists them.
  */
 export function WorkingOnChip() {
   const { boot } = useStore();
@@ -74,25 +76,75 @@ export function WorkingOnChip() {
   // On a narrow sheet the client drops away and the project's title stays (decision 8); the full label is the name.
   const title = w.on.project ? (list?.projects.find((p) => p.key === w.on.project)?.title ?? '') : '';
   const split = title && w.label.endsWith(title) && w.label.length > title.length;
+  const popId = useId();
+  // Leaving the drop-down (focus moves past it) closes it. The chip itself is not "past": its own press toggles.
+  const leave = (e: React.FocusEvent) => {
+    const to = e.relatedTarget as Node | null;
+    if (e.currentTarget.contains(to) || to === document.getElementById(WORKING_ON_ID)) return;
+    setPicking(false);
+  };
   return (
-    <div className="wo" data-on={w.active || undefined}>
+    <div className="wo" data-on={w.active || undefined} data-open={picking || undefined}>
+      <div className="wo-group">
+        <button
+          type="button"
+          id={WORKING_ON_ID}
+          className="wo-btn"
+          title={full}
+          aria-label={full}
+          aria-haspopup="dialog"
+          aria-expanded={picking}
+          aria-controls={picking ? popId : undefined}
+          onClick={() => setPicking((p) => !p)}
+        >
+          <Icon name="target" size={16} />
+          <span className="wo-prefix">Working on</span>
+          <span className="wo-label">
+            {split ? (
+              <>
+                <span className="wo-lead">{w.label.slice(0, -title.length).trimEnd()}</span> {title}
+              </>
+            ) : (
+              w.label
+            )}
+          </span>
+          <Icon name="chevron" size={14} />
+        </button>
+        {w.active ? (
+          <button
+            type="button"
+            className="wo-clear"
+            aria-label={`Clear Working on: ${w.label}`}
+            data-tip="Clear Working on"
+            onClick={() => {
+              w.clear();
+              // The ✕ leaves with Working on: the keyboard goes to the chip's own button.
+              setPicking(false);
+              document.getElementById(WORKING_ON_ID)?.focus();
+            }}
+          >
+            <Icon name="close" size={14} />
+          </button>
+        ) : null}
+      </div>
       {picking ? (
-        // biome-ignore lint/a11y/noStaticElementInteractions: Escape and leaving the box close it; the box itself is the control
         <div
-          className="wo-pick"
-          onKeyDown={(e) => {
+          id={popId}
+          className="popover wo-pop"
+          role="dialog"
+          aria-label="Working on"
+          // Capture: one Escape closes the whole drop-down, not only the list inside it.
+          onKeyDownCapture={(e) => {
             if (e.key === 'Escape') {
+              e.stopPropagation();
               back.current = true;
               setPicking(false);
             }
           }}
-          onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPicking(false);
-          }}
+          onBlur={leave}
         >
-          <span className="wo-pick-label" aria-hidden="true">
-            Working on
-          </span>
+          {/* Above the box: its list opens over everything below it, so a note down there is never seen. */}
+          <p className="wo-note">{NOTE}</p>
           <SearchSelect
             id={SELECT_ID}
             aria-label="Working on"
@@ -102,42 +154,7 @@ export function WorkingOnChip() {
             onChange={choose}
           />
         </div>
-      ) : (
-        <>
-          <button
-            type="button"
-            id={WORKING_ON_ID}
-            className="wo-btn"
-            title={full}
-            onClick={() => setPicking(true)}
-          >
-            <span className="wo-prefix">Working on:</span>{' '}
-            <span className="wo-label">
-              {split ? (
-                <>
-                  <span className="wo-lead">{w.label.slice(0, -title.length).trimEnd()}</span> {title}
-                </>
-              ) : (
-                w.label
-              )}
-            </span>
-          </button>
-          {w.active ? (
-            <button
-              type="button"
-              className="icon-btn wo-clear"
-              aria-label={`Clear Working on: ${w.label}`}
-              onClick={() => {
-                w.clear();
-                // The ✕ leaves with Working on: the keyboard goes to the chip's own button.
-                document.getElementById(WORKING_ON_ID)?.focus();
-              }}
-            >
-              <Icon name="close" size={14} />
-            </button>
-          ) : null}
-        </>
-      )}
+      ) : null}
       <span className="visually-hidden" role="status">
         {said}
       </span>

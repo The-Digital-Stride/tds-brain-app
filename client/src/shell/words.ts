@@ -213,6 +213,24 @@ export function handoverLine(todo: Pick<TodoItem, 'handover' | 'assignee'>, me: 
   return `Passed to you by ${name}${date}${h.via ? ` (${viaName(h.via)})` : ''}`;
 }
 
+/**
+ * The facts box's handover row: label "Passed to you by", value "Ben McAdam, 12 Nov". The source app is left out when it
+ * is this app (its old name too) and kept, in brackets, when it is another one. Found in git history: "From".
+ */
+export function handoverFact(
+  todo: Pick<TodoItem, 'handover' | 'assignee'>,
+  me: string,
+): { label: string; value: string } | null {
+  const h = todo.handover;
+  if (!h || h.by === me || todo.assignee !== me) return null;
+  const at = new Date(h.at);
+  const date = Number.isNaN(at.getTime()) ? '' : `, ${at.getDate()} ${MONTHS[at.getMonth()]}`;
+  const name = handoverName(h);
+  if (h.source === 'history') return { label: 'From', value: `${name} (git history)${date}` };
+  const via = h.via ? viaName(h.via) : '';
+  return { label: 'Passed to you by', value: `${name}${date}${via && via !== BRAND ? ` (${via})` : ''}` };
+}
+
 /** "13 Nov" for an ISO date or timestamp; '' when it can't be read. */
 export function shortDay(iso: string): string {
   const at = new Date(iso);

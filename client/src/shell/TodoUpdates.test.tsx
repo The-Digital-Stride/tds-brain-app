@@ -209,7 +209,7 @@ describe('adding an update', () => {
     );
     render(<Box onAdd={onAdd} />);
     fireEvent.change(screen.getByLabelText('Add an update'), { target: { value: 'Once' } });
-    const button = screen.getByRole('button', { name: 'Add an update' });
+    const button = screen.getByRole('button', { name: 'Add update' });
     fireEvent.click(button);
     fireEvent.click(button);
     fireEvent.keyDown(screen.getByLabelText('Add an update'), { key: 'Enter', metaKey: true });
@@ -224,7 +224,7 @@ describe('adding an update', () => {
     const onStatus = vi.fn();
     render(<Box onAdd={onAdd} onStatus={onStatus} />);
     fireEvent.change(screen.getByLabelText('Add an update'), { target: { value: '  Sent the quote.  ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add an update' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add update' }));
     await waitFor(() => expect(onAdd).toHaveBeenCalledWith('Sent the quote.', false));
     await waitFor(() =>
       expect((screen.getByLabelText('Add an update') as HTMLTextAreaElement).value).toBe(''),
@@ -236,7 +236,7 @@ describe('adding an update', () => {
     const onAdd = vi.fn().mockResolvedValue(false);
     render(<Box onAdd={onAdd} />);
     fireEvent.change(screen.getByLabelText('Add an update'), { target: { value: 'Keep me' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add an update' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add update' }));
     await waitFor(() => expect(onAdd).toHaveBeenCalled());
     expect((screen.getByLabelText('Add an update') as HTMLTextAreaElement).value).toBe('Keep me');
   });
@@ -245,26 +245,40 @@ describe('adding an update', () => {
     const onAdd = vi.fn();
     const onStatus = vi.fn();
     render(<Box onAdd={onAdd} onStatus={onStatus} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Add an update' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add update' }));
     expect(onAdd).not.toHaveBeenCalled();
     expect(onStatus).toHaveBeenCalledWith('Write an update first.', true);
   });
 
-  it('offers "Add an update and mark as done" only to someone who can tick, and sends it with the text', async () => {
-    const onAdd = vi.fn().mockResolvedValue(true);
-    const { rerender } = render(<Box onAdd={onAdd} />);
-    expect(screen.queryByRole('button', { name: 'Add an update and mark as done' })).toBeNull();
-    rerender(<Box onAdd={onAdd} canDone />);
+  it('has one small Add update button, a visually hidden label and no mark-as-done button', () => {
+    render(<Box canDone />);
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Add update' }).getAttribute('data-size')).toBe('small');
+    expect(screen.queryByRole('button', { name: /mark as done/i })).toBeNull();
+    expect((document.querySelector('label[for]') as HTMLElement).classList.contains('visually-hidden')).toBe(
+      true,
+    );
+  });
+
+  it('says "Mark as done adds this update too." once text is typed, for someone who can tick, linked to Add update', () => {
+    const { rerender } = render(<Box canDone />);
+    expect(screen.queryByText('Mark as done adds this update too.')).toBeNull();
     fireEvent.change(screen.getByLabelText('Add an update'), { target: { value: 'All done' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add an update and mark as done' }));
-    await waitFor(() => expect(onAdd).toHaveBeenCalledWith('All done', true));
+    const hint = screen.getByText('Mark as done adds this update too.');
+    expect(screen.getByRole('button', { name: 'Add update' }).getAttribute('aria-describedby')).toBe(hint.id);
+    fireEvent.change(screen.getByLabelText('Add an update'), { target: { value: '   ' } });
+    expect(screen.queryByText('Mark as done adds this update too.')).toBeNull();
+    // Someone who cannot mark it as done is not told about it.
+    rerender(<Box />);
+    fireEvent.change(screen.getByLabelText('Add an update'), { target: { value: 'More' } });
+    expect(screen.queryByText('Mark as done adds this update too.')).toBeNull();
   });
 
   it('does nothing while another change is running', () => {
     const onAdd = vi.fn();
     render(<Box onAdd={onAdd} busy />);
     fireEvent.change(screen.getByLabelText('Add an update'), { target: { value: 'x' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add an update' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add update' }));
     expect(onAdd).not.toHaveBeenCalled();
   });
 

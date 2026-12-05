@@ -1,4 +1,6 @@
+import { act, fireEvent, screen } from '@testing-library/react';
 import type { ProjectCard, ProjectList } from '../../../../shared/projects-contract.ts';
+import { sheetCrumb } from '../../state/sheet-crumb.ts';
 
 /** Test helper: a project card with sensible defaults. */
 export function card(over: Partial<ProjectCard> = {}): ProjectCard {
@@ -41,4 +43,16 @@ export function card(over: Partial<ProjectCard> = {}): ProjectCard {
 
 export function projectList(projects: ProjectCard[], over: Partial<ProjectList> = {}): ProjectList {
   return { projects, canChange: true, looseLabels: 0, duplicates: [], skippedFolders: 0, ...over };
+}
+
+/** Test helper: presses the "Everyone" switch beside "Mine" on the project list. */
+export function pressEveryone(): void {
+  fireEvent.click(screen.getByRole('button', { name: 'Everyone' }));
+}
+
+/** Test helper: presses the "Projects" lead of the sheet bar's crumb, as the old "All projects" back button was. */
+export function pressProjectsCrumb(): void {
+  const crumb = sheetCrumb.get();
+  if (!crumb) throw new Error('No project page has registered a crumb');
+  act(() => crumb.onLead());
 }

@@ -108,7 +108,7 @@
     "callouts": [
       {
         "n": 1,
-        "target": ".proj-kind .seg"
+        "target": ".proj-body .seg"
       },
       {
         "n": 2,
@@ -289,7 +289,7 @@
     "id": "settings-prefs",
     "scene": "settings-prefs",
     "crop": "section[aria-labelledby=\"prefs-h\"]",
-    "alt": "The Preferences part of Settings."
+    "alt": "The Preferences part of Settings, ending with the Toolbox address and the Toolbox connection with its Disconnect button."
   },
   {
     "id": "tokens-saved",

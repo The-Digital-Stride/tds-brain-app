@@ -114,6 +114,11 @@ const openAdd = async () => {
   await screen.findByRole('form', { name: 'Add a task' });
 };
 /** Opens a to-do in the panel, already editing. */
+/** The task's read view, as pressing its title opens it. */
+const openRead = async (title = 'Renew contract') => {
+  fireEvent.click(screen.getByRole('button', { name: title }));
+  await screen.findByRole('dialog');
+};
 const openEdit = async (title = 'Renew contract') => {
   fireEvent.click(screen.getByRole('button', { name: `Edit "${title}"` }));
   await screen.findByRole('form', { name: /^Edit/ });
@@ -703,7 +708,7 @@ describe('personal tasks', () => {
   it('sends personal ticks with scope and version, and deletes with scope', async () => {
     setStore([mineP], { canUsePersonal: true });
     render(<TodosDrawer />);
-    await openEdit('Secret plan');
+    await openRead('Secret plan');
     fireEvent.click(screen.getByRole('button', { name: 'Mark as done' }));
     expect(fns.holdTodo).toHaveBeenCalledWith({
       todoId: 'personal/p.md',

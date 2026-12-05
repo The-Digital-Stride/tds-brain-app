@@ -410,7 +410,7 @@ describe('connecting', () => {
     expect(within(strips[0] as HTMLElement).getByRole('button', { name: 'Connect to Toolbox' })).toBeTruthy();
     // Nothing from the connect panel: no second notice, no second button, no second live region for it.
     expect(document.querySelectorAll('.notice[data-level="info"]')).toHaveLength(0);
-    expect(document.querySelector('.myday-connected')).toBeNull();
+    expect(document.querySelector('.myday-summary')?.textContent ?? '').not.toContain('Connected to Toolbox');
     expect(screen.getAllByRole('button', { name: 'Connect to Toolbox' })).toHaveLength(1);
     expect(screen.queryByText('Connect to Toolbox to confirm this day.')).toBeNull();
     expect(document.body.textContent).not.toContain('localhost:3999');
@@ -467,30 +467,9 @@ describe('connecting', () => {
     expect(screen.getByRole('region', { name: 'Toolbox connection' }).textContent).toContain('runs out soon');
     expect(screen.getAllByText(/runs out soon/)).toHaveLength(2); // the strip and its hidden live region
     expect(screen.getAllByRole('button', { name: 'Reconnect' })).toHaveLength(1);
-    expect(screen.getByText('Connected to Toolbox.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Disconnect' })).toBeTruthy();
-  });
-
-  it('disconnects after a confirm', async () => {
-    api.timeDisconnect.mockResolvedValue(
-      status({ connection: { state: 'not-connected', origin: 'https://toolbox.example', pending: false } }),
-    );
-    await shown();
-    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
-    expect(api.timeDisconnect).not.toHaveBeenCalled();
-    const group = screen.getByRole('group', { name: 'Disconnect from Toolbox' });
-    fireEvent.click(within(group).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Disconnect' })),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
-    fireEvent.click(
-      within(screen.getByRole('group', { name: 'Disconnect from Toolbox' })).getByRole('button', {
-        name: 'Disconnect',
-      }),
-    );
-    await waitFor(() => expect(api.timeDisconnect).toHaveBeenCalled());
-    await screen.findByRole('button', { name: 'Connect to Toolbox' });
+    // The summary line says it; Disconnect now lives in Settings.
+    expect(document.querySelector('.myday-summary')?.textContent).toContain('· Connected to Toolbox');
+    expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
   });
 });
 

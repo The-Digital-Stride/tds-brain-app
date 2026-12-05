@@ -361,30 +361,14 @@ describe('Home', () => {
     });
     afterEach(() => projectsStore.reset());
 
-    it('shows "<label> only · Clear <label>" on the cards it narrows, and Clear clears Working on', async () => {
+    it('has no "only · Clear" line on the cards Working on narrows', async () => {
       projectChoice.set('northwind/site');
       await renderHome();
       await waitFor(() => expect(api.projects).toHaveBeenCalled());
+      await act(async () => {});
       for (const name of ['Pinned tasks', 'Task updates', 'Recent tasks', 'Pinned files']) {
-        await waitFor(() => expect(card(name).getByText('Northwind · Site rebuild only')).toBeTruthy());
-      }
-      expect(screen.queryAllByText('Northwind · Site rebuild only').length).toBeGreaterThanOrEqual(4);
-      // Cards it doesn't narrow say nothing.
-      expect(within(screen.getByRole('region', { name: 'Pinned chats' })).queryByText(/only/)).toBeNull();
-      fireEvent.click(card('Pinned tasks').getByRole('button', { name: 'Clear Northwind · Site rebuild' }));
-      expect(projectChoice.get().project).toBe('');
-      await waitFor(() => expect(screen.queryByText('Northwind · Site rebuild only')).toBeNull());
-    });
-
-    it('Recent documents and Recent images show the line too', async () => {
-      projectChoice.set('northwind/site');
-      await renderHome();
-      await waitFor(() => expect(api.projects).toHaveBeenCalled());
-      for (const name of ['Recent documents', 'Recent images']) {
-        await waitFor(() => expect(card(name).getByText('Northwind · Site rebuild only')).toBeTruthy());
-        expect(card(name).getByRole('button', { name: 'Clear Northwind · Site rebuild' }).textContent).toBe(
-          'Clear',
-        );
+        expect(card(name).queryByText(/ only/)).toBeNull();
+        expect(card(name).queryByRole('button', { name: /^Clear / })).toBeNull();
       }
     });
 
@@ -398,38 +382,13 @@ describe('Home', () => {
       expect(screen.queryByText(/ only$/)).toBeNull();
     });
 
-    it("Clear moves focus to the card's All button and announces it", async () => {
-      projectChoice.set('northwind/site');
-      await renderHome();
-      await waitFor(() =>
-        expect(card('Pinned tasks').getByText('Northwind · Site rebuild only')).toBeTruthy(),
-      );
-      fireEvent.click(card('Pinned tasks').getByRole('button', { name: 'Clear Northwind · Site rebuild' }));
-      expect(document.activeElement).toBe(card('Pinned tasks').getByRole('button', { name: 'All tasks' }));
-      expect(screen.getByText('Working on Northwind · Site rebuild cleared').getAttribute('role')).toBe(
-        'status',
-      );
-    });
-
     it('shows no line when Working on is not set', async () => {
       await renderHome();
       await act(async () => {});
       expect(screen.queryByText(/ only$/)).toBeNull();
     });
 
-    it('has no Undo: clearing Working on is announced, and nothing is held back', async () => {
-      projectChoice.set('northwind/site');
-      await renderHome();
-      await waitFor(() =>
-        expect(card('Pinned tasks').getByText('Northwind · Site rebuild only')).toBeTruthy(),
-      );
-      fireEvent.click(card('Pinned tasks').getByRole('button', { name: 'Clear Northwind · Site rebuild' }));
-      expect(projectChoice.get()).toEqual({ client: '', project: '' });
-      expect(screen.queryByRole('button', { name: /^Undo/ })).toBeNull();
-      expect(screen.getAllByText('Working on Northwind · Site rebuild cleared').length).toBeGreaterThan(0);
-    });
-
-    it('a client alone narrows the task cards to that client, and says so', async () => {
+    it('a client alone narrows the task cards to that client', async () => {
       api.todos.mockResolvedValue({
         ...todoList,
         mine: [
@@ -439,14 +398,10 @@ describe('Home', () => {
       });
       setChoice({ client: 'client:northwind', project: '' });
       await renderHome();
-      await waitFor(() => expect(card('Pinned tasks').getByText('Northwind only')).toBeTruthy());
+      await waitFor(() => expect(card('Pinned tasks').getByText('Northwind thing')).toBeTruthy());
       expect(card('Pinned tasks').getByText('Northwind thing')).toBeTruthy();
       expect(card('Pinned tasks').queryByText('Acme thing')).toBeNull();
       expect(card('Recent tasks').queryByText('Acme thing')).toBeNull();
-      // Clearing is the chip's clear: client and project both let go.
-      fireEvent.click(card('Pinned tasks').getByRole('button', { name: 'Clear Northwind' }));
-      expect(projectChoice.get()).toEqual({ client: '', project: '' });
-      await waitFor(() => expect(card('Pinned tasks').getByText('Acme thing')).toBeTruthy());
     });
 
     it('lets an urgent task through Working on, marked Urgent and read as outside; others stay hidden', async () => {
@@ -465,8 +420,6 @@ describe('Home', () => {
       const row = card('Pinned tasks').getByText('Acme chase').closest('li') as HTMLElement;
       expect(within(row).getByText('Urgent').textContent).toContain('outside Northwind');
       expect(card('Recent tasks').queryByText('Acme chore')).toBeNull();
-      // The card says why a task from outside is there.
-      expect(card('Pinned tasks').getByText('Northwind only, plus urgent tasks')).toBeTruthy();
     });
 
     it('uses no project picker of its own: Working on is set from the chip', async () => {

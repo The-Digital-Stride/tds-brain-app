@@ -98,17 +98,20 @@
     color: var(--navy);
   }
   /* The skill star and the chat and to-do stars show on the row under the pointer or the keyboard; one that is on
-   stays. */
+   stays. A task row's Edit shows the same way; the chat button stays visible. Touch screens (no hover) always show
+   them. */
   @media (hover: hover) {
     .skill-row .icon-btn[aria-pressed="false"],
     .line .star-btn[aria-pressed="false"],
-    .todo .star-btn[aria-pressed="false"] {
+    .todo .star-btn[aria-pressed="false"],
+    .todo .todo-edit {
       opacity: 0;
       transition: opacity var(--t-fast);
     }
     .skill-row:is(:hover, :focus-within) .icon-btn[aria-pressed="false"],
     .line:is(:hover, :focus-within) .star-btn[aria-pressed="false"],
-    .todo:is(:hover, :focus-within) .star-btn[aria-pressed="false"] {
+    .todo:is(:hover, :focus-within) .star-btn[aria-pressed="false"],
+    .todo:is(:hover, :focus-within) .todo-edit {
       opacity: 1;
     }
   }
@@ -119,7 +122,8 @@
   @media (prefers-reduced-motion: reduce) {
     .skill-row .icon-btn,
     .line .star-btn,
-    .todo .star-btn {
+    .todo .star-btn,
+    .todo .todo-edit {
       transition: none;
     }
   }
@@ -225,12 +229,6 @@
   .todo-filters {
     flex-wrap: wrap;
     gap: var(--sp-8);
-  }
-  /* Open all / Collapse all, above the task sections, at the right. */
-  .todo-folds-bar {
-    display: flex;
-    justify-content: flex-end;
-    margin-block-end: var(--sp-4);
   }
   /* With no filter beside it, the add button is a labelled quiet button, right-aligned like the +. */
   .todo-add-label {

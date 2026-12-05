@@ -720,31 +720,75 @@
     box-shadow: none;
   }
 
-  /* Working on: the chip after the title on every sheet */
-  .wo {
+  /* The global group: Working on, Search, then the panel toggle or an empty slot of its size. 16px from what's before it
+     (the bar's own 10px gap plus 6). */
+  .bar-global {
     flex: none;
     display: flex;
     align-items: center;
-    gap: var(--sp-4);
+    gap: var(--sp-8);
+    margin-left: var(--sp-6);
+    min-width: 0;
+  }
+  .bar-slot {
+    flex: none;
+    width: 32px;
+    height: 32px;
+  }
+  /* The crumb's lead word, when it goes somewhere (Chats, Projects): a bare button that reads as text. */
+  button.crumb-lead {
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-8);
+    background: none;
+    font: inherit;
+    cursor: pointer;
+  }
+  button.crumb-lead:hover {
+    color: var(--navy);
+    text-decoration: underline;
+  }
+
+  /* Working on: the chip, outlined, in the global group on every sheet */
+  .wo {
+    position: relative;
+    flex: none;
     min-width: 0;
     max-width: 100%;
+  }
+  .wo-group {
+    display: flex;
+    align-items: center;
   }
   .wo-btn,
   .wo-clear {
     display: flex;
     align-items: center;
     height: 32px;
-    border: 0;
-    border-radius: var(--r-10);
-    background: var(--tint-1);
-    color: var(--iron);
+    border: 1px solid var(--line-strong);
+    background: var(--on-accent);
+    color: var(--navy);
     font-size: var(--fs-control);
     cursor: pointer;
   }
   .wo-btn {
-    gap: var(--sp-4);
+    gap: var(--sp-6);
     min-width: 0;
-    padding: 0 var(--sp-10);
+    padding: 0 var(--sp-8) 0 var(--sp-10);
+    border-radius: var(--r-10);
+  }
+  .wo-btn .icon:first-child {
+    flex: none;
+    color: var(--ink-soft);
+  }
+  .wo-btn .icon:last-child {
+    flex: none;
+    color: var(--iron);
+  }
+  .wo-prefix {
+    flex: none;
+    font-size: var(--fs-small);
+    color: var(--iron);
   }
   .wo-label {
     min-width: 0;
@@ -752,46 +796,66 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-  }
-  .wo[data-on] .wo-btn {
-    background: var(--tint-2);
-    color: var(--navy);
-  }
-  .wo[data-on] .wo-label {
     font-weight: 600;
   }
   .wo-clear {
     flex: none;
     justify-content: center;
-    width: 32px;
+    width: 30px;
     padding: 0;
+    border-left-color: color-mix(in srgb, var(--blue-ink) 20%, transparent);
+    border-radius: 0 var(--r-10) var(--r-10) 0;
   }
-  .wo-btn:hover,
+  /* On: the wash, blue ink, a filled target, the name in bold, and the clear button attached. */
+  .wo[data-on] .wo-btn,
+  .wo[data-on] .wo-clear {
+    border-color: color-mix(in srgb, var(--blue-ink) 38%, transparent);
+    background: var(--wash);
+    color: var(--blue-ink);
+  }
+  .wo[data-on] .wo-btn {
+    border-radius: var(--r-10) 0 0 var(--r-10);
+  }
+  .wo[data-on] .wo-btn .icon,
+  .wo[data-on] .wo-prefix {
+    color: var(--blue-ink);
+  }
+  .wo[data-on] .icon-target-dot {
+    fill: currentColor;
+  }
+  .wo[data-on] .wo-label {
+    font-weight: 700;
+  }
+  .wo-btn:hover {
+    background: var(--tint-1);
+  }
+  .wo[data-on] .wo-btn:hover,
   .wo-clear:hover {
-    background: var(--tint-2);
-    box-shadow: var(--lift-0);
-    color: var(--navy);
+    background: var(--wash-strong);
   }
-  .wo-btn:active,
-  .wo-clear:active {
-    background: var(--tint-3);
-    box-shadow: none;
+  .wo-btn:focus-visible,
+  .wo-clear:focus-visible {
+    position: relative;
+    z-index: 1;
   }
-  .wo-pick {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-6);
+  /* The drop-down under the chip: the search field, then what the setting narrows. */
+  .popover.wo-pop {
+    position: absolute;
+    top: calc(100% + var(--sp-6));
+    right: 0;
+    z-index: var(--z-popover);
+    display: grid;
+    gap: var(--sp-8);
     width: 340px;
-    max-width: 100%;
+    max-width: calc(100vw - 2 * var(--sp-16));
+    /* The list opens over the foot of this card; no bottom padding, so no empty edge shows behind it. */
+    padding-bottom: 0;
   }
-  .wo-pick-label {
-    flex: none;
+  .wo-note {
+    margin: 0;
+    padding: var(--sp-2) var(--sp-4) 0;
+    font-size: var(--fs-small);
     color: var(--iron);
-    font-size: var(--fs-control);
-  }
-  .wo-pick > :last-child {
-    flex: 1;
-    min-width: 0;
   }
 
   /* Lines any sheet can show (SheetNotices) */
@@ -819,7 +883,11 @@
 
   /* Narrow windows ------------------------------------------------------------------------------ */
   /* A tight sheet: the palette button keeps its icon (and its aria-label) only. */
-  @container sheet (max-width: 699px) {
+  @container sheet (max-width: 700px) {
+    /* The chip keeps its icon and name; "Working on" is in its accessible name. */
+    .wo-prefix {
+      display: none;
+    }
     .wo-label {
       max-width: 160px;
     }
@@ -849,6 +917,12 @@
     }
     .sheet-bar > .crumb {
       flex: 1 0 100%;
+    }
+    .bar-global {
+      margin-left: 0;
+    }
+    .bar-slot {
+      display: none;
     }
   }
   @media (max-width: 599px) {

@@ -7,6 +7,7 @@ import { engineLine } from '../format.ts';
 import { ChatDrawerHead } from '../shell/ChatDrawerHead.tsx';
 import { Confirm } from '../shell/Confirm.tsx';
 import { Icon } from '../shell/Icon.tsx';
+import { Menu, type MenuItem } from '../shell/Menu.tsx';
 import { SearchSelect } from '../shell/SearchSelect.tsx';
 import { SheetBar } from '../shell/SheetBar.tsx';
 import { useShell } from '../shell/ShellProvider.tsx';
@@ -14,10 +15,11 @@ import { useOpenPageAfterTurn } from '../shell/useOpenPageAfterTurn.ts';
 import { currentStep } from '../state/blocks.ts';
 import { chatPlaceWords } from '../state/chat-project.ts';
 import { type ChatItem, COMPACTING_LINE, initialChatState, pendingCard } from '../state/chat-reducer.ts';
-import { projectPageRequest } from '../state/client-choice.ts';
+import { clientSlugOf, projectPageRequest, scopeForClient } from '../state/client-choice.ts';
 import { closeConfirmText, isClearCommand, needsCloseConfirm } from '../state/close.ts';
 import { filterOptions, isOpenProject, useProjects } from '../state/projects.ts';
 import { saveChatRequest, savingChat } from '../state/save-chat-request.ts';
+import { useWorkingOn, workOnClient, workOnProject } from '../state/working-on.ts';
 import { useStore } from '../store.tsx';
 import { AttentionBar } from './AttentionBar.tsx';
 import { PermissionCard, QuestionCard } from './Cards.tsx';
@@ -111,6 +113,7 @@ export function ChatView({ placement = 'sheet' }: { placement?: 'sheet' | 'drawe
   const helpersWorking = (live?.helpers ?? []).filter((h) => h.status === 'working').length;
   const clients = boot?.clients ?? [];
   const title = live?.title || 'Chat';
+  const workingOn = useWorkingOn(clients);
 
   // Save to project (plan 2026-11-24-chat-summary-updates): only once there is a reply to save, and only when
   // this person may add project updates. The chat's own project is used when it is still a live one.
@@ -222,6 +225,61 @@ export function ChatView({ placement = 'sheet' }: { placement?: 'sheet' | 'drawe
     if (!anotherCardWaits(latestItems.current, requestId)) requestComposerFocus();
   };
 
+  // The place tag after the title (Working on's decisions 3 and O6): a button with a menu whenever it has a choice.
+  // "Work on" is an explicit choice of where to look; choosing a chat's place never sets Working on by itself.
+  const chatProject = live?.project ? projectList?.projects.find((c) => c.key === live.project) : undefined;
+  const chatClient = live?.client ?? '';
+  const alreadyThere = chatProject
+    ? workingOn.on.project === chatProject.key
+    : chatClient !== '' && workingOn.on.client === scopeForClient(chatClient) && workingOn.on.project === '';
+  const tagItems: MenuItem[] = [];
+  if (place && (chatProject || chatClient) && !alreadyThere)
+    tagItems.push({
+      label: `Work on ${place}`,
+      icon: 'target',
+      onSelect: () =>
+        chatProject ? workOnProject(chatProject.key) : workOnClient(scopeForClient(chatClient)),
+    });
+  if (chatProject)
+    tagItems.push({
+      label: 'Open project',
+      icon: 'folder',
+      onSelect: () => {
+        projectPageRequest.set(chatProject.key);
+        openView('app:projects');
+      },
+    });
+  // The same client as Working on's: the tag takes its wash, so the two read as a pair.
+  const wantedClient = workingOn.active ? clientSlugOf(workingOn.on.client) : null;
+  const tagMatch = !!wantedClient && wantedClient === chatClient;
+  const placeTag = place ? (
+    tagItems.length > 0 ? (
+      <Menu
+        label={`${place}: choices`}
+        items={tagItems}
+        align="start"
+        className="chat-tag"
+        triggerProps={{ 'data-match': tagMatch ? 'true' : undefined, title: place }}
+      >
+        <span>{place}</span>
+        <Icon name="chevron" size={12} />
+      </Menu>
+    ) : (
+      <span className="chat-tag" data-match={tagMatch ? 'true' : undefined} data-tip={place}>
+        <span>{place}</span>
+      </span>
+    )
+  ) : null;
+  // The lead word opens the Chats drawer (never toggles it) and puts the keyboard on its heading.
+  const openChats = () => {
+    shellDispatch({ type: 'open-drawer', drawer: 'chats' });
+    const focusHeading = () =>
+      document
+        .querySelector<HTMLElement>('.dock-panel[aria-label="Chats"] .panel-head h2')
+        ?.focus({ preventScroll: true });
+    requestAnimationFrame(() => requestAnimationFrame(focusHeading));
+  };
+
   const saveButton = canSave ? (
     <button
       type="button"
@@ -282,13 +340,14 @@ export function ChatView({ placement = 'sheet' }: { placement?: 'sheet' | 'drawe
       {inDrawer ? (
         drawerHead
       ) : (
-        <SheetBar crumb="Chats" title={title} panel="Files and details">
-          {/* With no client or project the chip is left out; the panel's Details says so. */}
-          {place ? (
-            <span className="chip" data-tip={place}>
-              {place}
-            </span>
-          ) : null}
+        // With no client or project the tag is left out; the panel's Details says so.
+        <SheetBar
+          crumb="Chats"
+          onCrumb={openChats}
+          title={title}
+          titleEnd={placeTag}
+          panel="Files and details"
+        >
           {saveButton}
           {confirming ? (
             <Confirm
@@ -304,13 +363,15 @@ export function ChatView({ placement = 'sheet' }: { placement?: 'sheet' | 'drawe
           ) : (
             <button
               type="button"
-              className="icon-btn"
+              className="btn"
+              data-size="small"
               aria-label="End chat"
               data-tip="End chat"
               ref={closeButton}
               onClick={() => requestClose(sessionId)}
             >
-              <Icon name="end" />
+              <Icon name="end" size={16} />
+              <span className="chat-end-words">End chat</span>
             </button>
           )}
         </SheetBar>

@@ -134,6 +134,16 @@ const PATHS: Record<IconName, ReactNode> = {
   send: <path d="M17 3 3 8.5l5.5 2.5L11 17zM17 3l-8.5 8" />,
   refresh: <path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3" />,
   update: <path d="M10 3.5v8.5M6.5 8.5 10 12l3.5-3.5M4 15.5h12" />,
+  // Working on: a target. The chip fills its centre when on (shell.css).
+  target: (
+    <>
+      <circle cx="10" cy="10" r="6.5" />
+      <circle className="icon-target-dot" cx="10" cy="10" r="2.5" />
+    </>
+  ),
+  // Arrows meeting in the middle: collapse every group. Unfold is its opposite.
+  fold: <path d="M6 3.5 10 7.5l4-4M6 16.5l4-4 4 4" />,
+  unfold: <path d="M6 7.5 10 3.5l4 4M6 12.5l4 4 4-4" />,
 };
 
 /** Decorative: always hidden from assistive tech. The control around it carries the name. */

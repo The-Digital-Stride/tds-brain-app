@@ -198,7 +198,7 @@ export const CONNECT_NOTICE = 'Connect to Toolbox to pick work items and confirm
 export const NO_ADDRESS_NOTICE =
   'Cortex does not know where Toolbox is yet. An owner or scout sets its address in Settings.';
 export const WAITING_NOTICE = 'Waiting for you to press Allow in Toolbox.';
-export const CONNECTED_WORDS = 'Connected to Toolbox.';
+export const CONNECTED_WORDS = 'Connected to Toolbox';
 export const DESCRIPTION_PLACEHOLDER = 'Add a description';
 /** The chat's own title, shown as a hint (plan decision 32). It reaches Toolbox only if used as the description. */
 export const chatTitleWords = (hint: string): string => `Chat title: ${hint}`;

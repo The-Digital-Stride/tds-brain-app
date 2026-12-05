@@ -92,7 +92,7 @@ describe('WorkingOnChip in the sheet bar', () => {
     renderBar();
     act(() => workOnProject('acme/site'));
     const chip = screen.getByRole('button', { name: /^Working on:/ });
-    expect(chip.hasAttribute('aria-expanded')).toBe(false);
+    expect(chip.getAttribute('aria-expanded')).toBe('false');
     const cross = screen.getByRole('button', { name: /Clear Working on/ });
     cross.focus();
     fireEvent.click(cross);
@@ -122,7 +122,11 @@ describe('WorkingOnChip in the sheet bar', () => {
     expect(names.indexOf('Whole client, Acme')).toBeLessThan(names.indexOf('Site rebuild, Acme'));
     expect(names.indexOf('Site rebuild, Acme')).toBeLessThan(names.indexOf('Whole client, Beta'));
     expect(names.some((n) => /^(Auto|No client)/.test(n ?? ''))).toBe(false);
-    expect(document.querySelector('.wo-pick-label')?.textContent).toBe('Working on');
+    // The chip stays where it is: the list is a drop-down under it, with the note about what it narrows.
+    expect(document.querySelector('.wo-group #working-on')).toBeTruthy();
+    expect(document.querySelector('.wo-pop')?.textContent).toContain(
+      'Narrows Home, Tasks, Files, Projects and Earlier chats. My day and open chats show everything.',
+    );
     fireEvent.click(within(list).getByRole('option', { name: 'Whole client, Beta' }));
     expect(screen.getByRole('button', { name: /^Working on:\s*Beta$/ })).toBeTruthy();
   });
@@ -181,5 +185,80 @@ describe('WorkingOnChip in the sheet bar', () => {
     act(() => workOnProject('acme/site'));
     act(() => setChoice({ client: 'client:acme', project: '' }));
     expect(document.querySelector('.wo-lead')).toBeNull();
+  });
+
+  it('keeps its "Working on" label and a target icon on and off; the cross is attached and the chip never turns into a box', () => {
+    renderBar();
+    const chip = () => screen.getByRole('button', { name: /^Working on:/ });
+    expect(chip().querySelector('.wo-prefix')?.textContent).toBe('Working on');
+    expect(chip().querySelector('.icon-target-dot')).toBeTruthy();
+    act(() => workOnProject('acme/site'));
+    expect(chip().querySelector('.wo-prefix')?.textContent).toBe('Working on');
+    expect(chip().closest('.wo')?.hasAttribute('data-on')).toBe(true);
+    expect(chip().nextElementSibling?.getAttribute('aria-label')).toBe(
+      'Clear Working on: Acme · Site rebuild',
+    );
+    fireEvent.click(chip());
+    expect(chip().getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('combobox', { name: 'Working on' })).toBeTruthy();
+    // Pressing the chip again closes the drop-down.
+    fireEvent.click(chip());
+    expect(screen.queryByRole('combobox', { name: 'Working on' })).toBeNull();
+  });
+
+  it('Escape closes the drop-down and puts the keyboard back on the chip', () => {
+    renderBar();
+    fireEvent.click(screen.getByRole('button', { name: /^Working on:/ }));
+    const box = screen.getByRole('combobox', { name: 'Working on' });
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(screen.queryByRole('combobox', { name: 'Working on' })).toBeNull();
+    expect(document.activeElement).toBe(document.getElementById('working-on'));
+  });
+
+  it('the global group is Working on, Search, then the panel toggle', () => {
+    const shell = { state: { singleKeys: false }, dispatch: vi.fn() } as never;
+    render(
+      <ShellContext.Provider value={shell}>
+        <SheetBar title="Chat" panel="Files and details" />
+      </ShellContext.Provider>,
+    );
+    const group = document.querySelector('.bar-global') as HTMLElement;
+    const names = Array.from(group.querySelectorAll(':scope > .wo, :scope > button')).map(
+      (n) => n.getAttribute('aria-label') ?? n.className,
+    );
+    expect(names).toEqual(['wo', 'Search or jump to', 'Files and details']);
+    expect(group.querySelector('.bar-slot')).toBeNull();
+  });
+
+  it('keeps an empty panel slot when the page has no panel, so Search never moves', () => {
+    renderBar();
+    const group = document.querySelector('.bar-global') as HTMLElement;
+    expect(group.lastElementChild?.classList.contains('bar-slot')).toBe(true);
+    expect(group.lastElementChild?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('a crumb lead with onCrumb is a button; titleEnd sits right after the h1; without onCrumb the lead is plain text', () => {
+    const shell = { state: { singleKeys: false }, dispatch: vi.fn() } as never;
+    const onCrumb = vi.fn();
+    const { rerender } = render(
+      <ShellContext.Provider value={shell}>
+        <SheetBar
+          title="Report"
+          crumb="Chats"
+          onCrumb={onCrumb}
+          titleEnd={<span data-testid="end">Tag</span>}
+        />
+      </ShellContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Chats' }));
+    expect(onCrumb).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('heading', { level: 1 }).nextElementSibling).toBe(screen.getByTestId('end'));
+    rerender(
+      <ShellContext.Provider value={shell}>
+        <SheetBar title="Report" crumb="Chats" />
+      </ShellContext.Provider>,
+    );
+    expect(screen.queryByRole('button', { name: 'Chats' })).toBeNull();
+    expect(screen.getByText('Chats')).toBeTruthy();
   });
 });

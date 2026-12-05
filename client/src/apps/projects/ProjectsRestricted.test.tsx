@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { card, projectList } from './testing.ts';
+import { card, pressProjectsCrumb, projectList } from './testing.ts';
 
 // Restricted projects (plan 2026-11-27-restricted-projects, decisions 9 and 10): the badge, the "Who can see it" choice
 // and the confirm that names who will stop seeing the project.
@@ -136,7 +136,7 @@ describe('the badge', () => {
     fireEvent.click(screen.getByRole('button', { name: /Secret merger/ }));
     const head = await screen.findByRole('heading', { level: 2, name: /Secret merger/ });
     expect(within(head).getByText(BADGE)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'All projects' }));
+    pressProjectsCrumb();
     fireEvent.click(screen.getByRole('button', { name: /Open site/ }));
     const open = await screen.findByRole('heading', { level: 2, name: /Open site/ });
     expect(within(open).queryByText(BADGE)).toBeNull();

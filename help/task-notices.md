@@ -24,7 +24,7 @@ Cortex tells you when a teammate does something to a task you care about. That m
 ## How to use it
 
 1. Look at **Tasks** on the rail. A red number on its icon counts the tasks that are new to you or have updates.
-2. Open the Tasks drawer. **Updated** near the top of **Mine** lists the tasks a teammate has changed. It starts closed, so press its heading (or **Open all**) to see them.
+2. Open the Tasks drawer. **Updated** near the top of **Mine** lists the tasks a teammate has changed. It starts closed, so press its heading (or **Open all sections** at the top of the drawer) to see them.
 3. Each one says what happened last, who did it and when.
 4. Press **Asked**. A dot on the tab means a task you asked someone to do has updates. They are under **Updated** there too.
 5. Press a task to open it. What you haven't seen is marked **New** in its **Updates** list.

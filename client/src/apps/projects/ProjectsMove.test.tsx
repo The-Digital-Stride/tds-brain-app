@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { projectChoice } from '../../state/client-choice.ts';
+import { projectChoice, setChoice } from '../../state/client-choice.ts';
 import { card, projectList } from './testing.ts';
 
 const store = vi.hoisted(() => ({
@@ -48,7 +48,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   projectsStore.reset();
-  projectChoice.set('');
+  // Opening a project makes it Working on, which narrows the list: let it go, client and all.
+  setChoice({ client: '', project: '' });
   vi.clearAllMocks();
 });
 

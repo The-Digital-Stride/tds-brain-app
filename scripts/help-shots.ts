@@ -449,7 +449,7 @@ const SCENES: Record<string, Scene> = {
     // Pin a few things so the cards under the message box are not empty.
     await openDrawer(page, 'Tasks');
     // Most task sections start closed; open them so the first rows can be starred.
-    await page.locator('#drawer').getByRole('button', { name: 'Open all' }).click();
+    await page.getByRole('button', { name: 'Open all sections' }).click();
     await page.locator('#drawer .star-btn').nth(0).click();
     await page.locator('#drawer .star-btn').nth(1).click();
     await closeDrawer(page);
@@ -693,7 +693,7 @@ const SCENES: Record<string, Scene> = {
     await enableTodoChanges(page);
     await openDrawer(page, 'Tasks');
     // Most task sections start closed; open them so the first row's Edit shows.
-    await page.locator('#drawer').getByRole('button', { name: 'Open all' }).click();
+    await page.getByRole('button', { name: 'Open all sections' }).click();
     await page.locator('#drawer button[aria-label^="Edit "]').first().click();
     // Editing happens in the task panel, beside the drawer.
     await page.locator('.todo-panel form[aria-label^="Edit "]').waitFor();
@@ -705,7 +705,7 @@ const SCENES: Record<string, Scene> = {
     await openDrawer(page, 'Tasks');
     // "New to you" stays in the picture: the page explains how the two sections differ. Both start closed now
     // (only Urgent and Today start open), so open them as a person would.
-    await page.locator('#drawer').getByRole('button', { name: 'Open all' }).click();
+    await page.getByRole('button', { name: 'Open all sections' }).click();
     await page.locator('#drawer').getByText('Alex added an update', { exact: false }).first().waitFor();
     await sleep(300);
   },
@@ -714,7 +714,7 @@ const SCENES: Record<string, Scene> = {
     await enableTodoChanges(page);
     await openDrawer(page, 'Tasks');
     // The task sits in "New to you", which starts closed.
-    await page.locator('#drawer').getByRole('button', { name: 'Open all' }).click();
+    await page.getByRole('button', { name: 'Open all sections' }).click();
     await page
       .locator('#drawer')
       .getByRole('button', { name: 'Send the boiler quote to Acme Heating', exact: true })

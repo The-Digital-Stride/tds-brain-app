@@ -1,7 +1,14 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../../shell/Icon.tsx';
 import { ShellContext } from '../../shell/shell-context.ts';
-import { followMovedProject, projectPageRequest, takeProjectPageRequest } from '../../state/client-choice.ts';
+import {
+  clientForProject,
+  followMovedProject,
+  NO_CLIENT,
+  projectChoice,
+  projectPageRequest,
+  takeProjectPageRequest,
+} from '../../state/client-choice.ts';
 import { useProjects } from '../../state/projects.ts';
 import { saveChatRequest } from '../../state/save-chat-request.ts';
 import { useStore } from '../../store.tsx';
@@ -60,6 +67,41 @@ export function ProjectsSheet() {
   const came = useRef<(string | null)[]>([]);
   const returnTo = useRef<string | null>(null);
   const first = useRef(true);
+  // A project's page follows Working on: choosing another project in the chip opens that project's page, and choosing
+  // another client alone goes back to the list (which Working on narrows to that client). Clear leaves the page as it
+  // is. Only the project page follows; a form or the move screen stays put. Unsaved work asks first (the leave guard).
+  const screenNow = useRef(screen);
+  screenNow.current = screen;
+  const listNow = useRef(list);
+  listNow.current = list;
+  useEffect(
+    () =>
+      projectChoice.subscribe(() => {
+        const at = screenNow.current;
+        if (at.is !== 'project') return;
+        const { client, project } = projectChoice.get();
+        let next: Screen | null = null;
+        if (project) {
+          if (project !== at.key && listNow.current?.projects.some((p) => p.key === project)) {
+            next = { is: 'project', key: project, tab: 'overview' };
+          }
+        } else if (client && client !== NO_CLIENT && client !== clientForProject(at.key)) {
+          next = { is: 'list' };
+        }
+        if (!next) return;
+        const target = next;
+        const show = () => {
+          came.current = [];
+          returnTo.current = null;
+          setNotice('');
+          setScreen(target);
+        };
+        const guard = guardLeave.current;
+        if (guard) guard(show);
+        else show();
+      }),
+    [],
+  );
   const screenId = `${screen.is}:${'key' in screen ? screen.key : ''}`;
   const me = boot?.identity.slug ?? '';
   const clients = boot?.clients ?? [];

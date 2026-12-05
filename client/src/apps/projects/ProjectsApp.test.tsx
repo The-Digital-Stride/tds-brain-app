@@ -212,6 +212,32 @@ describe('Projects follows Working on', () => {
     expect(lineText()).toBe('My projects only, 1 more elsewhere · Show all');
   });
 
+  it('an open project page follows Working on to another project', async () => {
+    await show(projectList([SKY, ACME, MINE_TEAM]));
+    fireEvent.click(await screen.findByRole('button', { name: /Boiler leads/ }));
+    expect(await screen.findByRole('heading', { level: 2, name: /Boiler leads/ })).toBeTruthy();
+    // Opening it made it Working on; choosing another project in the chip opens that one.
+    expect(projectChoice.get().project).toBe('acme/boiler');
+    act(() => projectChoice.set('skyseal/site'));
+    expect(await screen.findByRole('heading', { level: 2, name: /Sky site/ })).toBeTruthy();
+    act(() => projectChoice.set('acme/seo'));
+    expect(await screen.findByRole('heading', { level: 2, name: /SEO audit/ })).toBeTruthy();
+  });
+
+  it('another client alone goes back to the list; Clear keeps the page', async () => {
+    await show(projectList([SKY, ACME, MINE_TEAM]));
+    fireEvent.click(await screen.findByRole('button', { name: /Boiler leads/ }));
+    await screen.findByRole('heading', { level: 2, name: /Boiler leads/ });
+    // Its own client alone (keeping the page's client) leaves the page where it is.
+    act(() => projectChoice.set(''));
+    expect(screen.getByRole('heading', { level: 2, name: /Boiler leads/ })).toBeTruthy();
+    act(() => setChoice({ client: '', project: '' }));
+    expect(screen.getByRole('heading', { level: 2, name: /Boiler leads/ })).toBeTruthy();
+    act(() => setChoice({ client: 'client:skyseal', project: '' }));
+    expect(await screen.findByRole('button', { name: /Sky site/ })).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 2, name: /Boiler leads/ })).toBeNull();
+  });
+
   it('the project page is not narrowed', async () => {
     setChoice({ client: 'client:acme', project: '' });
     await show(projectList([SKY, ACME]));

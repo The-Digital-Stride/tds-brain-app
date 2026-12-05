@@ -44,7 +44,7 @@ To change a link, press **Edit** (the pencil) beside it, change what you need an
 - Don't put passwords in a link or its note. Cortex turns away addresses that contain a password or key. Keep passwords in the password manager.
 - A login page gets a reminder to do the same. An http address (not https) is allowed, with a warning that it isn't secure.
 - If the address is already in the project, Cortex tells you its name.
-- Documents leaves links out. They only show under **Links**.
+- In Files, links have their own **Links** tab. They are left out of the other tabs.
 - If **Add link** or **Edit** is missing, update Cortex and the brain skills. Older ones can't save or change links.
 
 ## Try this

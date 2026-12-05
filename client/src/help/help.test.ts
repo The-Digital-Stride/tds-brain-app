@@ -23,7 +23,7 @@ import {
 import { helpForContext } from './context.ts';
 import { HELP_GLOSSARY_TERMS, type HelpContext, type HelpShot, type HelpTopic } from './contract.ts';
 import { parseHelpFile } from './frontmatter.ts';
-import { createHelpLibrary } from './library.ts';
+import { createHelpLibrary, HELP_ALIASES } from './library.ts';
 import { glossaryTerms, words } from './readability.ts';
 import { HELP_TOPIC_IDS } from './topics.ts';
 import { helpVisible } from './visibility.ts';
@@ -105,8 +105,8 @@ describe('help contexts', () => {
     ['waiting chat', ctx({ view: 'chat', waiting: true }), 'approvals-and-questions'],
     ['home', ctx({ view: 'home' }), 'home'],
     ['chat', ctx({ view: 'chat' }), 'talking-to-claude'],
-    ['documents', ctx({ view: 'app:documents' }), 'documents'],
-    ['images', ctx({ view: 'app:images' }), 'images'],
+    ['files', ctx({ view: 'app:documents' }), 'files'],
+    ['images (an alias of Files)', ctx({ view: 'app:images' }), 'files'],
   ];
   for (const [name, c, id] of rows)
     it(`${name} opens ${id}`, () => expect(helpForContext(c, library)).toBe(id));
@@ -160,7 +160,9 @@ describe("what's new notes", () => {
     checkBoldLabels(t, appText),
   );
   each('links only to help pages that exist', (t, n) =>
-    n.pages.filter((p) => !ids.includes(p)).map((p) => `${t.id}: page "${p}" does not exist.`),
+    n.pages
+      .filter((p) => !ids.includes(p) && !(p in HELP_ALIASES))
+      .map((p) => `${t.id}: page "${p}" does not exist.`),
   );
 
   it("the What's new help topic passes the page checks", () => {

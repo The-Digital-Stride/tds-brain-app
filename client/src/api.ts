@@ -38,6 +38,7 @@ import type {
   CompleteTodoRequest,
   DoneTodoList,
   EngineChoices,
+  LibraryAllResponse,
   LibraryItem,
   LibraryItemsResponse,
   LibraryKind,
@@ -432,6 +433,8 @@ export const api = {
       undefined,
       opts,
     ),
+  /** The Files area's All work view: every client and shared file, newest first (never personal). */
+  libraryAll: () => request<LibraryAllResponse>('GET', ROUTES.libraryAll),
   /** Home's Recent documents / images: the newest files of one kind, optionally one project's or one library's. */
   libraryRecent: (kind: LibraryKind, project?: string, scope?: string, opts?: SendOptions) =>
     request<LibraryRecentResponse>(

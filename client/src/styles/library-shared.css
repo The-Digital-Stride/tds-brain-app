@@ -26,7 +26,8 @@
     position: relative;
     display: flex;
     align-items: center;
-    flex: 1 1 200px;
+    flex: 1 1 120px;
+    min-width: 120px;
     max-width: 340px;
   }
   .lib-search > .icon {
@@ -38,22 +39,59 @@
   .lib-search .field {
     padding-left: var(--sp-32);
   }
+  /* The app's own controls (sort, layout, Upload) stay together on the right, and wrap as one group, so Upload is
+   never alone on a row; on a narrow sheet they share the row and Upload takes the full width under them. */
+  .lib-controls {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--sp-8);
+    margin-left: auto;
+  }
   .lib-tools .seg {
     flex: none;
     width: 132px;
-    margin-left: auto;
   }
+  @media (max-width: 560px) {
+    .lib-controls {
+      flex: 1 1 100%;
+      flex-wrap: wrap;
+      margin-left: 0;
+    }
+    .lib-controls .seg {
+      flex: 1 1 120px;
+      width: auto;
+    }
+    .lib-controls > .btn {
+      flex: 1 1 100%;
+    }
+  }
+  /* Seven counted tabs in the Files app: each option sizes to its words, and the row wraps before it squeezes them. */
   .lib-filter .seg {
     flex: 1 1 300px;
-    max-width: 560px;
+    max-width: 760px;
   }
-  /* An app with two switches keeps them together on the right. */
-  .lib-tools .seg + .seg {
-    margin-left: 0;
+  .lib-filter .seg > button {
+    flex: 1 0 auto;
+    white-space: nowrap;
   }
-  /* In the tools row the summary takes the free space, so the layout control sits against it. */
-  .lib-tools .lib-summary + .seg {
-    margin-left: 0;
+  /* Narrow: the tabs stay on one line each and the row scrolls sideways (no scrollbar shown), never overflowing the sheet. */
+  @media (max-width: 640px) {
+    .lib-filter .seg {
+      flex: 1 1 100%;
+      max-width: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .lib-filter .seg::-webkit-scrollbar {
+      display: none;
+    }
+  }
+  /* The count sits at the right end of the type tabs. */
+  .lib-filter .lib-summary {
+    flex: none;
+    margin-left: auto;
   }
   .lib-list {
     list-style: none;
@@ -118,8 +156,9 @@
     gap: var(--sp-6);
   }
 
-  /* Documents' grid tile is a page: portrait, so a PDF's first page or a slide fills it without a band. */
-  .docs .img-tile {
+  /* A document's grid tile is a page: portrait, so a PDF's first page or a slide fills it without a band. Pictures
+   in the same grid stay landscape (Files shows both). */
+  .doc-tile {
     --thumb-ratio: 3 / 4;
   }
 }

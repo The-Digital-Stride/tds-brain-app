@@ -63,6 +63,7 @@ import {
   type Identity,
   LIBRARY_SCOPE_ID_PATTERN,
   LIBRARY_SEARCH_QUERY,
+  type LibraryAllResponse,
   type LibraryFile,
   type LibraryItemsResponse,
   type LibraryRecentResponse,
@@ -2760,6 +2761,13 @@ async function libraryRoute(
       200,
       search ? await safe(search.call(ctx.brain, q, kind === 'doc' ? 'document' : 'image'), empty) : empty,
     );
+    return true;
+  }
+  if (path === '/api/library/all') {
+    if (method !== 'GET') throw methodNotAllowed();
+    const all = ctx.brain.libraryAll;
+    const empty: LibraryAllResponse = { files: [], total: 0, truncated: false };
+    sendJson(res, 200, all ? await safe(all.call(ctx.brain), empty) : empty);
     return true;
   }
   if (path === '/api/library/recent') {

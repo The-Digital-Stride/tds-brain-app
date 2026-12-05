@@ -132,7 +132,7 @@ describe("Upload on a project's Files tab", () => {
     pick(pdf('a.pdf'));
     await waitFor(() =>
       expect(document.querySelector('.lib-note[role="status"]')?.textContent).toBe(
-        "Added a.pdf to Sky site. Saved in Skyseal's Documents.",
+        "Added a.pdf to Sky site. Saved in Skyseal's Files.",
       ),
     );
     expect(api.libraryUpload).toHaveBeenCalledWith({ upload: 'u1', project: KEY, expect: 'v1' });
@@ -167,7 +167,7 @@ describe("Upload on a project's Files tab", () => {
   });
 
   it('shows saved-but-not-linked as a warning notice and stops', async () => {
-    const problem = LIBRARY_UPLOAD_MESSAGES.savedNotLinked("Skyseal's Documents");
+    const problem = LIBRARY_UPLOAD_MESSAGES.savedNotLinked("Skyseal's Files");
     api.libraryUpload.mockResolvedValue(saved({ linked: false, problem }));
     await openFiles();
     await screen.findByRole('button', { name: UPLOAD });

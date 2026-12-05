@@ -4,11 +4,12 @@ import { Icon } from '../../shell/Icon.tsx';
 import { useCopy } from '../../shell/useCopy.ts';
 import { sortDocs } from '../documents/library.ts';
 import type { ItemProps, KindSpec } from '../shared/LibraryBrowser.tsx';
+import { Tick } from '../shared/Tick.tsx';
 import { dateWords, matchesWords, plural } from '../shared/words.ts';
 import { isLinkItem, linkMeta, linkTarget, targetDomain } from './words.ts';
 
 /** One link: the row's main action opens the address in a new tab; Edit, Copy link and the bin sit at its edge. */
-function Row({ item, current, edge, edit }: ItemProps) {
+function Row({ item, current, edge, edit, tick }: ItemProps) {
   const { said, copy } = useCopy();
   const href = linkTarget(item);
   if (!href) return null;
@@ -17,6 +18,8 @@ function Row({ item, current, edge, edit }: ItemProps) {
   const note = link?.note ?? '';
   return (
     <li className="line lib-row link-row" data-current={current ? 'true' : undefined}>
+      {/* First in the row, so the keyboard reaches it where the eye does (Files ticks links like any file). */}
+      <Tick tick={tick} name={item.title} />
       <a className="lib-open" href={href} target="_blank" rel="noopener noreferrer" data-open-id={item.id}>
         <span className="doc-glyph">
           <Icon name="link" size={18} />

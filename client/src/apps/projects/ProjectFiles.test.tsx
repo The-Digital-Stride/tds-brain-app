@@ -27,7 +27,6 @@ vi.mock('./useChange.ts', () => ({ useProjectChange: () => change }));
 
 const { ProjectFiles, placeIn } = await import('./ProjectFiles.tsx');
 const { docsStore } = await import('../documents/store.ts');
-const { imagesStore } = await import('../images/store.ts');
 
 function file(name: string, over: Partial<LibraryItem> = {}): LibraryItem {
   const ext = name.slice(name.lastIndexOf('.') + 1);
@@ -77,13 +76,23 @@ afterEach(() => {
 });
 
 describe('the Files tab, in the shared library browser', () => {
-  it('switches between Documents and Images, each with its count', async () => {
+  it('shows the Files app type tabs, each with its count, and switches between them', async () => {
     answer([PLAN, BRIEF], [LOGO]);
     show();
-    await screen.findByRole('radio', { name: 'Documents, 2' });
-    expect(screen.getByRole('radio', { name: 'Images, 1' })).toBeTruthy();
-    expect(screen.getByRole('radio', { name: 'Documents, 2' }).getAttribute('aria-checked')).toBe('true');
+    await screen.findByRole('radio', { name: 'All, 3' });
+    const tabs = [...document.querySelectorAll('[role="radiogroup"][aria-label="Type"] [role="radio"]')];
+    expect(tabs.map((t) => t.textContent)).toEqual([
+      'All, 3',
+      'Images, 1',
+      'PDFs, 1',
+      'Docs, 1',
+      'Sheets, 0',
+      'Decks, 0',
+      'Links, 0',
+    ]);
+    expect(screen.getByRole('radio', { name: 'All, 3' }).getAttribute('aria-checked')).toBe('true');
     await waitFor(() => expect(titles()).toContain('plan.docx'));
+    expect(titles()).toContain('logo.png');
     fireEvent.click(screen.getByRole('radio', { name: 'Images, 1' }));
     await waitFor(() => expect(titles()).toEqual(['logo.png']));
   });
@@ -92,29 +101,30 @@ describe('the Files tab, in the shared library browser', () => {
     answer([PLAN, BRIEF], [LOGO]);
     show();
     await waitFor(() => expect(titles()).toContain('plan.docx'));
+    fireEvent.click(screen.getByRole('radio', { name: 'Docs, 1' }));
     const labels = () => [...document.querySelectorAll('.lib-type')].map((b) => b.textContent);
     const hidden = () =>
       [...document.querySelectorAll('.line-meta > .visually-hidden')].map((b) => b.textContent);
     // Documents open as a list: the badge is a slot in each row, before the title.
-    expect(document.querySelectorAll('.lib-row .lib-open > .lib-type')).toHaveLength(2);
-    expect(labels().sort()).toEqual(['DOCX', 'PDF']);
-    expect(hidden().sort()).toEqual(['DOCX, ', 'PDF, ']);
+    expect(document.querySelectorAll('.lib-row .lib-open > .lib-type')).toHaveLength(1);
+    expect(labels()).toEqual(['DOCX']);
+    expect(hidden()).toEqual(['DOCX, ']);
     fireEvent.click(screen.getByRole('radio', { name: 'Grid' }));
-    await waitFor(() => expect(document.querySelectorAll('.lib-tile-pic > .lib-type')).toHaveLength(2));
-    expect(labels().sort()).toEqual(['DOCX', 'PDF']);
-    expect(hidden().sort()).toEqual(['DOCX, ', 'PDF, ']);
+    await waitFor(() => expect(document.querySelectorAll('.lib-tile-pic > .lib-type')).toHaveLength(1));
+    expect(labels()).toEqual(['DOCX']);
+    expect(hidden()).toEqual(['DOCX, ']);
     fireEvent.click(screen.getByRole('radio', { name: 'Images, 1' }));
     await waitFor(() => expect(titles()).toEqual(['logo.png']));
     expect(labels()).toEqual(['PNG']);
     expect(hidden()).toEqual(['PNG, ']);
   });
 
-  it('keeps keyboard focus on the switch when the arrow keys change the kind', async () => {
+  it('keeps keyboard focus on the tabs when the arrow keys change the type', async () => {
     answer([PLAN, BRIEF], [LOGO]);
     show();
-    const docs = await screen.findByRole('radio', { name: 'Documents, 2' });
-    docs.focus();
-    fireEvent.keyDown(docs, { key: 'ArrowRight' });
+    const all = await screen.findByRole('radio', { name: 'All, 3' });
+    all.focus();
+    fireEvent.keyDown(all, { key: 'ArrowRight' });
     await waitFor(() => expect(titles()).toEqual(['logo.png']));
     expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Images, 1' }));
   });
@@ -124,6 +134,8 @@ describe('the Files tab, in the shared library browser', () => {
     show();
     await waitFor(() => expect(titles()).toEqual(['logo.png']));
     expect(screen.getByRole('radio', { name: 'Images, 1' }).getAttribute('aria-checked')).toBe('true');
+    // Pictures open as a grid.
+    expect(screen.getByRole('radio', { name: 'Grid' }).getAttribute('aria-checked')).toBe('true');
   });
 
   it('filters by type and sorts', async () => {
@@ -189,7 +201,7 @@ describe('the Files tab, in the shared library browser', () => {
     expect(screen.queryByRole('button', { name: /Remove plan\.docx/ })).toBeNull();
   });
 
-  it('says so when a kind is empty, and counts links hidden from this person', async () => {
+  it('says so when a type is empty, and counts links hidden from this person', async () => {
     api.projectFiles.mockImplementation(async (_k: string, kind: string) => ({
       items: kind === 'document' ? [PLAN] : [],
       hidden: kind === 'document' ? 2 : 0,
@@ -197,12 +209,11 @@ describe('the Files tab, in the shared library browser', () => {
     show();
     await screen.findByText('2 linked files are not shown because you cannot see them.');
     fireEvent.click(screen.getByRole('radio', { name: 'Images, 0' }));
-    await screen.findByText('No images in this project yet.');
+    await screen.findByText('No files match. Try another search or tab.');
   });
 
-  it('leaves what the Documents and Images apps remember untouched', async () => {
+  it('leaves what the Files app remembers untouched', async () => {
     const docs = { ...docsStore.get() };
-    const imgs = { ...imagesStore.get() };
     answer([PLAN, BRIEF], [LOGO]);
     show();
     fireEvent.click(screen.getByRole('radio', { name: 'List' }));
@@ -210,7 +221,6 @@ describe('the Files tab, in the shared library browser', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^logo\.png/ }));
     fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'plan' } });
     expect(docsStore.get()).toEqual(docs);
-    expect(imagesStore.get()).toEqual(imgs);
     expect(within(document.body).queryAllByRole('searchbox').length).toBeGreaterThan(0);
   });
 });
@@ -256,7 +266,7 @@ describe('placeIn: a file is grouped by where it sits in the project', () => {
   });
 });
 
-describe('the Links switch', () => {
+describe('the Links tab', () => {
   const MAKE = (name: string, url: string, over: Partial<LibraryItem> = {}) =>
     file(name, {
       ext: 'html',
@@ -280,16 +290,18 @@ describe('the Links switch', () => {
     artifact: { url: 'https://claude.ai/artifact/Zed', kind: 'copy', copied: '2026-11-20', partial: false },
   } as Partial<LibraryItem>);
 
-  it('counts links apart from documents, and leaves them out of Documents', async () => {
+  it('counts links apart from documents, and leaves them out of Docs', async () => {
     answer([PLAN, STAGING, CARD, COPY], [LOGO]);
     show();
-    await screen.findByRole('radio', { name: 'Documents, 2' });
+    await screen.findByRole('radio', { name: 'All, 5' });
+    expect(screen.getByRole('radio', { name: 'Docs, 2' })).toBeTruthy();
     expect(screen.getByRole('radio', { name: 'Links, 2' })).toBeTruthy();
     expect(screen.getByRole('radio', { name: 'Images, 1' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'Docs, 2' }));
     await waitFor(() => expect(titles().sort()).toEqual(['Copy.html', 'plan.docx']));
   });
 
-  it('shows link rows with a real new-tab anchor, Copy link and the bin, and no layout switch or type filter', async () => {
+  it('shows link rows with a real new-tab anchor, Copy link and the bin', async () => {
     answer([PLAN, STAGING], []);
     show();
     fireEvent.click(await screen.findByRole('radio', { name: 'Links, 1' }));
@@ -304,8 +316,15 @@ describe('the Links switch', () => {
     expect(open?.textContent).toContain('Login page');
     expect(screen.getByRole('button', { name: 'Copy link: Staging login.html' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Delete link: Staging login.html' })).toBeTruthy();
-    expect(screen.queryByRole('radiogroup', { name: 'Layout' })).toBeNull();
-    expect(screen.queryByRole('radiogroup', { name: 'Type' })).toBeNull();
+  });
+
+  it("keeps a link's Delete link on the All tab, and gives the files beside it none", async () => {
+    answer([PLAN, STAGING], []);
+    show();
+    await screen.findByRole('radio', { name: 'All, 2' });
+    await waitFor(() => expect(titles().sort()).toEqual(['Staging login.html', 'plan.docx']));
+    expect(screen.getByRole('button', { name: 'Delete link: Staging login.html' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Delete file: plan.docx' })).toBeNull();
   });
 
   it('lists a claude.ai link card under Links, with no bin when it cannot be deleted', async () => {
@@ -324,7 +343,7 @@ describe('the Links switch', () => {
     const BAD = MAKE('Bad.html', 'javascript:alert(1)');
     answer([BAD], []);
     show();
-    await screen.findByRole('radio', { name: 'Documents, 1' });
+    await screen.findByRole('radio', { name: 'Docs, 1' });
     fireEvent.click(screen.getByRole('radio', { name: 'Links, 0' }));
     await waitFor(() => expect(document.querySelector('a[data-open-id]')).toBeNull());
   });
@@ -340,10 +359,10 @@ describe('the Links switch', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('https://staging.example.com/umbraco/login'));
   });
 
-  it('opens on Images, not Links, when the project has images and only links as documents', async () => {
+  it('opens on All when the project has images and links, and on Links once one is added', async () => {
     answer([STAGING], [LOGO]);
     show();
-    await waitFor(() => expect(titles()).toEqual(['logo.png']));
-    expect(screen.getByRole('radio', { name: 'Images, 1' }).getAttribute('aria-checked')).toBe('true');
+    await waitFor(() => expect(titles().sort()).toEqual(['Staging login.html', 'logo.png']));
+    expect(screen.getByRole('radio', { name: 'All, 2' }).getAttribute('aria-checked')).toBe('true');
   });
 });

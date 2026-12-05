@@ -70,10 +70,10 @@ export function ProjectBusiness({
   const name = data?.client?.name ?? clients.find((c) => c.slug === card.client)?.name ?? 'the client';
 
   // The file is a client file, not a project file, so it is found in that client's library listing by its path
-  // (the same listing the Documents app shows), then opened in Documents with its details in the panel.
+  // (the same listing the Files app shows), then opened in Files with its details in the panel.
   const openFile = async () => {
     setMessage('');
-    const missing = "The business file can't be opened from here. Look for it in Documents.";
+    const missing = "The business file can't be opened from here. Look for it under Files.";
     const path = data?.path;
     const slug = data?.client?.slug;
     if (!path || !slug) {

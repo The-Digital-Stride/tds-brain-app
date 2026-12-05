@@ -11,6 +11,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   type AskedTodoList,
   type DoneTodoList,
+  type LibraryAllResponse,
   type LibraryListing,
   type LibraryRecentResponse,
   type LibrarySearchResponse,
@@ -1420,6 +1421,20 @@ describe('library routes', () => {
       expect(sent.status, JSON.stringify(body).slice(0, 40)).toBe(400);
     }
     expect((await call(ctx, ROUTES.libraryItems)).status).toBe(405);
+  });
+
+  it('lists every client and shared file for the All clients view, GET only', async () => {
+    const { ctx } = setup();
+    const ok = await call(ctx, ROUTES.libraryAll);
+    expect(ok.status).toBe(200);
+    const body = json(ok) as LibraryAllResponse;
+    expect(body.total).toBe(body.files.length);
+    expect(body.truncated).toBe(false);
+    expect(body.files.some((f) => f.scope.id === 'client:acme-heating')).toBe(true);
+    expect(body.files.every((f) => f.scope.kind !== 'personal')).toBe(true);
+    expect((await call(ctx, ROUTES.libraryAll, 'POST')).status).toBe(405);
+    const bare = { brain: {}, log: () => {} } as unknown as RouteContext;
+    expect(json(await call(bare, ROUTES.libraryAll))).toEqual({ files: [], total: 0, truncated: false });
   });
 
   it('lists the scopes, and a scope', async () => {

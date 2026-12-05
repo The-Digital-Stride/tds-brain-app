@@ -30,9 +30,10 @@ vi.mock('../../shell/ShellProvider.tsx', () => ({
   useShell: () => ({ state: shell.state, dispatch: shell.dispatch, modes: shell.modes }),
 }));
 
-const { ImagesSheet } = await import('./ImagesSheet.tsx');
-const { ImagesPanel } = await import('./ImagesPanel.tsx');
-const { imagesStore } = await import('./store.ts');
+const { FilesSheet } = await import('./FilesSheet.tsx');
+const { FilesPanel } = await import('./FilesPanel.tsx');
+const { docsStore } = await import('./store.ts');
+const { libraryScope } = await import('../shared/store.ts');
 
 const logo = item({ id: 'client:acme.1', name: 'acme-logo.png', title: 'Acme logo' });
 const mark = item({
@@ -64,7 +65,11 @@ const noPicture = item({
 });
 
 beforeEach(() => {
-  imagesStore.reset();
+  docsStore.reset();
+  // Working on is off here: a fresh Files opens on All work, so these cases start on Acme's library.
+  libraryScope.set('client:acme');
+  // These cases are about pictures: the Images tab, which opens as a grid.
+  docsStore.set({ format: 'image' });
   store.libraryVersion = 0;
   store.heldFiles = [];
   store.hiddenFileIds = new Set();
@@ -84,19 +89,19 @@ afterEach(() => {
 
 const card = (name: string) => screen.findByRole('region', { name });
 
-describe('ImagesSheet', () => {
+describe('FilesSheet on the Images tab', () => {
   it('says it is loading, then shows the images by card with a count on each', async () => {
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     expect(screen.getByText('Loading…').getAttribute('role')).toBe('status');
     expect((await card('Brand')).textContent).toContain('3');
     expect((await card('Photography')).textContent).toContain('1');
-    expect(screen.getByRole('heading', { level: 2, name: 'Images in Acme Heating Ltd' })).toBeTruthy();
-    expect(screen.getByText('4 images, 4.6 MB')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Files in Acme Heating Ltd' })).toBeTruthy();
+    expect(screen.getByText('4 files, 4.6 MB')).toBeTruthy();
   });
 
-  it('opens on the last client used, never on the personal files, with the picker grouped', async () => {
-    store.boot.prefs.lastClient = 'northwind';
-    render(<ImagesSheet />);
+  it('opens on the client Working on holds, never on the personal files, with the picker grouped', async () => {
+    libraryScope.set('client:northwind');
+    render(<FilesSheet />);
     await card('Brand');
     expect(api.library).toHaveBeenCalledWith('client:northwind');
     expect(api.library).not.toHaveBeenCalledWith('personal');
@@ -111,12 +116,12 @@ describe('ImagesSheet', () => {
             g.getAttribute('aria-labelledby') &&
             document.getElementById(g.getAttribute('aria-labelledby') ?? '')?.textContent,
         ),
-    ).toEqual(['My files', 'Clients']);
+    ).toEqual(['Acme Heating Ltd', 'Northwind', 'My files']);
     fireEvent.keyDown(picker, { key: 'Escape' });
   });
 
   it('finds a client library by its code', async () => {
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     await card('Brand');
     const picker = openPicker('Library');
     fireEvent.change(picker, { target: { value: 'nw' } });
@@ -124,22 +129,23 @@ describe('ImagesSheet', () => {
     fireEvent.keyDown(picker, { key: 'Escape' });
   });
 
-  it('opens on the first client when none was used', async () => {
-    render(<ImagesSheet />);
+  it('opens on the client Working on holds', async () => {
+    render(<FilesSheet />);
     await card('Brand');
     expect(api.library).toHaveBeenCalledWith('client:acme');
   });
 
-  it('has no Type filter, and puts the summary in the tools row', async () => {
-    render(<ImagesSheet />);
+  it('has the type tabs, and puts the summary beside them', async () => {
+    render(<FilesSheet />);
     await card('Brand');
-    expect(screen.queryByRole('radiogroup', { name: 'Type' })).toBeNull();
-    const summary = screen.getByText('4 images, 4.6 MB');
-    expect(summary.closest('.lib-tools')).not.toBeNull();
+    expect(screen.getByRole('radiogroup', { name: 'Type' })).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Images, 4' }).getAttribute('aria-checked')).toBe('true');
+    const summary = screen.getByText('4 files, 4.6 MB');
+    expect(summary.closest('.lib-filter')).not.toBeNull();
   });
 
   it('shows the picture lazily at 320, and the standard tile when there is no picture', async () => {
-    const { container } = render(<ImagesSheet />);
+    const { container } = render(<FilesSheet />);
     await card('Brand');
     const img = container.querySelector('img') as HTMLImageElement;
     expect(img.getAttribute('src')).toBe(
@@ -154,20 +160,20 @@ describe('ImagesSheet', () => {
   });
 
   it('falls back to the standard tile when a picture fails to load, and tries again after a refresh', async () => {
-    const view = render(<ImagesSheet />);
+    const view = render(<FilesSheet />);
     await card('Brand');
     const first = view.container.querySelector('img') as HTMLImageElement;
     fireEvent.error(first);
     expect(view.container.querySelectorAll('.img-thumb[data-plain="true"]')).toHaveLength(3);
     store.libraryVersion = 1;
-    view.rerender(<ImagesSheet />);
+    view.rerender(<FilesSheet />);
     await waitFor(() =>
       expect(view.container.querySelectorAll('.img-thumb[data-plain="true"]')).toHaveLength(2),
     );
   });
 
   it('a tile shows the dimensions, or the size when they are not known; a row shows type, size and weight', async () => {
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     await card('Brand');
     expect(screen.getByRole('button', { name: /^acme-logo\.png/ }).textContent).toContain('1200 × 628');
     expect(screen.getByRole('button', { name: /^van-front\.jpg/ }).textContent).toContain('184 KB');
@@ -185,7 +191,7 @@ describe('ImagesSheet', () => {
   });
 
   it('shows the file type badge on every tile and row, in the right place', async () => {
-    const { container } = render(<ImagesSheet />);
+    const { container } = render(<FilesSheet />);
     await card('Brand');
     // Grid is the default: the badge sits on the picture, after the thumb, and never in the open button.
     const tile = screen.getByRole('button', { name: /^acme-logo\.png/ }).closest('.img-tile') as HTMLElement;
@@ -209,7 +215,7 @@ describe('ImagesSheet', () => {
   });
 
   it('a card hides and shows its images', async () => {
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     const brand = await card('Brand');
     fireEvent.click(within(brand).getByRole('button', { name: 'Hide Brand' }));
     expect(
@@ -221,13 +227,13 @@ describe('ImagesSheet', () => {
   });
 
   it('Open on a tile or row shows an image in the viewer drawer; one the app cannot show has no Open', async () => {
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     await card('Photography');
     expect(screen.queryByRole('button', { name: 'Open odd.svg' })).toBeNull();
     // Images keep their ticks for picking several.
     expect(screen.getByRole('checkbox', { name: 'Select acme-mark.png' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Open van-front.jpg' }));
-    expect(imagesStore.get().current).toBe(van);
+    expect(docsStore.get().current).toBe(van);
     expect(shell.dispatch).toHaveBeenCalledWith({
       type: 'open-viewer',
       viewer: { item: van, place: 'Acme Heating Ltd' },
@@ -237,7 +243,7 @@ describe('ImagesSheet', () => {
   it('draws the first 60 of a long card until Show all is pressed', async () => {
     const many = Array.from({ length: 75 }, (_, i) => item({ id: `client:acme.m${i}`, name: `p${i}.png` }));
     api.library.mockResolvedValue(listing('client:acme', many, ['Brand']));
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     const brand = await card('Brand');
     expect(brand.querySelectorAll('li')).toHaveLength(60);
     expect(brand.textContent).toContain('75');
@@ -251,38 +257,36 @@ describe('ImagesSheet', () => {
   });
 
   it('switching library fetches that one and drops what was picked', async () => {
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     await card('Brand');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select acme-mark.png' }));
-    expect(screen.getByRole('group', { name: 'Selected images' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Selected files' })).toBeTruthy();
     pickOption('Library', 'My personal files');
     await waitFor(() => expect(api.library).toHaveBeenCalledWith('personal'));
-    await waitFor(() => expect(screen.queryByRole('group', { name: 'Selected images' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Selected files' })).toBeNull());
   });
 
   it('narrows by search and says when nothing matches', async () => {
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     await card('Brand');
-    expect(screen.getByLabelText('Search images').getAttribute('placeholder')).toBe(
-      'Search by name or folder',
-    );
-    fireEvent.change(screen.getByLabelText('Search images'), { target: { value: 'van' } });
-    expect(screen.getByText('1 image, 184 KB')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Search images'), { target: { value: 'zebra' } });
-    expect(screen.getByText('No images match. Try another search.')).toBeTruthy();
+    expect(screen.getByLabelText('Search files').getAttribute('placeholder')).toBe('Search by name');
+    fireEvent.change(screen.getByLabelText('Search files'), { target: { value: 'van' } });
+    expect(screen.getByText('1 file, 184 KB')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Search files'), { target: { value: 'zebra' } });
+    expect(screen.getByText('No files match. Try another search or tab.')).toBeTruthy();
   });
 
   it('says so when the library has no images', async () => {
     api.library.mockResolvedValue(listing('client:acme', []));
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     expect(
-      await screen.findByText("Nothing here yet. Images saved in this library's folders will appear here."),
+      await screen.findByText("Nothing here yet. Files saved in this library's folders will appear here."),
     ).toBeTruthy();
   });
 
   it('shows the failure and tries again', async () => {
     api.library.mockRejectedValueOnce(new Error('Could not reach TDS Cortex.'));
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     expect(await screen.findByText('Could not reach TDS Cortex.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await card('Brand')).toBeTruthy();
@@ -291,23 +295,23 @@ describe('ImagesSheet', () => {
 
   it('says when the listing was cut short', async () => {
     api.library.mockResolvedValue(listing('client:acme', [logo], ['Brand'], true));
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     expect(await screen.findByText('This library is very large, so some files are not listed.')).toBeTruthy();
   });
 
   it('fetches again, quietly, when the library changes', async () => {
-    const view = render(<ImagesSheet />);
+    const view = render(<FilesSheet />);
     await card('Brand');
     api.library.mockResolvedValue(listing('client:acme', [logo], ['Brand']));
     store.libraryVersion = 1;
-    view.rerender(<ImagesSheet />);
+    view.rerender(<FilesSheet />);
     // The old list stays up while the new one loads, then is swapped.
     expect(screen.queryByText('Loading…')).toBeNull();
-    await waitFor(() => expect(screen.getByText('1 image, 184 KB')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('1 file, 184 KB')).toBeTruthy());
   });
 
   it('choosing an image marks it current and opens the panel once', async () => {
-    const view = render(<ImagesSheet />);
+    const view = render(<FilesSheet />);
     await card('Brand');
     const tile = screen.getByRole('button', { name: /^acme-logo\.png/ });
     fireEvent.click(tile);
@@ -315,58 +319,58 @@ describe('ImagesSheet', () => {
     expect(shell.dispatch).toHaveBeenCalledWith({ type: 'set-panel', open: true });
     shell.dispatch.mockClear();
     shell.state = { panelOpen: true };
-    view.rerender(<ImagesSheet />);
+    view.rerender(<FilesSheet />);
     fireEvent.click(screen.getByRole('button', { name: /^acme-mark\.png/ }));
     expect(shell.dispatch).not.toHaveBeenCalled();
-    expect(imagesStore.get().current?.id).toBe(mark.id);
+    expect(docsStore.get().current?.id).toBe(mark.id);
   });
 
   it('ticked images get a bar that starts a chat naming each real path, and Clear returns focus', async () => {
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     await card('Brand');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select acme-logo.png' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select acme-mark.png' }));
-    const bar = screen.getByRole('group', { name: 'Selected images' });
-    expect(within(bar).getByText('2 images selected')).toBeTruthy();
+    const bar = screen.getByRole('group', { name: 'Selected files' });
+    expect(within(bar).getByText('2 files selected')).toBeTruthy();
     fireEvent.click(within(bar).getByRole('button', { name: 'Ask Claude about them' }));
     expect(store.newChat).toHaveBeenCalledWith({
       draft:
-        'Help me with these 2 images:\n- clients/acme/context/brand/acme-logo.png\n- clients/acme/context/brand/acme-mark.png',
+        'Help me with these 2 files:\n- clients/acme/context/brand/acme-logo.png\n- clients/acme/context/brand/acme-mark.png',
     });
     fireEvent.click(within(bar).getByRole('button', { name: 'Clear selection' }));
-    expect(screen.queryByRole('group', { name: 'Selected images' })).toBeNull();
-    expect(document.activeElement?.textContent).toMatch(/^4 images, /);
+    expect(screen.queryByRole('group', { name: 'Selected files' })).toBeNull();
+    expect(document.activeElement?.textContent).toMatch(/^4 files, /);
   });
 
   it('says when the search is hiding part of the selection', async () => {
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     await card('Brand');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select acme-mark.png' }));
-    fireEvent.change(screen.getByLabelText('Search images'), { target: { value: 'van' } });
-    const bar = screen.getByRole('group', { name: 'Selected images' });
-    expect(within(bar).getByText('1 image selected, 1 hidden by your search')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Search files'), { target: { value: 'van' } });
+    const bar = screen.getByRole('group', { name: 'Selected files' });
+    expect(within(bar).getByText('1 file selected, 1 hidden by your search or tab')).toBeTruthy();
   });
 
   it('drops the panel’s image when the refreshed listing no longer has it', async () => {
-    const view = render(<ImagesSheet />);
+    const view = render(<FilesSheet />);
     await card('Brand');
     fireEvent.click(screen.getByRole('button', { name: /^acme-mark\.png/ }));
     api.library.mockResolvedValue(listing('client:acme', [logo], ['Brand']));
     store.libraryVersion = 1;
-    view.rerender(<ImagesSheet />);
-    await waitFor(() => expect(imagesStore.get().current).toBeNull());
+    view.rerender(<FilesSheet />);
+    await waitFor(() => expect(docsStore.get().current).toBeNull());
   });
 });
 
-describe('ImagesPanel', () => {
+describe('FilesPanel', () => {
   it('asks for a choice until an image is chosen', () => {
-    render(<ImagesPanel />);
-    expect(screen.getByText('Choose an image to see its details.')).toBeTruthy();
+    render(<FilesPanel />);
+    expect(screen.getByText('Choose a file to see its details.')).toBeTruthy();
   });
 
   it('shows the picture and the facts the file holds, with Open first', () => {
-    imagesStore.set({ current: logo });
-    render(<ImagesPanel />);
+    docsStore.set({ current: logo });
+    render(<FilesPanel />);
     const img = screen.getByRole('img', { name: 'Preview of acme-logo.png' });
     expect(img.getAttribute('src')).toContain('w=320');
     expect(screen.getByText('1200 × 628')).toBeTruthy();
@@ -379,7 +383,7 @@ describe('ImagesPanel', () => {
     expect(screen.getByRole('button', { name: 'Open' }).getAttribute('data-variant')).toBe('primary');
     fireEvent.click(screen.getByRole('button', { name: 'Ask Claude about it' }));
     expect(store.newChat).toHaveBeenCalledWith({
-      draft: 'Help me with this image: clients/acme/context/brand/acme-logo.png',
+      draft: 'Help me with this file: clients/acme/context/brand/acme-logo.png',
     });
     const save = screen.getByRole('link', { name: 'Download acme-logo.png' });
     expect(save.getAttribute('href')).toBe(ROUTES.libraryFile(logo.id));
@@ -388,8 +392,8 @@ describe('ImagesPanel', () => {
   });
 
   it('leaves out Dimensions when the size is unknown, and Open when the file cannot be opened', () => {
-    imagesStore.set({ current: noPicture });
-    const { container } = render(<ImagesPanel />);
+    docsStore.set({ current: noPicture });
+    const { container } = render(<FilesPanel />);
     expect(screen.queryByText('Dimensions')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
     expect(container.querySelector('.img-thumb[data-plain="true"]')).not.toBeNull();
@@ -402,8 +406,8 @@ describe('ImagesPanel', () => {
 describe('opening a picture from the panel', () => {
   const all = () => (
     <div className="sheet-scroll">
-      <ImagesSheet />
-      <ImagesPanel />
+      <FilesSheet />
+      <FilesPanel />
     </div>
   );
 
@@ -426,7 +430,9 @@ describe('opening a picture from the panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open' }));
     expect(shell.dispatch).toHaveBeenCalledWith({ type: 'set-panel', open: false });
     cleanup();
-    imagesStore.reset();
+    docsStore.reset();
+    libraryScope.set('client:acme');
+    docsStore.set({ format: 'image' });
     shell.modes = { panelOverlays: false };
     render(all());
     await card('Brand');
@@ -449,7 +455,7 @@ describe('deleting an image', () => {
   });
 
   it('shows a bin only on the files the server says can be deleted', async () => {
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     await card('Brand');
     expect(
       screen.getByRole('button', { name: 'Delete file: acme-logo.png' }).classList.contains('icon-btn'),
@@ -459,7 +465,7 @@ describe('deleting an image', () => {
   });
 
   it('holds the delete, takes the row out, and moves focus to the next file by id', async () => {
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     await card('Brand');
     fireEvent.click(screen.getByRole('button', { name: 'Delete file: acme-logo.png' }));
     expect(store.deleteFile).toHaveBeenCalledWith(expect.objectContaining({ id: logo.id }), 'acme-logo.png');
@@ -474,11 +480,11 @@ describe('deleting an image', () => {
   });
 
   it('keeps a held file out of the list when the library refreshes during the hold', async () => {
-    const { rerender } = render(<ImagesSheet />);
+    const { rerender } = render(<FilesSheet />);
     await card('Brand');
     store.hiddenFileIds = new Set([logo.id]);
     store.libraryVersion = 1;
-    rerender(<ImagesSheet />);
+    rerender(<FilesSheet />);
     await waitFor(() => expect(api.library).toHaveBeenCalledTimes(2));
     await card('Brand');
     expect(screen.queryByText('acme-logo.png')).toBeNull();
@@ -487,7 +493,7 @@ describe('deleting an image', () => {
 
   it('keeps every bin focusable but inert while a delete is being sent', async () => {
     store.fileDeleteBusy = true;
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     await card('Brand');
     const bin = screen.getByRole('button', { name: 'Delete file: acme-logo.png' }) as HTMLButtonElement;
     expect(bin.disabled).toBe(false);
@@ -499,7 +505,7 @@ describe('deleting an image', () => {
   });
 
   it('names the file as the list shows it: the bin, the tooltip and the held entry', async () => {
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     await card('Brand');
     const bin = screen.getByRole('button', { name: 'Delete file: acme-logo.png' });
     expect(bin.getAttribute('data-tip')).toBe('Delete file');
@@ -508,7 +514,7 @@ describe('deleting an image', () => {
   });
 
   it('puts the bin on the picture\u2019s corner, not inside the name button', async () => {
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     await card('Brand');
     const bin = screen.getByRole('button', { name: 'Delete file: acme-logo.png' });
     expect(bin.closest('.lib-tile-pic')).not.toBeNull();

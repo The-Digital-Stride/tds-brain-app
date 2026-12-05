@@ -41,6 +41,11 @@ describe('createHelpLibrary', () => {
     expect(lib.byId('b-todos')?.id).toBe('b-todos');
     expect(lib.byId('nope')).toBeUndefined();
   });
+  it('opens Files for the merged Images and Documents pages', () => {
+    const files = createHelpLibrary([topic('files', 'files', 1)]);
+    expect(files.byId('images')?.id).toBe('files');
+    expect(files.byId('documents')?.id).toBe('files');
+  });
   it('groups non-empty areas in area order', () => {
     expect(lib.groups().map((g) => [g.area, g.label, g.topics.length])).toEqual([
       ['home', 'Home', 2],

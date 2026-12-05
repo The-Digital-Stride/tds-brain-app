@@ -57,6 +57,7 @@ class FakeEventSource {
 const { App } = await import('../App.tsx');
 const { clientChoice, projectChoice, setChoice } = await import('../state/client-choice.ts');
 const { projectsStore } = await import('../state/projects.ts');
+const { docsStore } = await import('../apps/documents/store.ts');
 
 const skill = (name: string, title: string): SkillInfo => ({
   name,
@@ -1353,8 +1354,8 @@ describe('Home: choosing what shows', () => {
     fireEvent.click(row.getByRole('button', { name: 'Tasks' }));
     await waitFor(() => expect(drawer().hasAttribute('inert')).toBe(false));
     expect(within(drawer()).getByRole('heading', { name: 'Tasks' })).toBeTruthy();
-    fireEvent.click(row.getByRole('button', { name: 'Documents' }));
-    await screen.findByRole('heading', { level: 1, name: 'Documents' });
+    fireEvent.click(row.getByRole('button', { name: 'Files' }));
+    await screen.findByRole('heading', { level: 1, name: 'Files' });
   });
 
   it('has no shortcut row when there is nothing to show', async () => {
@@ -1615,7 +1616,8 @@ describe('Home: recent cards', () => {
       none: 'Documents you change show here.',
       noneIn: "You haven't changed any documents in this project.",
       failed: "Couldn't load recent documents.",
-      view: 'Documents',
+      view: 'Files',
+      tab: 'all',
     },
     {
       name: 'Recent images',
@@ -1625,9 +1627,10 @@ describe('Home: recent cards', () => {
       none: 'Images you change show here.',
       noneIn: "You haven't changed any images in this project.",
       failed: "Couldn't load recent images.",
-      view: 'Images',
+      view: 'Files',
+      tab: 'image',
     },
-  ])('$name', ({ name, kind, all, none, noneIn, failed, view }) => {
+  ])('$name', ({ name, kind, all, none, noneIn, failed, view, tab }) => {
     const askedFor = (project?: string) =>
       api.libraryRecent.mock.calls.filter((c) => c[0] === kind && c[1] === project);
 
@@ -1649,6 +1652,8 @@ describe('Home: recent cards', () => {
       await renderHome();
       fireEvent.click(card(name).getByRole('button', { name: all }));
       await screen.findByRole('heading', { level: 1, name: view });
+      // "All documents" opens Files on All; "All images" on the Images tab.
+      expect(docsStore.get().format).toBe(tab);
     });
 
     it('says so when empty and when the server is older (404)', async () => {

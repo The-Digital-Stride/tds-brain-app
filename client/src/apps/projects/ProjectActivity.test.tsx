@@ -286,7 +286,7 @@ const CHANGES = [
 ];
 
 describe('a file row', () => {
-  it('opens the file in Documents, chosen there with its details panel open', async () => {
+  it('opens the file in Files, chosen there with its details panel open', async () => {
     const doc = {
       id: 'd1',
       kind: 'document',

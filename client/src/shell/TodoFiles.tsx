@@ -47,13 +47,13 @@ function find(list: TodoList | undefined, key: string): TodoItem | undefined {
   return list ? [...list.mine, ...list.open].find((t) => t.key === key) : undefined;
 }
 
-/** "your personal files", "<Client>'s Files" or "<Client>'s Images"; else the folder a saved path is in. */
+/** "your personal files" or "<Client>'s Files"; else the folder a saved path is in. */
 function whereWords(path: string, personal: boolean, clients: { slug: string; name: string }[]): string {
   if (personal) return 'your personal files';
-  const m = /^clients\/([^/]+)\/(files|images)\//.exec(path);
+  const m = /^clients\/([^/]+)\/(?:files|images)\//.exec(path);
   if (m) {
     const name = clients.find((c) => c.slug === m[1])?.name ?? (m[1] as string);
-    return `${name}'s ${m[2] === 'images' ? 'Images' : 'Files'}`;
+    return `${name}'s Files`;
   }
   const i = path.lastIndexOf('/');
   return i > 0 ? path.slice(0, i) : path;

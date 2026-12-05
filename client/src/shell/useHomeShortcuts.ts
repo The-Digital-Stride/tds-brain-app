@@ -3,13 +3,16 @@ import { HOME_SHORTCUT_DRAWERS, HOME_SHORTCUT_PLACES } from '../../../shared/con
 import { skillsMenuVisible } from '../help/visibility.ts';
 import type { ShortcutSources } from '../state/home-layout.ts';
 import { useStore, useToolSnapshot } from '../store.tsx';
-import { APPS } from './apps.ts';
+import { APP_ALIASES, APPS } from './apps.ts';
 import { DRAWER_LABELS } from './Rail.tsx';
 import { useShell } from './ShellProvider.tsx';
 import { SECTIONS, toolFor, toolView, visibleTools } from './sections.ts';
 
 /** The places and drawers a shortcut can open, in rail order, each named as the rail names it. */
 const PLACES = HOME_SHORTCUT_PLACES.flatMap((id) => {
+  // Images is Files now (an alias): a saved Images shortcut keeps its name and opens Files on the Images tab, but
+  // is no longer offered for a new one (`legacy`).
+  if (APP_ALIASES[id]) return [{ id, title: 'Images', legacy: true }];
   const app = APPS.find((a) => a.id === id);
   return app ? [{ id, title: app.title }] : [];
 });

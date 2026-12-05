@@ -542,7 +542,7 @@ describe('rejected files, progress and extras', () => {
     addFile();
     pickFiles([file('a.png'), file('IMG_01.heic')]);
     await waitFor(() => expect(status()).toContain('Added a.png.'));
-    expect(status()).toContain("Saved in acme's Images.");
+    expect(status()).toContain("Saved in acme's Files.");
     expect(status()).toContain('"IMG_01.heic" wasn\'t added: that type can\'t be added.');
     expect(status()).not.toContain('The others');
   });

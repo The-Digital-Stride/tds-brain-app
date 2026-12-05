@@ -550,7 +550,7 @@ describe('global search', () => {
     await renderHome();
     await openPalette();
     expect(groupTitles()).toEqual(['Go to', 'Tasks', 'Open chats', 'Skills']);
-    expect(labelsOf().slice(0, 13)).toEqual([
+    expect(labelsOf().slice(0, 12)).toEqual([
       'Home',
       'Tasks',
       'Chats',
@@ -562,8 +562,7 @@ describe('global search', () => {
       'Settings: Claude',
       'Settings: Health',
       'Settings: About',
-      'Images',
-      'Documents',
+      'Files',
     ]);
     expect(api.librarySearch).not.toHaveBeenCalledWith('', expect.anything(), expect.anything());
   });
@@ -767,7 +766,7 @@ describe('global search', () => {
     await openPalette();
     fireEvent.change(input(), { target: { value: 'board' } });
     fireEvent.click(await screen.findByRole('option', { name: /Board report/ }, { timeout: 2000 }));
-    await screen.findByRole('heading', { level: 1, name: 'Documents' });
+    await screen.findByRole('heading', { level: 1, name: 'Files' });
     expect(docsStore.get()).toMatchObject({ scope: 'client:northwind', current: report });
     const viewer = await screen.findByRole('dialog', { name: 'Board report' });
     expect(within(viewer).getByText((SCOPES[2] as LibraryScope).name)).toBeTruthy();
@@ -786,8 +785,8 @@ describe('global search', () => {
     );
     await renderHome();
     const rail = within(screen.getByRole('navigation', { name: 'Main' }));
-    fireEvent.click(rail.getByRole('button', { name: 'Documents' }));
-    await screen.findByRole('heading', { level: 1, name: 'Documents' });
+    fireEvent.click(rail.getByRole('button', { name: 'Files' }));
+    await screen.findByRole('heading', { level: 1, name: 'Files' });
     const todos = rail.getByRole('button', { name: /^Tasks/ });
     todos.focus();
     fireEvent.click(todos);

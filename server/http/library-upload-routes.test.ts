@@ -422,7 +422,7 @@ describe('POST ROUTES.libraryUpload', () => {
       scope: 'client:acme-heating',
       personal: false,
       linked: false,
-      problem: LIBRARY_UPLOAD_MESSAGES.savedNotLinked("Acme Heating's Documents"),
+      problem: LIBRARY_UPLOAD_MESSAGES.savedNotLinked("Acme Heating's Files"),
     });
     expect(s.published).toEqual([{ type: 'brain-changed', area: 'library' }]);
   });

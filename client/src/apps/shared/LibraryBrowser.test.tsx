@@ -15,7 +15,8 @@ vi.mock('../../store.tsx', () => ({ useStore: () => store }));
 
 const { LibraryBrowser } = await import('./LibraryBrowser.tsx');
 const { DOCUMENTS } = await import('../documents/kind.tsx');
-const { doc, SCOPES } = await import('./testing.ts');
+const { IMAGES } = await import('../images/kind.tsx');
+const { doc, item, SCOPES } = await import('./testing.ts');
 type View = import('./LibraryBrowser.tsx').View;
 
 const a = doc({
@@ -126,6 +127,20 @@ describe('LibraryBrowser', () => {
     expect(store.deleteFile).toHaveBeenCalledWith(b);
   });
 
+  it('shows the date on a picture row in the list, as a document row does', () => {
+    const pic = item({ id: 'x.p', modified: '2026-11-05T10:00:00.000Z', canDelete: true });
+    render(<Host spec={IMAGES} data={{ ...DATA, items: [pic] }} />);
+    expect(document.querySelector('.lib-row .doc-date')?.textContent).toBe('Changed 5 Nov 2026');
+    fireEvent.click(screen.getByRole('radio', { name: 'Grid' }));
+    expect(document.querySelector('.doc-date')).toBeNull();
+  });
+
+  it('decides the bin per item when bin is a function', () => {
+    render(<Host bin={(i) => i.id === 'x.a'} />);
+    expect(screen.getByRole('button', { name: 'Delete file: Alpha' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Delete file: Beta' })).toBeNull();
+  });
+
   it('shows takeOut in the bin place and runs it, then focuses the neighbour', async () => {
     const run = vi.fn().mockResolvedValue(true);
     render(
@@ -179,9 +194,11 @@ describe('LibraryBrowser', () => {
 
   it('draws actions last in the tools row, after Layout', () => {
     const { container } = render(<Host actions={<button type="button">Upload</button>} />);
-    const tools = container.querySelector('.lib-tools') as HTMLElement;
-    expect(tools.lastElementChild?.textContent).toBe('Upload');
-    expect(tools.lastElementChild?.previousElementSibling?.textContent).toBe('GridList');
+    // Sort, Layout and Upload sit in one group at the end of the row, so Upload never wraps alone.
+    const controls = container.querySelector('.lib-tools > .lib-controls') as HTMLElement;
+    expect(controls.parentElement?.lastElementChild).toBe(controls);
+    expect(controls.lastElementChild?.textContent).toBe('Upload');
+    expect(controls.lastElementChild?.previousElementSibling?.textContent).toBe('GridList');
   });
 
   it('draws no status line when there is no upload prop', () => {

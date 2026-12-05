@@ -6,7 +6,7 @@ order: 4
 summary: Delete an image or document from the library, and get it back for 30 days.
 benefit: Clear out files you don't need, knowing a slip is easy to fix.
 roles: all
-related: [documents, images, viewing-a-file, favourites]
+related: [files, viewing-a-file, favourites]
 since: 0.41.0
 reviewed: 2026-11-15
 ---
@@ -23,7 +23,7 @@ You can delete an image or a document from the library. Cortex doesn't erase it 
 
 ## How to use it
 
-1. Open Images or Documents, and find the file.
+1. Open Files, and find the file.
 2. Point at the file, or tab to it, and a bin button appears on its tile or row. It says "Delete file:" and then the file's name. You'll also find it when the file is open large.
 3. A line appears with **Undo**. Press it within 10 seconds to keep the file. Do nothing, and the file is deleted.
 
@@ -39,4 +39,4 @@ Once it's deleted, Cortex says the file is kept for 30 days.
 
 ## Try this
 
-Open a test image in Images, press its bin, then press **Undo** to see how it works.
+Open a test image in Files, press its bin, then press **Undo** to see how it works.

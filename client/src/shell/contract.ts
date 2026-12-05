@@ -101,7 +101,7 @@ export interface LibraryViewerRequest {
   item: LibraryItem;
   /** Where the file is, shown under its name (the client or library's name). */
   place?: string;
-  /** Offer "Open in Documents" (or Images): the app and library scope that hold the file. */
+  /** Offer "Open in Files": the app (a picture is 'images', an alias of Files) and library scope that hold the file. */
   openIn?: { app: 'documents' | 'images'; scope: string };
 }
 
@@ -172,7 +172,7 @@ export type ShellAction =
   /** Shows a file in the viewer over the desk (replacing one already shown). */
   | { type: 'open-viewer'; viewer: ViewerRequest }
   /**
-   * Fills in more about the file the viewer shows (where it is, "Open in Documents", a newer copy),
+   * Fills in more about the file the viewer shows (where it is, "Open in Files", a newer copy),
    * only while that same file is still shown: a late answer never reopens or replaces anything.
    */
   | { type: 'update-viewer'; viewer: LibraryViewerRequest }
@@ -571,7 +571,7 @@ export interface SegProps<T extends string> {
 
 // ── App slots (hidden until a real app exists) ─────────────────────────────────────────────────
 
-/** `client/src/shell/apps.ts` exports `APPS: AppSlot[]` (Images, Documents). */
+/** `client/src/shell/apps.ts` exports `APPS: AppSlot[]` (Files, Projects, My day) and `APP_ALIASES`. */
 export interface AppSlot {
   /** Lowercase, no spaces. The sheet shows this app when the view is `app:<id>`; an unknown id shows Home. */
   id: string;
@@ -587,6 +587,8 @@ export interface AppSlot {
    * the app's lazy UI chunk.
    */
   search: SearchSource | null;
+  /** More search groups for an app whose things the server lists per kind (Files: Images and Documents). */
+  extraSearch?: readonly SearchSource[];
   /**
    * Who sees the app (the rail, "Go to", the sheet). Missing means everyone. An app held back from a role is as
    * good as absent for it: its view shows Home. My day is owners and scouts only (plan 2026-11-28-time-my-day).

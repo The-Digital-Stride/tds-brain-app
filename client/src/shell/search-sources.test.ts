@@ -202,6 +202,12 @@ describe('Go to', () => {
     expect(go.map((h) => h.hint)).toEqual([null, 'T', 'C', 'S', null, null, null, null, null, null, null]);
   });
 
+  it('finds Files by images, pictures or documents too', () => {
+    apps.push(fakeApp('documents', 'Files', null));
+    for (const q of ['images', 'pictures', 'documents'])
+      expect(hits('go', q).map((h) => h.label)).toContain('Files');
+  });
+
   it('finds an app by its title and opens its view', () => {
     apps.push(fakeApp('notes', 'Team notes', null));
     const [hit] = hits('go', 'notes');

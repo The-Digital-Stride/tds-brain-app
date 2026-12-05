@@ -188,7 +188,7 @@ function Preview({
   }, [viewing, item, dispatch]);
 
   // "Open" shows the file large in the viewer over the chat; closing it comes back here. The viewer
-  // offers "Open in Documents" (or Images) for going on to the app.
+  // offers "Open in Files" for going on to the app.
   const open = () => {
     if (!item) return;
     const app = item.kind === 'image' ? 'images' : 'documents';

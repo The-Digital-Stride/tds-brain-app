@@ -6,7 +6,7 @@ order: 4
 summary: Give Claude a document, spreadsheet or picture to work from.
 benefit: Claude reads what you have, so you don't have to retype or explain it.
 roles: all
-related: [talking-to-claude, chat-files, documents, fixing-problems]
+related: [talking-to-claude, chat-files, files, fixing-problems]
 since: 0.38.0
 reviewed: 2026-11-15
 ---

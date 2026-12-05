@@ -1,12 +1,13 @@
 import { useSyncExternalStore } from 'react';
 import type { LibraryItem } from '../../../../shared/contract.ts';
 import { NO_CLIENT, projectChoice } from '../../state/client-choice.ts';
+import { ALL_SCOPE } from './library.ts';
 
 /**
  * The library Images and Documents are showing, shared by both so moving between them stays on one client
- * (Release 2). It is the libraries' own: choosing a client here never changes Working on. It follows Working on
- * whenever Working on's client becomes set or changes; clearing Working on leaves the library where it is.
- * A scope id ("client:acme", "personal"), or '' until one is chosen.
+ * (Release 2). It follows Working on whenever Working on's client becomes set or changes. Clearing Working on moves
+ * it to "All work" (ALL_SCOPE), unless it is on your own files or a shared place (plan 2026-12-05-files-area,
+ * O11). A scope id ("client:acme", "personal", ALL_SCOPE), or '' until one is chosen.
  */
 let libraryScopeValue = '';
 const libraryScopeListeners = new Set<() => void>();
@@ -37,7 +38,13 @@ projectChoice.subscribe(() => {
   const now = workingOnScope();
   const changed = now !== lastWorkingOn;
   lastWorkingOn = now;
-  if (changed && now) libraryScope.set(now);
+  if (!changed) return;
+  if (now) libraryScope.set(now);
+  else {
+    const here = libraryScope.get();
+    // Your own files and shared places do not depend on Working on: stay there.
+    if (here !== 'personal' && !here.startsWith('shared:')) libraryScope.set(ALL_SCOPE);
+  }
 });
 
 /** What every library app keeps: whose library, the item in the panel, the file open, the items ticked. */
@@ -76,7 +83,11 @@ export interface LibraryStore<S extends LibraryState> {
  * A small store for an app whose sheet and panel are mounted in different places in the shell and
  * both need the same state, so it lives outside React.
  */
-export function createLibraryStore<S extends LibraryState>(initial: () => S): LibraryStore<S> {
+export function createLibraryStore<S extends LibraryState>(
+  initial: () => S,
+  /** Which tab (the state's `format`) an opened item belongs on; absent: the tab goes back to its start. */
+  tabOf?: (item: LibraryItem) => unknown,
+): LibraryStore<S> {
   // An app opened after a library was chosen elsewhere starts on it.
   const start = (): S => {
     const s = initial();
@@ -121,6 +132,8 @@ export function createLibraryStore<S extends LibraryState>(initial: () => S): Li
       const base = initial() as unknown as Record<string, unknown>;
       const cleared: Record<string, unknown> = {};
       for (const key of ['query', 'format']) if (key in base) cleared[key] = base[key];
+      // The Files app lands on the tab the item belongs to, so it shows in the list when the person goes back.
+      if (tabOf && 'format' in base) cleared.format = tabOf(item);
       // Working on is never changed by opening a file: the library says the file is outside it.
       set({
         scope,

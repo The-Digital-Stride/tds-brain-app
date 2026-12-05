@@ -1,17 +1,16 @@
-import { type ReactNode, type RefObject, useId, useLayoutEffect, useState } from 'react';
+import { type ReactNode, type RefObject, useId, useLayoutEffect, useMemo, useState } from 'react';
 import { type LibraryItem, type LibraryScope, ROUTES } from '../../../../shared/contract.ts';
 import { FileStar } from '../../shell/FileStar.tsx';
 import { Icon } from '../../shell/Icon.tsx';
 import { SearchSelect } from '../../shell/SearchSelect.tsx';
 import { StateNote } from '../../shell/StateNote.tsx';
 import { UndoLine } from '../../shell/UndoLine.tsx';
-import { WorkingOnLine as Line } from '../../shell/WorkingOnLine.tsx';
 import { useProjectChoice } from '../../state/client-choice.ts';
 import { useProjects } from '../../state/projects.ts';
-import { focusWorkingOnChip, useWorkingOn, workingOnLabel } from '../../state/working-on.ts';
+import { useWorkingOn } from '../../state/working-on.ts';
 import { useStore } from '../../store.tsx';
 import { useCopy } from './copy.ts';
-import { FIRST_SHOWN } from './library.ts';
+import { FIRST_SHOWN, libraryPickerOptions } from './library.ts';
 
 /** While a file is open that is not in Working on's project, the library says so (text only). */
 export function OutsideProjectNote({ item, scope }: { item: LibraryItem | null; scope?: string }) {
@@ -25,51 +24,7 @@ export function OutsideProjectNote({ item, scope }: { item: LibraryItem | null; 
   return <p className="lib-note">Showing a file outside {title}</p>;
 }
 
-/**
- * What narrows the library, as one line under the tools. Working on's project is narrowing it: "{label} only ·
- * Clear" (Clear is the chip's ✕). The library is on another client than Working on: "Outside Working on · Back to
- * {client}" (Back returns the library to Working on's client). Otherwise nothing.
- */
-export function WorkingOnLine({
-  scope,
-  onBack,
-}: {
-  /** The library on screen. */
-  scope: string;
-  /** Sends the library back to Working on's client. */
-  onBack: (scope: string) => void;
-}) {
-  const clients = useStore().boot?.clients ?? [];
-  const working = useWorkingOn(clients);
-  if (!working.active) return null;
-  const { on } = working;
-  if (scope !== on.client) {
-    const client = workingOnLabel({ client: on.client, project: '' }, clients);
-    return (
-      <Line
-        variant="library"
-        text="Outside Working on"
-        action={{ label: `Back to ${client}`, onClick: () => onBack(on.client) }}
-      />
-    );
-  }
-  if (!on.project) return null;
-  return (
-    <Line
-      variant="library"
-      text={`${working.label} only`}
-      action={{
-        label: 'Clear',
-        name: `Clear ${working.label}`,
-        onClick: () => {
-          working.clear();
-          // The line goes with it: the keyboard moves to the chip.
-          focusWorkingOnChip();
-        },
-      }}
-    />
-  );
-}
+const NO_SCOPES: LibraryScope[] = [];
 
 /** The first row of a library sheet: whose library (when `onScope` is given), a search, then the app's own control. */
 export function LibraryTools({
@@ -98,25 +53,18 @@ export function LibraryTools({
   lead?: ReactNode;
   children?: ReactNode;
 }) {
-  // A client's library is found by the client's codes and other names too ("UC"), as in every client picker.
+  // The same choices as the Working on chip: All work, each client and its projects, then your own and shared.
   const clients = useStore().boot?.clients ?? [];
-  const termsFor = (s: LibraryScope) => {
-    if (s.kind !== 'client') return {};
-    const slug = s.id.slice('client:'.length);
-    return { terms: [slug, ...(clients.find((c) => c.slug === slug)?.aliases ?? [])] };
-  };
-  const option = (group: string) => (s: LibraryScope) => ({
-    value: s.id,
-    label: s.name,
-    group,
-    ...termsFor(s),
-  });
-  const scopeList = scopes ?? [];
-  const options = [
-    ...scopeList.filter((s) => s.kind === 'personal').map(option('My files')),
-    ...scopeList.filter((s) => s.kind === 'client').map(option('Clients')),
-    ...scopeList.filter((s) => s.kind === 'shared').map(option('Shared')),
-  ];
+  const working = useWorkingOn(clients);
+  const { list } = useProjects();
+  const scopeList = scopes ?? NO_SCOPES;
+  const options = useMemo(
+    () => libraryPickerOptions(scopeList, list?.projects, clients, working.on.project),
+    [scopeList, list, clients, working.on.project],
+  );
+  // The box says where Working on is when the library is on its client: "Client · Project" for a project.
+  const shown =
+    scope && scope === working.on.client && working.on.project ? `project:${working.on.project}` : scope;
   return (
     <div className="lib-tools">
       {lead}
@@ -128,7 +76,7 @@ export function LibraryTools({
           <SearchSelect
             id={`${id}-scope`}
             className="lib-client"
-            value={scope ?? ''}
+            value={shown ?? ''}
             options={options}
             recentKey="library"
             disabled={scopeList.length === 0}
@@ -150,7 +98,7 @@ export function LibraryTools({
           onChange={(e) => onQuery(e.target.value)}
         />
       </div>
-      {children}
+      {children ? <div className="lib-controls">{children}</div> : null}
     </div>
   );
 }

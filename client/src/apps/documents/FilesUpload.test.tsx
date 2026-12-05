@@ -31,8 +31,9 @@ vi.mock('../../shell/ShellProvider.tsx', () => ({
   useShell: () => ({ state: shell.state, dispatch: shell.dispatch, modes: {} }),
 }));
 
-const { DocumentsSheet } = await import('./DocumentsSheet.tsx');
+const { FilesSheet } = await import('./FilesSheet.tsx');
 const { docsStore } = await import('./store.ts');
+const { libraryScope } = await import('../shared/store.ts');
 const { projectsStore } = await import('../../state/projects.ts');
 const { projectChoice } = await import('../../state/client-choice.ts');
 
@@ -59,6 +60,8 @@ const pick = (...files: File[]) => fireEvent.change(input(), { target: { files }
 
 beforeEach(() => {
   docsStore.reset();
+  // Working on is off here: a fresh Files opens on All work, so these cases start on Acme's library.
+  libraryScope.set('client:acme');
   projectsStore.reset();
   flag = true;
   n = 0;
@@ -79,17 +82,17 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('Upload in Documents', () => {
+describe('Upload in Files', () => {
   it('has no button when the listing has no canUpload', async () => {
     flag = false;
-    render(<DocumentsSheet />);
+    render(<FilesSheet />);
     await screen.findByRole('region', { name: 'Reports' });
     expect(screen.queryByRole('button', { name: /^Upload/ })).toBeNull();
     expect(document.querySelector('input[type="file"]')).toBeNull();
   });
 
   it('is a primary button, last in the tools row, named for the library', async () => {
-    const { container } = render(<DocumentsSheet />);
+    const { container } = render(<FilesSheet />);
     const button = await screen.findByRole('button', { name: "Upload to Acme Heating Ltd's library" });
     expect(button.getAttribute('data-variant')).toBe('primary');
     expect(button.textContent).toBe("Upload to Acme Heating Ltd's library");
@@ -100,12 +103,12 @@ describe('Upload in Documents', () => {
   });
 
   it('sends the library scope, says where the file went, and refreshes nothing by hand', async () => {
-    render(<DocumentsSheet />);
+    render(<FilesSheet />);
     await screen.findByRole('button', { name: /^Upload/ });
     pick(pdf('a.pdf'));
     await waitFor(() =>
       expect(document.querySelector('.lib-note')?.textContent).toBe(
-        "Added a.pdf to Acme Heating Ltd's Documents.",
+        "Added a.pdf to Acme Heating Ltd's Files.",
       ),
     );
     expect(api.libraryUpload).toHaveBeenCalledWith({ upload: 'u1', scope: 'client:acme' });
@@ -119,7 +122,7 @@ describe('Upload in Documents', () => {
           release = () => r(saved());
         }),
     );
-    render(<DocumentsSheet />);
+    render(<FilesSheet />);
     const button = await screen.findByRole('button', { name: /^Upload/ });
     pick(pdf('a.pdf'));
     await waitFor(() => expect(button.getAttribute('aria-disabled')).toBe('true'));
@@ -138,7 +141,7 @@ describe('Upload in Documents', () => {
       ...listing(scope, [audit, fresh], ['Reports']),
       canUpload: true,
     }));
-    render(<DocumentsSheet />);
+    render(<FilesSheet />);
     await screen.findByRole('button', { name: /^Upload/ });
     expect(docsStore.get().current).toBeNull();
     pick(pdf('a.pdf'));
@@ -161,7 +164,7 @@ describe('Upload in Documents', () => {
           release = () => r(saved());
         }),
     );
-    render(<DocumentsSheet />);
+    render(<FilesSheet />);
     const button = await screen.findByRole('button', { name: /^Upload/ });
     pick(pdf('a.pdf'));
     await waitFor(() => expect(button.getAttribute('aria-disabled')).toBe('true'));
@@ -170,18 +173,20 @@ describe('Upload in Documents', () => {
     await waitFor(() => expect(button.getAttribute('aria-disabled')).toBeNull());
     await waitFor(() =>
       expect(document.querySelector('.lib-note')?.textContent).toBe(
-        "Added a.pdf to Acme Heating Ltd's Documents.",
+        "Added a.pdf to Acme Heating Ltd's Files.",
       ),
     );
     expect(docsStore.get().current?.id).toBe(audit.id);
   });
 
-  it('chooses nothing when the uploaded file is not in this list (a picture sent from Documents)', async () => {
+  it('chooses nothing when the uploaded file is not in this list yet', async () => {
     api.libraryUpload.mockResolvedValue(saved({ path: 'clients/acme/images/a.png', kind: 'image' }));
-    render(<DocumentsSheet />);
+    render(<FilesSheet />);
     await screen.findByRole('button', { name: /^Upload/ });
     pick(new File(['x'], 'a.png', { type: 'image/png' }));
-    await waitFor(() => expect(document.querySelector('.lib-note')?.textContent).toContain('Images'));
+    await waitFor(() =>
+      expect(document.querySelector('.lib-note')?.textContent).toContain("Heating Ltd's Files"),
+    );
     expect(docsStore.get().current).toBeNull();
   });
 
@@ -193,12 +198,12 @@ describe('Upload in Documents', () => {
           releases.push(() => r(saved()));
         }),
     );
-    render(<DocumentsSheet />);
+    render(<FilesSheet />);
     await screen.findByRole('button', { name: /^Upload/ });
     pick(pdf('a.pdf'), pdf('b.pdf'));
     await waitFor(() => expect(releases.length).toBe(1));
     act(() => docsStore.set({ scope: 'client:northwind' }));
-    await screen.findByRole('heading', { level: 2, name: 'Documents in Northwind' });
+    await screen.findByRole('heading', { level: 2, name: 'Files in Northwind' });
     await act(async () => releases[0]?.());
     await waitFor(() => expect(releases.length).toBe(2));
     await act(async () => releases[1]?.());
@@ -209,7 +214,7 @@ describe('Upload in Documents', () => {
   });
 });
 
-describe('Documents narrowed to a project', () => {
+describe('Files narrowed to a project', () => {
   // Narrowed by Working on (the apps have no project filter of their own); the library follows it to Acme.
   const narrow = () => act(() => projectChoice.set(projectKey as never));
 
@@ -217,7 +222,7 @@ describe('Documents narrowed to a project', () => {
     api.libraryUpload.mockResolvedValue(
       saved({ linked: true, list: projectList([{ ...project, version: 'v2' }], { canUploadFiles: true }) }),
     );
-    render(<DocumentsSheet />);
+    render(<FilesSheet />);
     narrow();
     const button = await screen.findByRole('button', { name: 'Upload to Website rebuild' });
     expect(button.getAttribute('data-variant')).toBe('primary');
@@ -227,7 +232,7 @@ describe('Documents narrowed to a project', () => {
     expect(api.libraryUpload.mock.calls[0]?.[0]).not.toHaveProperty('scope');
     await waitFor(() =>
       expect(document.body.textContent).toContain(
-        "Added a.pdf to Website rebuild. Saved in Acme Heating Ltd's Documents.",
+        "Added a.pdf to Website rebuild. Saved in Acme Heating Ltd's Files.",
       ),
     );
   });
@@ -240,7 +245,7 @@ describe('Documents narrowed to a project', () => {
     ['changes are not allowed', { canUploadFiles: true, canChange: false }, {}],
   ])('has no button when %s, though the library listing allows it', async (_why, listOver, cardOver) => {
     api.projects.mockResolvedValue(projectList([{ ...project, ...cardOver }], listOver));
-    render(<DocumentsSheet />);
+    render(<FilesSheet />);
     narrow();
     await waitFor(() => expect(api.projectFiles).toHaveBeenCalled());
     await waitFor(() => expect(projectsStore.get().list).not.toBeNull());

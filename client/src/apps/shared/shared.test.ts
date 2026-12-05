@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clientChoice, NO_CLIENT, projectChoice } from '../../state/client-choice.ts';
-import { groupItems, pickScope, pictureWords } from './library.ts';
+import { ALL_SCOPE, groupItems, pickScope, pictureWords } from './library.ts';
 import { createLibraryStore, type LibraryState, libraryScope } from './store.ts';
 import { doc, item, SCOPES } from './testing.ts';
 import { dateWords, matchesWords, plural, selectionWords, sizeWords } from './words.ts';
@@ -55,9 +55,38 @@ describe('pictureWords', () => {
 });
 
 describe('pickScope', () => {
+  it('keeps your own files when Working on is a personal project, on a fresh load too', () => {
+    expect(pickScope(SCOPES, 'acme', 'personal', true)).toBe('personal');
+  });
+
+  it('drops a kept All work choice when only your own files are listed', () => {
+    const mineOnly = SCOPES.filter((s) => s.kind === 'personal');
+    expect(pickScope(mineOnly, null, ALL_SCOPE)).toBe('personal');
+    expect(pickScope(mineOnly, null, ALL_SCOPE, false)).toBe('personal');
+  });
+
   it('keeps what was chosen while it is still listed', () => {
     expect(pickScope(SCOPES, 'acme', 'client:northwind')).toBe('client:northwind');
     expect(pickScope(SCOPES, null, 'personal')).toBe('personal');
+  });
+
+  it('keeps All work, which is no listed place', () => {
+    expect(pickScope(SCOPES, 'acme', ALL_SCOPE)).toBe(ALL_SCOPE);
+  });
+
+  it('opens on All work when Working on is off and nothing was chosen (decision 15, O11)', () => {
+    expect(pickScope(SCOPES, 'northwind', '', false)).toBe(ALL_SCOPE);
+    expect(pickScope(SCOPES, null, 'client:gone', false)).toBe(ALL_SCOPE);
+    // What was chosen still wins, and a brain with only personal files has no All view.
+    expect(pickScope(SCOPES, 'acme', 'personal', false)).toBe('personal');
+    expect(
+      pickScope(
+        SCOPES.filter((s) => s.kind === 'personal'),
+        null,
+        '',
+        false,
+      ),
+    ).toBe('personal');
   });
 
   it('otherwise opens on the last client used', () => {
@@ -249,14 +278,24 @@ describe('createLibraryStore', () => {
       expect(make().get().scope).toBe('client:acme');
     });
 
-    it('leaves the library where it is when Working on is cleared', () => {
+    it('moves to All work when Working on is cleared', () => {
       const docs = make();
       projectChoice.set('acme/site' as never);
       docs.set({ current: item() });
       projectChoice.set('');
       clientChoice.set('');
-      expect(docs.get().scope).toBe('client:acme');
-      expect(docs.get().current).not.toBeNull();
+      expect(docs.get().scope).toBe(ALL_SCOPE);
+    });
+
+    it('stays on your own files, or a shared place, when Working on is cleared', () => {
+      for (const own of ['personal', 'shared:templates']) {
+        const docs = make();
+        projectChoice.set('acme/site' as never);
+        docs.set({ scope: own });
+        projectChoice.set('');
+        clientChoice.set('');
+        expect(docs.get().scope).toBe(own);
+      }
     });
 
     it('does not move the apps when only the project changes, so a library browsed elsewhere stays', () => {

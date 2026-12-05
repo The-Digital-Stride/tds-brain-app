@@ -1032,6 +1032,8 @@ export interface BrainReaders {
    * older test fakes still satisfy the type; the route answers an empty reply when it is missing.
    */
   librarySearch?(q: string, kind: LibraryKind): Promise<LibrarySearchResponse>;
+  /** Every client and shared file (never personal), newest first, capped (see LibraryAllResponse). Optional so older test fakes still satisfy the type. */
+  libraryAll?(): Promise<LibraryAllResponse>;
   /**
    * The files this person changed, newest change of theirs first, for Home's Recent cards (see
    * LibraryRecentResponse). Optional so older test fakes still satisfy the type; the route answers an empty
@@ -2479,6 +2481,8 @@ export const ROUTES = {
   librarySearch: '/api/library/search',
   /** `GET ?kind=image|doc[&project=<ProjectKey>]` → LibraryRecentResponse (Home's Recent cards: files this person changed). Read-only. */
   libraryRecent: '/api/library/recent',
+  /** `GET` → LibraryAllResponse (the Files area's All clients view: every client and shared file, newest first). Read-only. */
+  libraryAll: '/api/library/all',
   /**
    * `POST {ids: string[]}` (at most FAVOURITE_FILES_MAX ids) → LibraryItemsResponse. The listed files for these ids,
    * in the order sent; an id that is unknown or no longer a listed file is left out. Read-only.
@@ -2592,6 +2596,22 @@ export interface MyChanges {
 
 /** At most this many files a Home Recent card can hold (plan 2026-11-25-home-recent-cards). */
 export const LIBRARY_RECENT_MAX = 20;
+
+/** At most this many files `GET /api/library/all` sends (plan 2026-12-05-files-area, decision 17). */
+export const LIBRARY_ALL_MAX = 400;
+
+/**
+ * `GET /api/library/all` → LibraryAllResponse. Read-only. Every image and document in every client and shared
+ * scope (never personal), newest `item.modified` first, ties by title, at most LIBRARY_ALL_MAX; `total` counts
+ * all found and `truncated` says the list was cut. Same listing gathering, cache and visibility rules as
+ * search and recent (restricted projects hidden); `partial` is true when cold scopes were not ready in time.
+ */
+export interface LibraryAllResponse {
+  files: { item: LibraryItem; scope: LibraryScope }[];
+  total: number;
+  truncated: boolean;
+  partial?: boolean;
+}
 /** The shape of a library scope id ("client:acme", "personal", "shared:templates"): no slashes, at most 200 characters. */
 /** Any library scope id the library can list (client folders may hold spaces, "&" or accents): no slash, backslash or control character, not starting with a space or a dot. Only ever compared with listed ids, never used as a path. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses

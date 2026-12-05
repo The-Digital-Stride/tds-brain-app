@@ -42,23 +42,19 @@ function extOf(name: string): string {
   return i > 0 ? name.slice(i + 1).toLowerCase() : '';
 }
 
-/** "Acme Heating's Documents", "Acme Heating's Documents and Images", "your personal files". */
+/** "Acme Heating's Files", "your personal files": pictures and documents are one place now. */
 function whereWords(
   saved: LibraryUploadResponse[],
   nameOf: (res: LibraryUploadResponse) => string,
 ): { where: string; personal: boolean } {
-  const owners = new Map<string, { personal: boolean; docs: boolean; images: boolean }>();
+  const owners = new Map<string, { personal: boolean }>();
   for (const s of saved) {
     const key = s.personal ? 'personal' : nameOf(s);
-    const o = owners.get(key) ?? { personal: s.personal, docs: false, images: false };
-    if (s.kind === 'image') o.images = true;
-    else o.docs = true;
-    owners.set(key, o);
+    owners.set(key, owners.get(key) ?? { personal: s.personal });
   }
   const parts = [...owners.entries()].map(([name, o]) => {
     if (o.personal) return 'your personal files';
-    const apps = o.docs && o.images ? 'Documents and Images' : o.images ? 'Images' : 'Documents';
-    return `${name}'s ${apps}`;
+    return `${name}'s Files`;
   });
   return { where: parts.join(' and '), personal: [...owners.values()].some((o) => o.personal) };
 }

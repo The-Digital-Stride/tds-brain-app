@@ -9,7 +9,6 @@ const { documentsSearch } = await import('../documents/search.ts');
 const { imagesSearch } = await import('../images/search.ts');
 const { openLibraryItem, warmLibrarySearch } = await import('./search.ts');
 const { docsStore } = await import('../documents/store.ts');
-const { imagesStore } = await import('../images/store.ts');
 const { doc, item } = await import('./testing.ts');
 
 const acme: LibraryScope = { id: 'client:acme', name: 'Acme Heating Ltd', kind: 'client' };
@@ -18,7 +17,7 @@ const mine: LibraryScope = { id: 'personal', name: 'My personal files', kind: 'p
 beforeEach(() => {
   api.librarySearch.mockReset();
   docsStore.reset();
-  imagesStore.reset();
+  docsStore.reset();
 });
 
 describe('library search sources', () => {
@@ -103,7 +102,7 @@ describe('library search sources', () => {
     const report = doc({ view: null });
     // The chosen client is shared, so each app is checked on its own.
     openLibraryItem('images', 'client:acme', logo);
-    expect(imagesStore.get()).toMatchObject({ scope: 'client:acme', current: logo });
+    expect(docsStore.get()).toMatchObject({ scope: 'client:acme', current: logo });
     openLibraryItem('documents', 'client:northwind', report);
     expect(docsStore.get()).toMatchObject({ scope: 'client:northwind', current: report });
   });

@@ -10,6 +10,12 @@ import { whatsNewNotes, whatsNewTopic } from './whats-new.ts';
 
 export { parseHelpFile };
 
+/**
+ * Help pages that were merged into another: `help:images` and `help:documents` open Files (plan
+ * 2026-12-05-files-area, decision 13). Old What's new notes and saved links still name them.
+ */
+export const HELP_ALIASES: Readonly<Record<string, string>> = { images: 'files', documents: 'files' };
+
 /** Builds a library from parsed topics. Pure; the bundled one is `helpLibrary`. */
 export function createHelpLibrary(input: readonly HelpTopic[]): HelpLibrary {
   const areaIndex = (t: HelpTopic) => HELP_AREAS.indexOf(t.area);
@@ -19,7 +25,7 @@ export function createHelpLibrary(input: readonly HelpTopic[]): HelpLibrary {
   const ids = new Map(topics.map((t) => [t.id, t]));
   return {
     topics,
-    byId: (id) => ids.get(id),
+    byId: (id) => ids.get(id) ?? ids.get(HELP_ALIASES[id] ?? ''),
     groups(): readonly HelpGroup[] {
       return HELP_AREAS.map((area) => ({
         area,
@@ -78,7 +84,7 @@ const fileTopics = loadHelpTopics(pages);
 // The "What's new" page is built from help/whats-new/*.md, not a file of its own.
 const whatsNew = whatsNewTopic(
   whatsNewNotes,
-  (id) => fileTopics.find((t) => t.id === id)?.title,
+  (id) => fileTopics.find((t) => t.id === (HELP_ALIASES[id] ?? id))?.title,
   new Date().toISOString().slice(0, 10),
 );
 

@@ -1,4 +1,5 @@
 import { FileStar } from '../../shell/FileStar.tsx';
+import { DateCell } from '../shared/DateCell.tsx';
 import type { ItemProps, KindSpec } from '../shared/LibraryBrowser.tsx';
 import { ViewButton } from '../shared/parts.tsx';
 import { Thumb } from '../shared/Thumb.tsx';
@@ -54,6 +55,7 @@ function Item({ item: image, layout, current, onChoose, onOpen, tick, note, edge
             {note ? `${meta} · ${note}` : meta}
           </span>
         </span>
+        {layout === 'list' ? <DateCell modified={image.modified} /> : null}
       </button>
       <FileStar item={image} name={image.name} />
       {onOpen ? <ViewButton title={image.name} onView={image.view ? onOpen : null} /> : null}
@@ -67,7 +69,7 @@ export const IMAGES: KindSpec = {
   id: 'imgs',
   words: {
     searchLabel: 'Search images',
-    placeholder: 'Search by name or folder',
+    placeholder: 'Search by name',
     heading: 'Images',
     none: "Nothing here yet. Images saved in this library's folders will appear here.",
     noMatch: 'No images match. Try another search.',

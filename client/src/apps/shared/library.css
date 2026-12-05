@@ -72,6 +72,10 @@
     z-index: 1;
     margin: 0;
   }
+  /* A link row in a grid takes the whole line. */
+  .lib[data-layout="grid"] .lib-list > .link-row {
+    grid-column: 1 / -1;
+  }
   /* The whole item answers a click, not only the inner button: the button's hit area fills the item. */
   .lib-open::after {
     content: "";

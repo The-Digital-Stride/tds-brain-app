@@ -1,15 +1,27 @@
 import { validLink } from '../../../../shared/links.ts';
 import { FileStar } from '../../shell/FileStar.tsx';
 import { Icon } from '../../shell/Icon.tsx';
+import { IMAGES } from '../images/kind.tsx';
+import { LINKS } from '../links/kind.tsx';
 import { linkToWords } from '../links/words.ts';
 import { validArtifact } from '../shared/artifact-words.ts';
+import { DateCell } from '../shared/DateCell.tsx';
 import type { ItemProps, KindSpec } from '../shared/LibraryBrowser.tsx';
 import { ViewButton } from '../shared/parts.tsx';
 import { Thumb } from '../shared/Thumb.tsx';
+import { Tick } from '../shared/Tick.tsx';
 import { TypeBadge, TypeWord } from '../shared/TypeBadge.tsx';
-import { dateWords } from '../shared/words.ts';
+import { FILE_TYPES, fileTypeOf } from './file-types.ts';
 import { FORMAT_ICONS } from './icons.ts';
-import { countWords, filterDocs, metaWords as sizeOnly, sortDocs, summaryWords } from './library.ts';
+import {
+  countWords,
+  fileCountWords,
+  fileSummaryWords,
+  filterDocs,
+  metaWords as sizeOnly,
+  sortDocs,
+  summaryWords,
+} from './library.ts';
 
 function metaWords({ item, note }: ItemProps): string {
   // A link card is a shortcut, not a page worth a size (UX review): say what it is.
@@ -28,9 +40,14 @@ function metaWords({ item, note }: ItemProps): string {
 
 /** A grid tile: the first page where Quick Look drew one, otherwise the type's icon on the page. */
 function Tile(p: ItemProps) {
-  const { item: doc, current, onChoose, onOpen, edge } = p;
+  const { item: doc, current, onChoose, onOpen, edge, tick } = p;
   return (
-    <li className="img-tile" data-current={current ? 'true' : undefined}>
+    <li
+      className="img-tile doc-tile"
+      data-current={current ? 'true' : undefined}
+      data-ticked={tick?.ticked ? 'true' : undefined}
+    >
+      <Tick tick={tick} name={doc.title} />
       {/* The picture sits outside the open button, so the bin can sit on the picture's own corner. */}
       <div className="lib-tile-pic">
         <Thumb item={doc} width={320} icon={FORMAT_ICONS[doc.format ?? 'doc']} iconSize={22} />
@@ -61,9 +78,14 @@ function Tile(p: ItemProps) {
 }
 
 function Row(p: ItemProps) {
-  const { item: doc, current, onChoose, onOpen, edge } = p;
+  const { item: doc, current, onChoose, onOpen, edge, tick } = p;
   return (
-    <li className="line lib-row" data-current={current ? 'true' : undefined}>
+    <li
+      className="line lib-row"
+      data-current={current ? 'true' : undefined}
+      data-ticked={tick?.ticked ? 'true' : undefined}
+    >
+      <Tick tick={tick} name={doc.title} />
       <button
         type="button"
         className="lib-open"
@@ -84,10 +106,7 @@ function Row(p: ItemProps) {
             {metaWords(p)}
           </span>
         </span>
-        <span className="doc-col doc-date">
-          <span className="visually-hidden">Changed </span>
-          {dateWords(doc.modified)}
-        </span>
+        <DateCell modified={doc.modified} />
       </button>
       <FileStar item={doc} />
       {onOpen ? <ViewButton title={doc.title} onView={doc.view ? onOpen : null} /> : null}
@@ -101,7 +120,7 @@ export const DOCUMENTS: KindSpec = {
   id: 'docs',
   words: {
     searchLabel: 'Search documents',
-    placeholder: 'Search by name or folder',
+    placeholder: 'Search by name',
     heading: 'Documents',
     none: "Nothing here yet. Documents saved in this library's folders will appear here.",
     noMatch: 'No documents match. Try another search or type.',
@@ -124,4 +143,37 @@ export const DOCUMENTS: KindSpec = {
   count: countWords,
   name: (item) => item.title,
   Item: (p) => (p.layout === 'grid' ? <Tile {...p} /> : <Row {...p} />),
+};
+
+/** A saved link in the Files app: the Links row, with its tick drawn first (the row has none of its own). */
+/** The Files app: pictures, documents and links in one browser, each drawn by its own kind (plan 2026-12-05, O5). */
+export const FILES: KindSpec = {
+  id: 'files',
+  // A link's bin says "Delete link", as it did on the old Links switch.
+  noun: (item) => (fileTypeOf(item) === 'link' ? 'link' : 'file'),
+  words: {
+    searchLabel: 'Search files',
+    placeholder: 'Search by name',
+    heading: 'Files',
+    none: "Nothing here yet. Files saved in this library's folders will appear here.",
+    noMatch: 'No files match. Try another search or tab.',
+    selected: 'Selected files',
+  },
+  formats: [...FILE_TYPES],
+  typeOf: fileTypeOf,
+  sorts: [
+    { value: 'newest', label: 'Newest' },
+    { value: 'name', label: 'A to Z' },
+  ],
+  filter: (items, query) => filterDocs(items, { query, format: 'all' }),
+  sort: (items, sort) => sortDocs(items, sort === 'name' ? 'name' : 'newest'),
+  summary: fileSummaryWords,
+  count: fileCountWords,
+  name: (item) => (item.kind === 'image' ? item.name : item.title),
+  Item: (p) => {
+    const type = fileTypeOf(p.item);
+    if (type === 'image') return <IMAGES.Item {...p} />;
+    if (type === 'link') return <LINKS.Item {...p} />;
+    return p.layout === 'grid' ? <Tile {...p} /> : <Row {...p} />;
+  },
 };

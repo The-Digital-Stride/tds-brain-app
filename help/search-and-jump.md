@@ -24,7 +24,7 @@ reviewed: 2026-12-04
 ## How to use it
 
 1. Press **⌘K** on a Mac, or **Ctrl K** on Windows. You can also press the **Search or jump to** button at the top. When you aren't typing, the slash key (/) works too.
-2. Type a few letters. Results are grouped: Go to, Tasks, Open chats, Clients, Projects, Earlier chats and Help. Files from Documents and Images show too.
+2. Type a few letters. Results are grouped: Go to, Tasks, Open chats, Clients, Projects, Earlier chats and Help. Files show too, in two groups: Images and Documents. Both open in Files.
 3. Use the up and down arrow keys to move through the results.
 4. Press Enter to open the one you want. Press Esc to close the box without choosing.
 

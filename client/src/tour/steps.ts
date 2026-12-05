@@ -4,13 +4,13 @@ import { BRAND } from '../../../shared/brand.ts';
  * Bump to show the tour again to everyone who has finished or skipped an older one. Changing which steps
  * `TOUR_STEPS` has means a bump and a new `TOUR_HISTORY` line (steps.test.ts fails until both are done).
  */
-export const TOUR_VERSION = 8;
+export const TOUR_VERSION = 9;
 
 /**
  * The step ids each tour version walked through, newest last. steps.test.ts checks the current version's line
  * matches `TOUR_STEPS`, so a new step can't ship without everyone being shown the new tour once.
  * 1: the TDS Cortex launch. 2: Projects, Working on, Images and Documents, the Workbench and Home's cards.
- * 3: the cards step now points at Customise Home. 4: the cards step names the Recent cards. 5: the task-updates step. 6: the My day step (owners and scouts only; it is skipped for anyone without the rail item). 7: the timer step (same people; the bar itself only shows while a timer runs, so the step points at the My day rail item). 8: the Working on step points at the chip in the top bar of every sheet.
+ * 3: the cards step now points at Customise Home. 4: the cards step names the Recent cards. 5: the task-updates step. 6: the My day step (owners and scouts only; it is skipped for anyone without the rail item). 7: the timer step (same people; the bar itself only shows while a timer runs, so the step points at the My day rail item). 8: the Working on step points at the chip in the top bar of every sheet. 9: the library step is Files (Images and Documents merged), anchored on the Files rail item.
  */
 export const TOUR_HISTORY: Record<number, string> = {
   1: 'message,client,chats,todos,search,help',
@@ -21,6 +21,7 @@ export const TOUR_HISTORY: Record<number, string> = {
   6: 'message,working-on,client,projects,chats,todos,task-updates,workbench,library,my-day,cards,search,help',
   7: 'message,working-on,client,projects,chats,todos,task-updates,workbench,library,my-day,timer,cards,search,help',
   8: 'message,working-on,client,projects,chats,todos,task-updates,workbench,library,my-day,timer,cards,search,help',
+  9: 'message,working-on,client,projects,chats,todos,task-updates,workbench,library,my-day,timer,cards,search,help',
 };
 
 /**
@@ -121,10 +122,10 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     id: 'library',
-    anchor: '.rail .rail-group',
-    title: 'Images and Documents',
-    text: 'The Brain’s pictures and documents, by client. Open one to see it, or find it with search.',
-    covers: ['app:images', 'app:documents'],
+    anchor: 'button.rail-item[data-app="documents"]',
+    title: 'Files',
+    text: 'The Brain’s images, documents and links, by client. Pick a tab to narrow it down, open one to see it, or find it with search.',
+    covers: ['app:documents'],
   },
   {
     id: 'my-day',

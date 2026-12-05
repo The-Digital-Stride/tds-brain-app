@@ -173,6 +173,19 @@ describe('wording: tasks, not to-dos', () => {
     expect(found).toEqual([]);
   });
 
+  it('has no "Open in Images" or "Open in Documents" (it is "Open in Files")', () => {
+    const OPEN_IN = /Open in (Images|Documents)\b/;
+    const found = [...codeFiles(), ...helpFiles()]
+      .filter((f) => !SKIPPED(rel(f)) && !/\.test\.tsx?$/.test(f) && !/whats-new\//.test(rel(f)))
+      .flatMap((f) =>
+        readFileSync(f, 'utf8')
+          .split('\n')
+          .filter((line) => OPEN_IN.test(line))
+          .map((line) => `${rel(f)}: ${line.trim()}`),
+      );
+    expect(found).toEqual([]);
+  });
+
   it('has no "to-do" in screenshot alt text', () => {
     const shots = JSON.parse(readFileSync(join(ROOT, 'help/shots.json'), 'utf8')) as unknown;
     const alts: string[] = [];

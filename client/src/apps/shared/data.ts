@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryItem, LibraryKind, LibraryScope } from '../../../../shared/contract.ts';
 import { api } from '../../api.ts';
 import { useWorkingOn } from '../../state/working-on.ts';
 import { useStore } from '../../store.tsx';
-import { pickScope } from './library.ts';
+import { ALL_SCOPE, pickScope } from './library.ts';
 import { type LibraryState, type LibraryStore, useLibrary } from './store.ts';
 
 export type Loaded<T> =
@@ -85,36 +85,48 @@ export interface LibraryData {
   project: string;
   /** Links the person cannot see, left out of a project's files. */
   hiddenLinks: number;
-  /** The listing on screen says this person may upload into it (never true while a project is chosen). */
+  /** The listing on screen says this person may upload into it (never true while a project is chosen or on All work). */
   canUpload?: boolean;
+  /** Present on the All work view: how many files exist, and whether the list was cut or some places were not ready. */
+  all?: { total: number; truncated: boolean; partial: boolean };
 }
 
 const NONE: LibraryItem[] = [];
 
 /**
  * Everything a library sheet needs from the server: the scopes, the one on screen and its items of
- * this app's kind. Refetches when the store says the library changed.
+ * this app's kind (both kinds when `kind` is left out: the Files app). Refetches when the store says the
+ * library changed.
  */
 export function useLibraryData<S extends LibraryState>(
   store: LibraryStore<S>,
-  kind: LibraryKind,
+  kind?: LibraryKind,
 ): LibraryData {
   const s = useLibrary(store);
   const { libraryVersion, boot } = useStore();
   const scopesLoad = useLoaded('scopes', libraryVersion, () => api.libraryScopes());
   const scopes = scopesLoad.data ?? [];
-  const scope = pickScope(scopes, boot?.prefs.lastClient ?? null, s.scope);
-  // Working on's project narrows the library only while the library is on Working on's client.
   const working = useWorkingOn(boot?.clients ?? []);
+  const scope = pickScope(scopes, boot?.prefs.lastClient ?? null, s.scope, working.active);
+  // Working on's project narrows the library only while the library is on Working on's client.
   const project = working.on.project && scope === working.on.client ? working.on.project : '';
+  const isAll = scope === ALL_SCOPE;
+  // All work: one call for every client and shared place (never personal).
+  const everything = useLoaded(isAll ? ALL_SCOPE : null, libraryVersion, async () => api.libraryAll());
   const listing = useLoaded(
-    !project && scopesLoad.status === 'ready' && scope ? scope : null,
+    !project && !isAll && scopesLoad.status === 'ready' && scope ? scope : null,
     libraryVersion,
     () => api.library(scope),
   );
-  const projectFiles = useLoaded(project ? `${project}|${kind}` : null, libraryVersion, () =>
-    api.projectFiles(project, kind),
+  // A project's files come one kind per call, so both kinds are two calls (Files), their hidden counts summed.
+  const first: LibraryKind = kind ?? 'document';
+  const projectFiles = useLoaded(project ? `${project}|${first}` : null, libraryVersion, () =>
+    api.projectFiles(project, first),
   );
+  const projectPictures = useLoaded(project && !kind ? `${project}|image` : null, libraryVersion, () =>
+    api.projectFiles(project, 'image'),
+  );
+  const both = !kind;
 
   // Hold the library the screen fell back to, so choosing that same client later drops nothing.
   const ready = scopesLoad.status === 'ready';
@@ -122,33 +134,76 @@ export function useLibraryData<S extends LibraryState>(
     if (ready && scope && scope !== store.get().scope) store.settle(scope);
   }, [ready, scope, store]);
 
-  const own = project ? null : listing.data;
+  const own = project || isAll ? null : listing.data;
+  // Each file's card is its client's (or shared place's) name, so the cards are per client, newest first.
+  const allItems = useMemo(
+    () =>
+      isAll && everything.data
+        ? everything.data.files
+            .map((f) => ({ ...f.item, group: f.scope.name }))
+            .filter((i) => !kind || i.kind === kind)
+        : null,
+    [isAll, everything.data, kind],
+  );
+  const allOrder = useMemo(() => [...new Set((allItems ?? []).map((i) => i.group))], [allItems]);
   const byProject = project ? projectFiles.data : null;
-  const items = own
-    ? own.items.filter((i) => i.kind === kind)
-    : byProject
-      ? byProject.items.filter((i) => i.kind === kind)
-      : NONE;
-  const base = { scopes, scope, scopeName: scopes.find((x) => x.id === scope)?.name ?? '' };
+  const pictures = project && both ? projectPictures.data : null;
+  const mine = (i: LibraryItem) => !kind || i.kind === kind;
+  const items = allItems
+    ? allItems
+    : own
+      ? own.items.filter(mine)
+      : byProject
+        ? [...byProject.items, ...(pictures?.items ?? [])].filter(mine)
+        : NONE;
+  // A project's files are ready when every call has answered; one that failed fails the lot.
+  const calls = both ? [projectFiles, projectPictures] : [projectFiles];
+  const projectStatus = calls.some((c) => c.status === 'failed')
+    ? 'failed'
+    : calls.every((c) => c.status === 'ready')
+      ? 'ready'
+      : 'loading';
+  const failedCall = calls.find((c) => c.status === 'failed');
+  const base = {
+    scopes,
+    scope,
+    scopeName: isAll ? 'All work' : (scopes.find((x) => x.id === scope)?.name ?? ''),
+  };
+  const everyone = everything.data;
   const done = {
     items,
-    order: own?.groups ?? [],
-    truncated: own?.truncated ?? false,
+    order: isAll ? allOrder : (own?.groups ?? []),
+    truncated: isAll ? false : (own?.truncated ?? false),
     project,
-    hiddenLinks: byProject?.hidden ?? 0,
+    hiddenLinks: (byProject?.hidden ?? 0) + (pictures?.hidden ?? 0),
+    // There is no one place to add to on All work.
     canUpload: own?.canUpload === true,
+    ...(isAll && everyone
+      ? { all: { total: everyone.total, truncated: everyone.truncated, partial: everyone.partial === true } }
+      : {}),
   };
 
   if (project) {
     return {
       ...base,
       ...done,
-      status: projectFiles.status,
-      message: projectFiles.message,
-      retry: projectFiles.retry,
+      status: projectStatus,
+      message: failedCall?.message ?? null,
+      retry: () => {
+        for (const c of calls) c.retry();
+      },
     };
   }
 
+  if (isAll) {
+    return {
+      ...base,
+      ...done,
+      status: everything.status,
+      message: everything.message,
+      retry: everything.retry,
+    };
+  }
   if (scopesLoad.status !== 'ready') {
     return {
       ...base,

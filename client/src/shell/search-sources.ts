@@ -280,7 +280,7 @@ function codeQuery(query: string): string {
 /**
  * Projects (decision 14): matched on title, the client's name and aliases, and the slug. Archived projects
  * are left out. Choosing one sets the picker ("Filter to this project"), which narrows Home's task and file
- * cards, Tasks, Images and Documents (not search).
+ * cards, Tasks and Files (not search).
  */
 const projects: SearchSource = {
   id: 'projects',
@@ -338,6 +338,9 @@ const HELP_GO: Omit<GoTo, 'run'> = { id: 'go-help', label: 'Help', hint: 'H', ic
 const GUIDE_GO: Omit<GoTo, 'run'> = { id: 'go-guide', label: 'Cortex Guide', hint: null, icon: 'help' };
 
 /** "Go to": Home, each drawer, Help (where it is on), Settings, then every app on the rail. Derived, never hard-coded per app. */
+/** Other words that find an app in "Go to": Files is also Images and Documents (decision 10). */
+const APP_TERMS: Readonly<Record<string, string[]>> = { documents: ['images', 'pictures', 'documents'] };
+
 function goToEntries(ctx?: SearchContext): GoTo[] {
   const drawer = (name: Exclude<DrawerName, 'help' | 'section'>): GoTo => ({
     ...DRAWERS[name].go,
@@ -377,6 +380,7 @@ function goToEntries(ctx?: SearchContext): GoTo[] {
         label: app.title,
         hint: null,
         icon: app.icon,
+        terms: APP_TERMS[app.id],
         run: (a) => a.openView(`app:${app.id}`),
       }),
     ),
@@ -475,7 +479,7 @@ export function searchSources(): SearchSource[] {
     projects,
     earlierChats,
     help,
-    ...APPS.flatMap((a) => (a.search ? [a.search] : [])),
+    ...APPS.flatMap((a) => [...(a.search ? [a.search] : []), ...(a.extraSearch ?? [])]),
     ...SECTIONS.flatMap((s) => s.tools.flatMap((t) => (t.search ? [t.search] : []))),
     doneTodos,
   ];

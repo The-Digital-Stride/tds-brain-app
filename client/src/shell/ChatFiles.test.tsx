@@ -262,7 +262,7 @@ describe('the preview', () => {
     expect(screen.queryByRole('region', { name: /Preview of/ })).toBeNull();
   });
 
-  it('Open shows the file in the viewer over the chat, with where it is and the way on to Documents', () => {
+  it('Open shows the file in the viewer over the chat, with where it is and the way on to Files', () => {
     set({ files: [file('made1', ['created'])] });
     render(
       <ShellProvider>
@@ -308,7 +308,7 @@ describe('the preview', () => {
     expect(viewerShown?.place).toBe('Acme Heating');
   });
 
-  it('opens a picture with the way on to Images', () => {
+  it('opens a picture with the way on to Files', () => {
     set({
       files: [
         file('pic', ['read'], {

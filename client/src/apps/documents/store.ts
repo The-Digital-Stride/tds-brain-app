@@ -1,14 +1,17 @@
-import type { DocFormat } from '../../../../shared/contract.ts';
 import { createLibraryStore, type LibraryState, useLibrary } from '../shared/store.ts';
+import { defaultLayout, type FileType, fileTypeOf } from './file-types.ts';
 import type { Sort } from './library.ts';
 
-/** What the Documents app is showing; shared by its sheet and its panel. */
+/** What the Files app is showing; shared by its sheet and its panel. */
 export interface DocsState extends LibraryState {
   query: string;
-  format: DocFormat | 'all';
+  /** The type tab (plan 2026-12-05-files-area, O2). */
+  format: FileType;
   sort: Sort;
-  /** List by default: about half the documents are notes with no picture. */
+  /** The view on every tab but Images: a list by default, as about half the files are notes with no picture. */
   layout: 'grid' | 'list';
+  /** The view on the Images tab, remembered apart: a grid by default. */
+  imageLayout: 'grid' | 'list';
 }
 
 const initial = (): DocsState => ({
@@ -16,13 +19,19 @@ const initial = (): DocsState => ({
   query: '',
   format: 'all',
   sort: 'newest',
-  layout: 'list',
+  layout: defaultLayout('all'),
+  imageLayout: defaultLayout('image'),
   current: null,
   ticked: new Set(),
 });
 
-export const docsStore = createLibraryStore(initial);
+export const docsStore = createLibraryStore(initial, fileTypeOf);
 
 export function useDocs(): DocsState {
   return useLibrary(docsStore);
+}
+
+/** Shows one type tab of the Files app (the rail's old Images item, Home's "All images"). */
+export function showFileType(type: FileType): void {
+  docsStore.set({ format: type });
 }

@@ -1,12 +1,14 @@
 import { type ReactNode, useMemo, useRef } from 'react';
 import type { LibraryItem } from '../../../../shared/contract.ts';
+import type { ProjectKey } from '../../../../shared/projects-contract.ts';
 import { Icon } from '../../shell/Icon.tsx';
 import { Seg } from '../../shell/Seg.tsx';
-import { workOnClient } from '../../state/working-on.ts';
+import { projectChoice } from '../../state/client-choice.ts';
+import { setWorkingOn, WORKING_ON_OFF, workOnClient, workOnProject } from '../../state/working-on.ts';
 import { useStore } from '../../store.tsx';
 import { useCopy } from './copy.ts';
 import type { LibraryData } from './data.ts';
-import { groupItems } from './library.ts';
+import { ALL_SCOPE, groupItems } from './library.ts';
 import {
   DeleteButton,
   FolderCard,
@@ -16,7 +18,6 @@ import {
   OutsideProjectNote,
   SelectionBar,
   useDeleteFocus,
-  WorkingOnLine,
 } from './parts.tsx';
 import type { UploadStatus } from './upload.tsx';
 import { selectionWords } from './words.ts';
@@ -57,8 +58,8 @@ export interface ItemProps {
 export interface KindSpec {
   /** Field-id prefix and root class, e.g. "docs". */
   id: string;
-  /** What one item is called on its bin ("Delete link"). Absent: "file". */
-  noun?: string;
+  /** What one item is called on its bin ("Delete link"). Absent: "file". A function names each item (Files: links). */
+  noun?: string | ((item: LibraryItem) => string);
   words: {
     searchLabel: string;
     placeholder: string;
@@ -73,8 +74,10 @@ export interface KindSpec {
   };
   /** False: the Layout switch is left out (the kind has one layout, the list). */
   layouts?: false;
-  /** A type filter: `value` is matched against `item.format`; the browser adds the counts. */
+  /** A type filter: `value` is matched against `typeOf(item)` (default `item.format`); the browser adds the counts. */
   formats?: { value: string; label: string }[];
+  /** Which type tab an item is on. Absent: its `format`. */
+  typeOf?(item: LibraryItem): string | undefined;
   sorts?: { value: string; label: string }[];
   /** Items matching the search (not the type filter). */
   filter(items: LibraryItem[], query: string): LibraryItem[];
@@ -112,8 +115,8 @@ export interface LibraryBrowserProps {
   lead?: ReactNode;
   /** Inside another card: no page padding. */
   nested?: boolean;
-  /** Show the delete bin (default true). */
-  bin?: boolean;
+  /** Show the delete bin (default true); a function decides per item (a link's bin shows on any tab). */
+  bin?: boolean | ((item: LibraryItem) => boolean);
   onChoose(item: LibraryItem): void;
   /** The Open button's action. Left out, items have no Open button. */
   onOpen?(item: LibraryItem): void;
@@ -168,12 +171,20 @@ export function LibraryBrowser({
   const summary = useRef<HTMLParagraphElement>(null);
   const focusAfter = useDeleteFocus(root, summary, false);
   const format = view.format ?? 'all';
-  // Picking a client's library makes it Working on, so the whole app follows (Ian, 2026-12-05). The team's or your
-  // own library is no client: Working on stays, and the line under the tools offers "Back to".
+  // The picker works like the Working on chip (plan 2026-12-05-files-area, decision 15): a client or a project
+  // is Working on; All work turns it off; your own files and shared places leave it as it is.
   const chooseScope = pickers
-    ? (scope: string) => {
-        pickers.onScope(scope);
-        if (scope.startsWith('client:')) workOnClient(scope, { keepProject: true });
+    ? (choice: string) => {
+        if (choice === ALL_SCOPE) {
+          setWorkingOn(WORKING_ON_OFF);
+          pickers.onScope(ALL_SCOPE);
+        } else if (choice.startsWith('project:')) {
+          workOnProject(choice.slice('project:'.length) as ProjectKey);
+          pickers.onScope(projectChoice.get().client);
+        } else if (choice.startsWith('client:')) {
+          workOnClient(choice);
+          pickers.onScope(choice);
+        } else pickers.onScope(choice);
       }
     : undefined;
 
@@ -183,7 +194,8 @@ export function LibraryBrowser({
     [data.items, hiddenFileIds],
   );
   const found = useMemo(() => spec.filter(items, view.query), [spec, items, view.query]);
-  const shown = format === 'all' ? found : found.filter((i) => i.format === format);
+  const typeOf = spec.typeOf ?? ((i: LibraryItem) => i.format);
+  const shown = format === 'all' ? found : found.filter((i) => typeOf(i) === format);
   const groups = useMemo(
     () => groupItems(spec.sort ? spec.sort(shown, view.sort ?? '') : shown, data.order),
     [spec, shown, view.sort, data.order],
@@ -192,14 +204,19 @@ export function LibraryBrowser({
   const ticked = view.ticked;
   const picked = selection && ticked ? items.filter((i) => ticked.has(i.id)) : [];
   const hidden = picked.filter((i) => !shown.includes(i)).length;
-  const pickedWords = selectionWords(spec.count(picked.length), hidden);
+  const pickedWords = selectionWords(
+    spec.count(picked.length),
+    hidden,
+    spec.formats ? 'your search or tab' : 'your search',
+  );
+  const binFor = (i: LibraryItem): boolean => (typeof bin === 'function' ? bin(i) : bin);
   const reserveBin = shown.some((i) => {
     if (takeOut && takeOut(i) !== null) return true;
-    return bin && i.canDelete === true;
+    return binFor(i) && i.canDelete === true;
   });
   const formats = spec.formats?.map((f) => ({
     value: f.value,
-    label: `${f.label}, ${f.value === 'all' ? found.length : found.filter((i) => i.format === f.value).length}`,
+    label: `${f.label}, ${f.value === 'all' ? found.length : found.filter((i) => typeOf(i) === f.value).length}`,
   }));
   const scopeName = data.scopeName ?? '';
 
@@ -220,7 +237,7 @@ export function LibraryBrowser({
   const edgeFor = (item: LibraryItem, layout: 'grid' | 'list'): ReactNode => {
     const out = takeOut?.(item);
     // An item with no take-out action falls back to the bin, when the host shows one (and the item can be deleted).
-    if (takeOut && (out || !bin)) {
+    if (takeOut && (out || !binFor(item))) {
       if (!out)
         return layout === 'list' && reserveBin ? (
           <span className="lib-delete-gap" aria-hidden="true" />
@@ -244,7 +261,7 @@ export function LibraryBrowser({
         </button>
       );
     }
-    if (!bin) return null;
+    if (!binFor(item)) return null;
     return (
       <DeleteButton
         item={item}
@@ -252,7 +269,7 @@ export function LibraryBrowser({
         onDelete={() => remove(item)}
         className="lib-delete"
         reserve={layout === 'list' && reserveBin}
-        {...(spec.noun ? { noun: spec.noun } : {})}
+        {...(spec.noun ? { noun: typeof spec.noun === 'function' ? spec.noun(item) : spec.noun } : {})}
       />
     );
   };
@@ -308,9 +325,6 @@ export function LibraryBrowser({
           )}
           {actions}
         </LibraryTools>
-        {pickers && !nested ? (
-          <WorkingOnLine scope={pickers.scope} onBack={chooseScope ?? pickers.onScope} />
-        ) : null}
         {pickers && !nested ? <OutsideProjectNote item={view.current ?? null} scope={pickers.scope} /> : null}
 
         {formats ? (
@@ -390,6 +404,17 @@ export function LibraryBrowser({
         ) : null}
         {ready && data.truncated ? (
           <p className="lib-note">This library is very large, so some files are not listed.</p>
+        ) : null}
+        {ready && data.all?.truncated ? (
+          <p className="lib-note">
+            Showing the newest {data.items.length.toLocaleString('en-GB')} files of{' '}
+            {data.all.total.toLocaleString('en-GB')}. Pick a client to see the rest.
+          </p>
+        ) : null}
+        {ready && data.all?.partial ? (
+          <p className="lib-note">
+            Some places were still loading, so a few files may be missing. Try again shortly.
+          </p>
         ) : null}
 
         {selection ? (

@@ -42,8 +42,8 @@ Images shows the pictures in the Brain that you're allowed to see. You can brows
 - In **My personal files**, uploads stay on this Mac only.
 - Anyone on the team can upload. You can't drag files in.
 - Images has no project filter of its own. **Working on**, in the top bar, is the only one. A line says "{name} only" and has a **Clear** button.
-- Pick another client here and you can browse freely. **Working on** stays as it was. A line says "Outside Working on" and has a **Back to** button.
-- If you pick **Working on** again, Images follows it.
+- Pick another client here and **Working on** follows it, across the app.
+- **My personal files** and shared folders are no client. **Working on** stays, and a line says "Outside Working on" with a **Back to** button.
 - You only see what your role lets you see.
 - To delete a picture, point at it and press its bin. It's kept for 30 days. See [Deleting files](help:deleting-files).
 - The buttons in steps 5 and 6 appear once you tick a picture. With one picture ticked, they say **Ask Claude about it** and **Copy file path**.

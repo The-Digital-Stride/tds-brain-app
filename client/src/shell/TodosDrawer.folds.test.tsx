@@ -17,6 +17,7 @@ vi.mock('../todo-doc/index.ts', async () => (await import('./todo-test-kit.tsx')
 const { askedStoreFields } = await import('./todo-test-kit.tsx');
 
 const { fakeShell } = await import('./todo-test-kit.tsx');
+const { projectChoice, clientChoice } = await import('../state/client-choice.ts');
 
 const { TodosDrawer, resetTodoFolds } = await import('./TodosDrawer.tsx');
 
@@ -137,11 +138,14 @@ describe('which sections start open', () => {
     ]);
     render(<TodosDrawer />);
     expect(expanded(/^Overdue\s*\d/)).toBe('false');
+    // A client picked here is Working on now (the whole app follows), not a filter of the drawer's own: the
+    // sections keep their choices, as they do for Working on.
     pickOption('Client', 'Acme');
-    expect(expanded(/^Overdue\s*\d/)).toBe('true');
-    expect(expanded(/^No date/)).toBe('true');
-    pickOption('Client', 'All clients');
+    expect(projectChoice.get()).toMatchObject({ client: 'client:acme', project: '' });
     expect(expanded(/^Overdue\s*\d/)).toBe('false');
+    expect(screen.getByText(/Acme only/)).toBeTruthy();
+    act(() => projectChoice.set(''));
+    clientChoice.set('');
   });
 
   it('holds open the section the global search revealed, and only that one', () => {

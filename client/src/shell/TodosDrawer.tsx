@@ -35,7 +35,7 @@ import {
 } from '../state/todo-filter.ts';
 import { groupTodos } from '../state/todo-groups.ts';
 import { newToYou } from '../state/todo-new.ts';
-import { useWorkingOn, WORKING_ON_OFF } from '../state/working-on.ts';
+import { useWorkingOn, WORKING_ON_OFF, workOnClient } from '../state/working-on.ts';
 import { type ChangeTodosResult, type HeldTodo, useStore } from '../store.tsx';
 import { AskedList, askedOrder } from './AskedList.tsx';
 import type { TodoFilter, TodoPanelState } from './contract.ts';
@@ -1074,9 +1074,12 @@ export function TodosDrawer() {
   const clearFilters = () => {
     setFilter(EMPTY_FILTER);
     // While Show all is on, Working on filters nothing here: leave it be.
-    if (narrow) w.clear();
-    // The button leaves with the "No to-dos match" panel: put the keyboard on a filter, now reset.
-    focusFilters();
+    // The button leaves with the "No to-dos match" panel: put the keyboard on a filter, now reset (after Working on
+    // lets go, so the Client select is back to take it).
+    if (narrow) {
+      w.clear();
+      requestAnimationFrame(focusFilters);
+    } else focusFilters();
   };
   /** The keyboard to the first filter (the kind switch, else the client select), else the list. */
   const focusFilters = () => {
@@ -1560,7 +1563,18 @@ export function TodosDrawer() {
                   }),
                 ]}
                 recentKey="clients"
-                onChange={(value) => setFilter({ ...filter, client: value || null })}
+                onChange={(value) => {
+                  // A client picked here becomes Working on, so the whole app follows (Ian, 2026-12-05); the line
+                  // "{client} only · Clear" then takes the select's place. All clients only clears a choice.
+                  if (!value) {
+                    setFilter({ ...filter, client: null });
+                    return;
+                  }
+                  setFilter({ ...filter, client: null });
+                  setShowAllTasks(false);
+                  workOnClient(`client:${value}`);
+                  requestAnimationFrame(() => document.getElementById('todo-clear-working-on')?.focus());
+                }}
               />
             </>
           ) : null}

@@ -130,17 +130,31 @@ describe('Working on, from the list and the project page', () => {
     projectChoice.set('');
   });
 
-  it('Clear puts the keyboard on the Work on this project button that replaces it', async () => {
+  it('opening a project makes it Working on, replacing another project', async () => {
+    projectChoice.set('acme/boiler');
+    await show(projectList([SKY, ACME]));
+    expect(projectChoice.get().project).toBe('acme/boiler');
+    fireEvent.click(screen.getByRole('button', { name: /Sky site/ }));
+    await waitFor(() => expect(projectChoice.get().project).toBe('skyseal/site'));
+    expect(projectChoice.get().client).toBe('client:skyseal');
+    expect(document.querySelector('.proj-head .badge')?.textContent).toBe('Working on');
+    projectChoice.set('');
+  });
+
+  it('Clear puts the keyboard on the Work on this project button that replaces it, and it stays off', async () => {
     await show(projectList([SKY]));
     fireEvent.click(screen.getByRole('button', { name: /Sky site/ }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Work on this project' }));
-    expect(document.querySelector('.proj-head .badge')?.textContent).toBe('Working on');
+    expect(await screen.findByText('Working on', { selector: '.proj-head .badge' })).toBeTruthy();
     const stop = await screen.findByRole('button', { name: 'Clear' });
     stop.focus();
     fireEvent.click(stop);
     const work = await screen.findByRole('button', { name: 'Work on this project' });
     expect(document.activeElement).toBe(work);
     expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+    expect(projectChoice.get().project).toBe('');
+    fireEvent.click(work);
+    expect(projectChoice.get().project).toBe('skyseal/site');
+    projectChoice.set('');
   });
 });
 
@@ -148,6 +162,7 @@ describe('Work on this project in the header', () => {
   it('sits in the page header on every tab', async () => {
     await show(projectList([SKY]));
     fireEvent.click(screen.getByRole('button', { name: /Sky site/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear' }));
     const nav = await screen.findByRole('navigation', { name: 'Project sections' });
     const tabs = within(nav).getAllByRole('button');
     expect(tabs.length).toBeGreaterThan(1);

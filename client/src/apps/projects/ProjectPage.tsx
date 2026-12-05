@@ -687,6 +687,14 @@ export function ProjectPage({
       workButton.current?.focus();
     }
   }, [workingHere]);
+  // Opening a project makes it Working on (Ian, 2026-12-05). Only when the page opens or moves to another project, so
+  // Clear on this page keeps Working on off until another project is opened. Finished projects are left alone.
+  const workOn = working.workOn;
+  const alreadyHere = useRef(workingHere);
+  alreadyHere.current = workingHere;
+  useEffect(() => {
+    if (!card.archived && !alreadyHere.current) workOn(card.key);
+  }, [card.key, card.archived, workOn]);
   const chooseTab = (next: ProjectTab) => held(() => onTab(next));
   // Add a to-do opens the same full form as the To-dos drawer, in its panel, with this project filled in.
   const addTodo = () => {

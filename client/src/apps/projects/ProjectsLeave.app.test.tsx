@@ -49,6 +49,7 @@ class FakeEventSource {
 const { App } = await import('../../App.tsx');
 const { adStore } = await import('../../tools/ad-manager/store.ts');
 const { projectsStore } = await import('../../state/projects.ts');
+const { projectChoice } = await import('../../state/client-choice.ts');
 // Projects loads on demand: load it once here, so no test spends its findBy wait on the import under load.
 await import('./ui.ts');
 
@@ -109,6 +110,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  // Opening a project sets Working on; start the next test without it.
+  projectChoice.set('');
   vi.unstubAllGlobals();
   sessionStorage.clear();
   localStorage.clear();

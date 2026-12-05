@@ -5,6 +5,7 @@ import { Icon } from '../../shell/Icon.tsx';
 import { SearchSelect } from '../../shell/SearchSelect.tsx';
 import { StateNote } from '../../shell/StateNote.tsx';
 import { UndoLine } from '../../shell/UndoLine.tsx';
+import { WorkingOnLine as Line } from '../../shell/WorkingOnLine.tsx';
 import { useProjectChoice } from '../../state/client-choice.ts';
 import { useProjects } from '../../state/projects.ts';
 import { focusWorkingOnChip, useWorkingOn, workingOnLabel } from '../../state/working-on.ts';
@@ -45,39 +46,28 @@ export function WorkingOnLine({
   if (scope !== on.client) {
     const client = workingOnLabel({ client: on.client, project: '' }, clients);
     return (
-      <p className="lib-note lib-working-on">
-        Outside Working on ·{' '}
-        <button
-          type="button"
-          className="btn"
-          data-variant="quiet"
-          data-size="small"
-          onClick={() => onBack(on.client)}
-        >
-          Back to {client}
-        </button>
-      </p>
+      <Line
+        variant="library"
+        text="Outside Working on"
+        action={{ label: `Back to ${client}`, onClick: () => onBack(on.client) }}
+      />
     );
   }
   if (!on.project) return null;
   return (
-    <p className="lib-note lib-working-on">
-      {working.label} only ·{' '}
-      <button
-        type="button"
-        className="btn"
-        data-variant="quiet"
-        data-size="small"
-        onClick={() => {
+    <Line
+      variant="library"
+      text={`${working.label} only`}
+      action={{
+        label: 'Clear',
+        name: `Clear ${working.label}`,
+        onClick: () => {
           working.clear();
           // The line goes with it: the keyboard moves to the chip.
           focusWorkingOnChip();
-        }}
-        aria-label={`Clear ${working.label}`}
-      >
-        Clear
-      </button>
-    </p>
+        },
+      }}
+    />
   );
 }
 

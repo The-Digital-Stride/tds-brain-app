@@ -15,6 +15,10 @@ const update = vi.hoisted(() => ({
 vi.mock('../state/update.ts', () => ({ useUpdate: () => update.current }));
 
 const { SheetNotices } = await import('./SheetNotices.tsx');
+const { staleWorkingOn, noteClients, setWorkingOn, checkStaleWorkingOn, resetWorkingOnKeeping } =
+  await import('../state/working-on.ts');
+const { projectsStore } = await import('../state/projects.ts');
+const { act } = await import('@testing-library/react');
 
 const base = {
   streamUp: true,
@@ -200,5 +204,57 @@ describe('SheetNotices: library deletes waiting out their Undo', () => {
     expect(resumeFileDelete).not.toHaveBeenCalled();
     fireEvent.mouseLeave(line);
     expect(resumeFileDelete).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SheetNotices: Working on was cleared', () => {
+  const list = (keys: string[]) =>
+    ({
+      projects: keys.map((key) => ({
+        key,
+        client: key.split('/')[0],
+        title: 'Site',
+        archived: false,
+        status: 'active',
+      })),
+    }) as never;
+
+  afterEach(() => {
+    resetWorkingOnKeeping();
+    projectsStore.reset();
+    setWorkingOn({ client: '', project: '' });
+  });
+
+  it('shows an info strip with the reason until it is dismissed', () => {
+    store.current = { ...base, boot: null };
+    noteClients([{ slug: 'acme', name: 'Acme' }]);
+    setWorkingOn({ client: 'client:acme', project: 'acme/site' });
+    projectsStore.apply(list(['acme/other']));
+    // The chip's button lives elsewhere in the bar: stand one in so the focus move can be seen.
+    const chip = document.body.appendChild(document.createElement('button'));
+    chip.id = 'working-on';
+    render(<SheetNotices />);
+    expect(screen.queryByTestId('working-on-cleared')).toBeNull();
+    act(() => checkStaleWorkingOn());
+    expect(screen.getByTestId('working-on-cleared').closest('[role="status"]')).toBeTruthy();
+    const strip = screen.getByTestId('working-on-cleared');
+    expect(strip.textContent).toContain('Working on Acme was cleared: the project is no longer listed.');
+    expect(strip.getAttribute('data-level')).toBe('info');
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByTestId('working-on-cleared')).toBeNull();
+    expect(staleWorkingOn.get()).toBeNull();
+    expect(document.activeElement?.id).toBe('working-on');
+  });
+
+  it('goes when Working on is set again', () => {
+    store.current = { ...base, boot: null };
+    noteClients([{ slug: 'acme', name: 'Acme' }]);
+    setWorkingOn({ client: 'client:acme', project: 'acme/site' });
+    projectsStore.apply(list(['acme/other']));
+    render(<SheetNotices />);
+    act(() => checkStaleWorkingOn());
+    expect(screen.getByTestId('working-on-cleared')).toBeTruthy();
+    act(() => setWorkingOn({ client: 'client:acme', project: '' }));
+    expect(screen.queryByTestId('working-on-cleared')).toBeNull();
   });
 });

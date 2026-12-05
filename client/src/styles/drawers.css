@@ -508,4 +508,22 @@
     /* The negative margin takes 7px from the box it sits in: give them back, or its words cut short. */
     max-width: calc(100% + 7px);
   }
+  /* "{label} only · Show all" in a drawer's fixed band (Chats, Earlier): one truncating line, like Home's cards. */
+  .drawer-tools > .working-on-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-6);
+    min-width: 0;
+    margin: 0;
+  }
+  /* A long "Back to {project}" stays on the line, left-aligned, and is cut with an ellipsis at its right end. */
+  .drawer-tools > .working-on-line > .btn {
+    max-width: 100%;
+    justify-content: flex-start;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }

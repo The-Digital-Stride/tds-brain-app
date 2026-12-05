@@ -60,6 +60,7 @@ import { chooseInitialChat, readSavedChat, saveChat } from './state/resume.ts';
 import { isStalled } from './state/stall.ts';
 import { teamTodoStore } from './state/team-todo.ts';
 import { doneStore } from './state/todo-done.ts';
+import { noteClients, restoreWorkingOn, startKeepingWorkingOn } from './state/working-on.ts';
 import { loadAdsSummary } from './tools/ad-manager/summary.ts';
 import { taskRuns } from './tools/ad-manager/task-runs.ts';
 
@@ -784,12 +785,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     try {
       const begun = prefStamp();
       const b = await api.bootstrap();
+      // Working on is put back before the first screen (once; later loads never override this page's own choice).
+      noteClients(b.clients ?? []);
+      restoreWorkingOn(b.prefs.workingOn);
       setBoot({ ...b, prefs: keepListsRef.current(b.prefs, begun) });
       setGate('ready');
     } catch (err) {
       failGate(err);
     }
   }, [failGate]);
+
+  // Working on is kept in the prefs, saved quietly (no error banner) once the first bootstrap has landed.
+  const bootReady = boot !== null;
+  useEffect(() => {
+    if (!bootReady) return;
+    // keepalive: the pagehide flush must finish after the page has gone.
+    return startKeepingWorkingOn((pref) => api.updatePrefs({ workingOn: pref }, { keepalive: true }));
+  }, [bootReady]);
 
   const loadTodos = useCallback(async () => {
     try {

@@ -110,7 +110,7 @@ function underDomain(domain: string, site: string): boolean {
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Words of a title, lower case. */
-function wordsOf(text: string): string[] {
+export function wordsOf(text: string): string[] {
   return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
 
@@ -165,7 +165,7 @@ const open = (p: MatchProject) => p.status !== 'done' && !p.archived;
  * Words that say nothing about WHICH project: common in both project and meeting titles ("The new website",
  * "Weekly call"). They never score, so a project can't match a meeting on "the" or "call" alone.
  */
-const COMMON_WORDS = new Set([
+export const COMMON_WORDS = new Set([
   'the',
   'and',
   'for',
@@ -244,7 +244,10 @@ export function cleanMeetingRefs(raw: unknown): string[] {
  * projects, a disagreeing domain, or no code at all → null, and the phase 4 rules run unchanged. The client
  * always comes from the card, never from the code's letters.
  */
-function matchByRef(m: MatchMeeting, ctx: MatchContext): { key: ProjectKey; match: ProjectMatch } | null {
+export function matchByRef(
+  m: MatchMeeting,
+  ctx: MatchContext,
+): { key: ProjectKey; match: ProjectMatch } | null {
   const refs = ctx.refs;
   if (!refs) return null;
   const keys = new Set<ProjectKey>();

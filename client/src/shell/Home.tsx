@@ -12,6 +12,7 @@ import { api } from '../api.ts';
 import { NewChatBox } from '../components/NewChatBox.tsx';
 import { dueInWords, isOverdue, todayIso } from '../format.ts';
 import { homeOrderKey } from '../state/card-order.ts';
+import { narrowChats } from '../state/chat-filter.ts';
 import { projectPageRequest } from '../state/client-choice.ts';
 import { greeting, summary } from '../state/home.ts';
 import { isShown, resolveShortcut } from '../state/home-layout.ts';
@@ -29,11 +30,12 @@ import {
   todoArrival,
 } from '../state/home-pins.ts';
 import { ASYNC_RETRIES, ASYNC_RETRY_MS } from '../state/palette.ts';
+import { useShowAll } from '../state/place-fit.ts';
 import { projectText, todoPlaceParts, useProjects } from '../state/projects.ts';
 import { changedTodos } from '../state/todo-changed.ts';
 import { isUrgent, todoFit, todoProjectKey } from '../state/todo-filter.ts';
 import { isNewToYou } from '../state/todo-new.ts';
-import { useWorkingOn } from '../state/working-on.ts';
+import { useWorkingOn, workingOnNameKnown, workingOnTitle } from '../state/working-on.ts';
 import { useStore } from '../store.tsx';
 import type { DrawerName } from './contract.ts';
 import { HomeMeetings } from './HomeMeetings.tsx';
@@ -47,6 +49,7 @@ import { UrgentBadge } from './UrgentBadge.tsx';
 import { useCardOrder } from './useCardOrder.tsx';
 import { useHomeShortcuts } from './useHomeShortcuts.ts';
 import { WhatsNewCard } from './WhatsNewCard.tsx';
+import { ShowAllLine, WorkingOnLine } from './WorkingOnLine.tsx';
 import { changeLine, placeName, STATE_WORDS, starterSkills, updateWhen, whenWords } from './words.ts';
 
 /** Meta line parts, e.g. "overdue by 2 days", "Acme Heating". Joined with ", " in the text; only the overdue part is late. */
@@ -217,6 +220,7 @@ export function Home() {
   const clients = boot?.clients ?? [];
   // Working on: a client alone, or a client and a project (it is set from the chip in the top bar).
   const w = useWorkingOn(clients);
+  const [showAllRecent] = useShowAll('recent-chats');
   const project = w.on.project;
   const { list: projectList } = useProjects();
   // Pinned cards opened with "Show N more". Not saved: Home starts compact each visit.
@@ -352,7 +356,7 @@ export function Home() {
 
   // The cards Working on narrows say so, and offer to clear it (a hint under the card head). Nothing until a
   // project's title is known: no placeholder name to read out. Clear is the chip's ✕, which announces it.
-  const nameKnown = !project || projectList?.projects.some((p) => p.key === project) === true;
+  const nameKnown = workingOnNameKnown(w.on, projectList?.projects);
   const clearWorkingOn = (e: MouseEvent<HTMLButtonElement>) => {
     const card = e.currentTarget.closest('.card');
     const all = Array.from(card?.querySelectorAll('button') ?? []).find((b) =>
@@ -363,22 +367,10 @@ export function Home() {
   };
   const narrowedLineFor = (urgentOutside: boolean) =>
     w.active && nameKnown ? (
-      <p className="hint home-narrowed">
-        <span className="home-narrowed-text">
-          {w.label} only{urgentOutside ? ', plus urgent tasks' : ''}
-        </span>
-        <span aria-hidden="true">·</span>
-        <button
-          type="button"
-          className="btn"
-          data-variant="quiet"
-          data-size="small"
-          aria-label={`Clear ${w.label}`}
-          onClick={clearWorkingOn}
-        >
-          Clear
-        </button>
-      </p>
+      <WorkingOnLine
+        text={`${w.label} only${urgentOutside ? ', plus urgent tasks' : ''}`}
+        action={{ label: 'Clear', name: `Clear ${w.label}`, onClick: clearWorkingOn }}
+      />
     ) : null;
   const narrowedLine = narrowedLineFor(false);
   /** The noun an empty narrowed card names: "project" for a project, "client" for a client alone. */
@@ -414,7 +406,32 @@ export function Home() {
       .filter((r) => todoFit(r.todo, w.on, cards, r.todo.state === 'done') !== 'out')
       .map((r) => ({ kind: 'asked' as const, ...r })),
   ].sort((a, b) => Date.parse(b.change.at) - Date.parse(a.change.at));
-  const recentChatRows = recentChats(live, sessions?.past ?? []).slice(0, RECENT_MAX);
+  // Recent chats narrow like the Chats drawer's Earlier tab: open chats always show; Show all lifts it.
+  const allRecentChats = recentChats(live, sessions?.past ?? []);
+  const keptRecent = new Set(
+    narrowChats(
+      allRecentChats.map((r) => r.chat),
+      w.on,
+      projectList?.projects,
+    ),
+  );
+  const narrowedRecent = allRecentChats.filter((r) => r.kind === 'live' || keptRecent.has(r.chat));
+  const recentNarrowing = w.active && nameKnown && !showAllRecent;
+  const recentChatRows = (recentNarrowing ? narrowedRecent : allRecentChats).slice(0, RECENT_MAX);
+  const recentLine =
+    w.active && nameKnown && allRecentChats.length > 0 ? (
+      <ShowAllLine
+        place="recent-chats"
+        noun="chats"
+        label={w.label}
+        title={workingOnTitle(w.on, projectList?.projects)}
+        // Only what the card can show counts: a hidden sixth chat would make Show all change nothing.
+        anyHidden={
+          narrowedRecent.slice(0, RECENT_MAX).some((c, i) => c !== allRecentChats[i]) ||
+          narrowedRecent.length < Math.min(allRecentChats.length, RECENT_MAX)
+        }
+      />
+    ) : null;
   const favTodos = new Set(boot.prefs.favouriteTodos ?? []);
   const favChats = new Set(boot.prefs.favouriteChats ?? []);
   const pinnedChatRows = pinnedChats(live, sessions?.past ?? [], boot.prefs.favouriteChats ?? []);
@@ -1075,9 +1092,15 @@ export function Home() {
                     {!sessions ? (
                       <StateNote kind="loading" />
                     ) : recentChatRows.length === 0 ? (
-                      <StateNote kind="empty">No chats yet.</StateNote>
+                      <>
+                        {recentLine}
+                        <StateNote kind="empty">
+                          {recentNarrowing ? `No recent chats for ${w.label}.` : 'No chats yet.'}
+                        </StateNote>
+                      </>
                     ) : (
                       <>
+                        {recentLine}
                         <ul className="drawer-list">
                           {recentChatRows.slice(0, rowsShown('recentChats')).map((row) => {
                             const id = row.chat.sdkSessionId;

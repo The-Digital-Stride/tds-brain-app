@@ -1,11 +1,13 @@
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { attentionFor, type LiveSession, type PastSession } from '../../../shared/contract.ts';
 import { favouritesFirst, isFavourite, splitFavourites } from '../state/chat-favourites.ts';
-import { type ChatKindFilter, filterChats, kindOf } from '../state/chat-filter.ts';
+import { type ChatKindFilter, filterChats, kindOf, narrowChats } from '../state/chat-filter.ts';
 import { groupChatsByDay } from '../state/chat-groups.ts';
 import { chatPlaceWords } from '../state/chat-project.ts';
 import { sortChats } from '../state/chats.ts';
+import { useShowAll } from '../state/place-fit.ts';
 import { useProjects } from '../state/projects.ts';
+import { useWorkingOn, workingOnNameKnown, workingOnTitle } from '../state/working-on.ts';
 import { useStore } from '../store.tsx';
 import type { ChatsTab } from './contract.ts';
 import { Fold } from './Fold.tsx';
@@ -16,6 +18,7 @@ import { useShell } from './ShellProvider.tsx';
 import { NO_FAVOURITES, StarButton, useStarFocus } from './StarButton.tsx';
 import { StateNote } from './StateNote.tsx';
 import { pressedByKeyboard, UndoLine } from './UndoLine.tsx';
+import { ShowAllLine } from './WorkingOnLine.tsx';
 import { STATE_WORDS, whenWords } from './words.ts';
 
 type OnStar = (sdkSessionId: string, button: HTMLElement) => void;
@@ -148,6 +151,9 @@ export function ChatsDrawer() {
     resumeChatDelete,
   } = useStore();
   const { dispatch, modes } = useShell();
+  const working = useWorkingOn(boot?.clients ?? []);
+  const cards = useProjects().list?.projects;
+  const [showingAll] = useShowAll('chats');
   // One shared empty list, so a server that sends none doesn't look like a change on every render.
   const favs = boot?.prefs.favouriteChats ?? NO_FAVOURITES;
   const body = useRef<HTMLDivElement>(null);
@@ -234,7 +240,15 @@ export function ChatsDrawer() {
     pastAll.some((c) => kindOf(c) === 'personal');
   const active: ChatKindFilter = showKind ? kind : 'all';
   const shownOpen = filterChats(open, active);
-  const shownPast = filterChats(pastAll, active);
+  const byKind = filterChats(pastAll, active);
+  // Earlier chats follow Working on (open chats are running work and never hide). A chat waiting on its Undo
+  // keeps its place.
+  const nameKnown = workingOnNameKnown(working.on, cards);
+  const narrowedPast = working.active
+    ? narrowChats(byKind, working.on, cards, (p) => heldById.has(p.sdkSessionId))
+    : byKind;
+  // Never narrows before the label is known: nothing hides without its line and Show all.
+  const shownPast = working.active && nameKnown && !showingAll ? narrowedPast : byKind;
   const kindWord = active === 'personal' ? 'personal' : 'TDS';
   const { favourites: favPast, rest: restPast } = splitFavourites(shownPast, favs);
   const pastGroups = groupChatsByDay(restPast, new Date());
@@ -335,6 +349,15 @@ export function ChatsDrawer() {
             ]}
           />
         ) : null}
+        {tab === 'earlier' && working.active && nameKnown && pastAll.length > 0 ? (
+          <ShowAllLine
+            place="chats"
+            noun="chats"
+            label={working.label}
+            title={workingOnTitle(working.on, cards)}
+            anyHidden={narrowedPast.length < byKind.length}
+          />
+        ) : null}
       </div>
       <div className="drawer-scroll">
         <div className="drawer-body">
@@ -360,8 +383,10 @@ export function ChatsDrawer() {
             )
           ) : pastAll.length === 0 ? (
             <p className="dock-empty">No earlier chats yet.</p>
-          ) : shownPast.length === 0 ? (
+          ) : byKind.length === 0 ? (
             <p className="dock-empty">No earlier {kindWord} chats.</p>
+          ) : shownPast.length === 0 && nameKnown ? (
+            <p className="dock-empty">No earlier chats saved for {working.label}.</p>
           ) : (
             <>
               {/* Favourites first, open; then the rest grouped by when they were last used, the newest group open. */}

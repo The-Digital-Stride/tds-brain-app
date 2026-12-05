@@ -92,6 +92,55 @@ async function prefs() {
   return got.json.prefs as AppPrefs;
 }
 
+describe('PUT /api/prefs: workingOn (project picking R3)', () => {
+  async function aClient() {
+    const got = await send('GET', undefined, '/api/bootstrap');
+    return (got.json as unknown as { clients: { slug: string }[] }).clients[0]?.slug as string;
+  }
+
+  it('keeps a known client and a project key, and a GET returns them', async () => {
+    const slug = await aClient();
+    const put = await send('PUT', { workingOn: { client: `client:${slug}`, project: `${slug}/site` } });
+    expect(put.status).toBe(200);
+    expect((await prefs()).workingOn).toEqual({ client: `client:${slug}`, project: `${slug}/site` });
+  });
+
+  it('keeps a client alone, and personal', async () => {
+    const slug = await aClient();
+    expect((await send('PUT', { workingOn: { client: `client:${slug}`, project: '' } })).status).toBe(200);
+    expect((await send('PUT', { workingOn: { client: 'personal', project: 'personal/diary' } })).status).toBe(
+      200,
+    );
+  });
+
+  it('refuses an unknown client, NO_CLIENT, a bad project key and a malformed value', async () => {
+    for (const workingOn of [
+      { client: 'client:nobody-here', project: '' },
+      { client: 'none', project: '' },
+      { client: '', project: '' },
+      { client: 'client:x', project: 'not a key' },
+      'acme',
+      { client: 5, project: '' },
+    ]) {
+      expect((await send('PUT', { workingOn })).status, JSON.stringify(workingOn)).toBe(400);
+    }
+  });
+
+  it('refuses a bad project key even for a known client', async () => {
+    const slug = await aClient();
+    expect((await send('PUT', { workingOn: { client: `client:${slug}`, project: 'Bad Key' } })).status).toBe(
+      400,
+    );
+  });
+
+  it('null clears it', async () => {
+    const slug = await aClient();
+    await send('PUT', { workingOn: { client: `client:${slug}`, project: '' } });
+    expect((await send('PUT', { workingOn: null })).status).toBe(200);
+    expect((await prefs()).workingOn ?? null).toBeNull();
+  });
+});
+
 describe('PUT /api/prefs: Home hidden items and shortcuts, through the request gate', () => {
   it('sends both lists, empty, before anything is saved', async () => {
     const got = await prefs();

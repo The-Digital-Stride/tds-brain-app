@@ -194,8 +194,20 @@ export function NewChatBox({
             cancelAsk.current = null;
             clearTimeout(timer);
             setStatus('');
-            if (guess?.kind === 'sure' && listed(guess.client))
-              return await send(text, guess.client, uploadIds, projectFor(guess.client));
+            if (guess?.kind === 'sure' && listed(guess.client)) {
+              // R3: a project the server matched is used only when it is open in the cards and is this client's.
+              const guessed = guess.project
+                ? cards?.find(
+                    (c) =>
+                      c.key === guess.project &&
+                      c.client === guess.client &&
+                      c.space !== 'personal' &&
+                      !c.archived &&
+                      c.status !== 'done',
+                  )
+                : undefined;
+              return await send(text, guess.client, uploadIds, guessed?.key ?? projectFor(guess.client));
+            }
             if (guess?.kind === 'none') return await send(text, null, uploadIds, projectFor(null));
             const options = guess?.kind === 'ask' && Array.isArray(guess.options) ? guess.options : [];
             return await new Promise<boolean>((resolve) => {

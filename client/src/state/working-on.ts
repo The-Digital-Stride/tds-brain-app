@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { ProjectCard, ProjectKey } from '../../../shared/projects-contract.ts';
 import { chatPlaceWords } from './chat-project.ts';
 import {
@@ -7,9 +7,9 @@ import {
   NO_CLIENT,
   projectChoice,
   setChoice,
-  useProjectChoice,
+  setMissingProjectHandler,
 } from './client-choice.ts';
-import { useProjects } from './projects.ts';
+import { projectsStore, useProjects } from './projects.ts';
 
 /**
  * Working on (Release 2, plan 2026-12-04-project-picking-r2): the one app-wide setting that narrows Tasks,
@@ -122,6 +122,185 @@ export function setWorkingOn(on: WorkingOn): void {
   setChoice(on);
 }
 
+// ---- Kept on this Mac (project picking R3, decisions 1 and 2) --------------------------------------------------
+
+type Named = { slug: string; name: string };
+export type WorkingOnStaleReason = 'project-finished' | 'project-gone' | 'client-gone';
+/** The strip shown after a stale Working on was cleared (SheetNotices): who it was, and why. */
+export interface StaleNotice {
+  label: string;
+  reason: WorkingOnStaleReason;
+}
+
+const REASON_WORDS: Record<WorkingOnStaleReason, string> = {
+  'project-finished': 'the project is finished',
+  'project-gone': 'the project is no longer listed',
+  'client-gone': 'the client is no longer listed',
+};
+
+let knownClients: readonly Named[] = [];
+const rememberedNames = new Map<string, string>();
+let restored = false;
+/** A restored project has not yet been checked against the list: only then does "finished" clear it. */
+let unverified = false;
+/** What the server holds, as far as this page knows ('' = nothing), so a restore never saves itself back. */
+let savedKey = '';
+
+const keyOf = (on: WorkingOn): string => (isWorkingOn(on) ? `${on.client}|${on.project}` : '');
+const EMPTY_CLIENTS: readonly Named[] = [];
+
+/** The clients the brain knows. An empty list is ignored: it is "not read yet" far more often than "none". */
+export function noteClients(clients: readonly Named[]): void {
+  if (clients.length === 0) return;
+  knownClients = clients;
+  for (const c of clients) rememberedNames.set(c.slug, c.name);
+}
+
+/**
+ * Puts back the Working on kept in the prefs. Runs once, before the first screen, and never announces or saves
+ * itself back. A value that is off, malformed or "No client" is ignored.
+ */
+export function restoreWorkingOn(pref: { client: string; project: string } | null | undefined): void {
+  if (restored) return;
+  restored = true;
+  if (!pref || typeof pref.client !== 'string' || typeof pref.project !== 'string') return;
+  if (!isWorkingOn(pref) || isWorkingOn(asWorkingOn(projectChoice.get()))) return;
+  setChoice({ client: pref.client, project: pref.project });
+  const now = asWorkingOn(projectChoice.get());
+  savedKey = keyOf(now);
+  unverified = now.project !== '';
+}
+
+/**
+ * Saves every change to Working on through `save` (quiet: the caller must not raise an error banner), 500 ms after
+ * the last one so the last write wins, and straight away when the page is hidden. Returns a stop function.
+ */
+export function startKeepingWorkingOn(
+  save: (pref: { client: string; project: string } | null) => Promise<unknown> | undefined,
+  delayMs = 500,
+): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    const on = asWorkingOn(projectChoice.get());
+    const key = keyOf(on);
+    if (key === savedKey) return;
+    savedKey = key;
+    const failed = () => {
+      savedKey = '?'; // unknown: the next change saves again
+    };
+    try {
+      void Promise.resolve(save(isWorkingOn(on) ? { client: on.client, project: on.project } : null)).catch(
+        failed,
+      );
+    } catch {
+      failed();
+    }
+  };
+  const onChange = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = keyOf(asWorkingOn(projectChoice.get())) === savedKey ? undefined : setTimeout(flush, delayMs);
+  };
+  const stopListening = projectChoice.subscribe(onChange);
+  window.addEventListener('pagehide', flush);
+  return () => {
+    stopListening();
+    window.removeEventListener('pagehide', flush);
+    if (timer !== undefined) clearTimeout(timer);
+  };
+}
+
+/** Tests only. */
+export function resetWorkingOnKeeping(): void {
+  knownClients = [];
+  rememberedNames.clear();
+  restored = false;
+  unverified = false;
+  savedKey = '';
+  setStale(null);
+}
+
+let stale: StaleNotice | null = null;
+const staleListeners = new Set<() => void>();
+function setStale(next: StaleNotice | null): void {
+  if (next === stale) return;
+  stale = next;
+  for (const l of [...staleListeners]) l();
+}
+export const staleWorkingOn = {
+  get: (): StaleNotice | null => stale,
+  dismiss: (): void => setStale(null),
+  subscribe(listener: () => void): () => void {
+    staleListeners.add(listener);
+    return () => {
+      staleListeners.delete(listener);
+    };
+  },
+};
+// The strip lasts until it is dismissed or Working on is set again.
+projectChoice.subscribe(() => {
+  if (stale && isWorkingOn(asWorkingOn(projectChoice.get()))) setStale(null);
+});
+
+/** A folder name as words, for a client the brain no longer lists and this page never saw named. */
+function humanise(slug: string): string {
+  const words = slug.replace(/-/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** What the strip says, in the chip status's words: "Working on Acme was cleared: the project is no longer listed." */
+export function staleSentence(n: StaleNotice): string {
+  return `Working on ${n.label} was cleared: ${REASON_WORDS[n.reason]}.`;
+}
+
+/** True once Working on's words can be read out: a client alone always, a project once its card is listed. */
+export function workingOnNameKnown(on: WorkingOn, cards: readonly { key: string }[] | undefined): boolean {
+  return !on.project || cards?.some((c) => c.key === on.project) === true;
+}
+
+/** The project's own title when Working on is a project, else undefined. */
+export function workingOnTitle(on: WorkingOn, cards: readonly { key: string; title: string }[] | undefined) {
+  return on.project ? cards?.find((c) => c.key === on.project)?.title : undefined;
+}
+
+/**
+ * Clears a Working on that can no longer be used, out loud: the project is finished, gone (archived away, deleted or
+ * hidden from this person) or its client is no longer listed. Runs only when the brain's client list has been read
+ * and the project list loaded without error, so a failed read never wipes what was kept.
+ */
+export function checkStaleWorkingOn(): void {
+  const on = asWorkingOn(projectChoice.get());
+  if (!isWorkingOn(on)) return;
+  const { list, error } = projectsStore.get();
+  if (!list || error || knownClients.length === 0) return;
+  const slug = clientSlugOf(on.client) ?? '';
+  const card = on.project ? list.projects.find((p) => p.key === on.project) : undefined;
+  let reason: WorkingOnStaleReason | null = null;
+  if (slug !== '' && !knownClients.some((c) => c.slug === slug)) reason = 'client-gone';
+  else if (on.project && !card) reason = 'project-gone';
+  else if (card && unverified && (card.archived || card.status === 'done')) reason = 'project-finished';
+  if (!reason) {
+    unverified = false;
+    return;
+  }
+  const names = [...rememberedNames].map(([s, name]) => ({ slug: s, name }));
+  if (slug !== '' && !names.some((c) => c.slug === slug)) names.push({ slug, name: humanise(slug) });
+  // The card's own words when it is still there, else the client's name (never a slug).
+  const label = card
+    ? workingOnLabel(on, names, list.projects)
+    : slug === ''
+      ? 'My projects'
+      : (names.find((c) => c.slug === slug)?.name ?? humanise(slug));
+  unverified = false;
+  setChoice(WORKING_ON_OFF);
+  // Said once, by the strip's always-mounted status line (SheetNotices); the chip's own line stays quiet.
+  setNotice('');
+  setStale({ label, reason });
+}
+
+setMissingProjectHandler(checkStaleWorkingOn);
+
 /** Works on one project: sets its client with it. */
 export function workOnProject(key: ProjectKey): void {
   setWorkingOn({ client: clientForProject(key), project: key });
@@ -138,6 +317,7 @@ export function focusWorkingOnChip(): void {
 
 /** Turns Working on off and announces "Working on {label} cleared" through the chip's status region. */
 export function clearWorkingOn(label: string): void {
+  setStale(null);
   setNotice(`Working on ${label} cleared`);
   setChoice(WORKING_ON_OFF);
 }
@@ -157,10 +337,14 @@ export interface WorkingOnApi {
  * What a screen reads to follow Working on. Pass `boot.clients` for client names (else the folder name shows).
  * While a project is set it clears itself if the projects list loads without it.
  */
-export function useWorkingOn(clients: readonly { slug: string; name: string }[] = []): WorkingOnApi {
+export function useWorkingOn(clients: readonly Named[] = EMPTY_CLIENTS): WorkingOnApi {
   const snap = useSyncExternalStore(projectChoice.subscribe, projectChoice.get);
-  useProjectChoice();
-  const { list } = useProjects();
+  const { list, error } = useProjects();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the check reads the stores; these are what re-run it
+  useEffect(() => {
+    noteClients(clients);
+    checkStaleWorkingOn();
+  }, [clients, snap, list, error]);
   const on = useMemo(() => asWorkingOn(snap), [snap]);
   const label = useMemo(() => workingOnLabel(on, clients, list?.projects), [on, clients, list]);
   const clear = useCallback(() => clearWorkingOn(label), [label]);

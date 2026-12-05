@@ -315,6 +315,7 @@ named here or it isn't one.
 | Clear | the visible label where the project is named just before it: "{project} only · Clear" on Home cards, in the libraries and in the Tasks drawer; its accessible name is "Clear {project}" | |
 | Working on | the one app-wide chip in the top bar ("Working on: All work" when off; its ✕ is "Stop working on {label}"); the only project filter | Project filter, Filter to this project |
 | Work on this project | the button on a project page that sets Working on (then "Working on this project"), and the search row | Filter to this project |
+| Show all | the quiet small button on a place Working on narrows, Home's Meetings and Recent chats cards and the Chats drawer's Earlier tab: "{label} only · Show all" (spoken "Show all meetings"), left out when nothing is hidden. Pressed, the line reads "Showing all {noun} · Back to {project title}" (spoken "Back to {label}") until Working on changes. Everywhere else "Show all" stays out (Clear filters, Open all) | Show all projects |
 | Outside Working on · Back to {client} | the library line when it browses another client than Working on | |
 | Urgent | the task flag, its checkbox and badge; urgent tasks sit in one group on top and show whatever Working on says | High priority |
 | Chat for | the one picker of a new chat: a heading per client, then its projects; the box reads "Client · Project" | Project, Client |

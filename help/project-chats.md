@@ -48,6 +48,7 @@ To finish a message later, leave the chat. When Cortex asks about your text, pre
 - Pick another client or project in **Chat for** and the chat is filed there instead.
 - On a narrow window the chat sits over the page, not beside it.
 - A project's chat doesn't change **Working on**.
+- A chat's **Auto** can pick this project when your message names its code or full title.
 
 ## Try this
 

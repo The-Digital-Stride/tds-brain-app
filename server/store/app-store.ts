@@ -31,6 +31,7 @@ import {
   VERSION_PATTERN,
 } from '../../shared/contract.ts';
 import type { LevelMode } from '../../shared/levels-contract.ts';
+import { PROJECT_KEY_PATTERN } from '../../shared/projects-contract.ts';
 import { isLookedMark, pruneLooked, TODO_LOOKED_MAX, type TodoLooked } from '../../shared/todo-changes.ts';
 
 const MAX_PINS = 100;
@@ -201,6 +202,16 @@ function isLevelMode(v: unknown): v is LevelMode {
   return v === 'auto' || v === 'manual';
 }
 
+/** Working on as kept: a scope id (never 'none' or '') and a project key or ''. Anything else is not kept. */
+function cleanWorkingOn(v: unknown): { client: string; project: string } | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const { client, project } = v as Record<string, unknown>;
+  if (typeof client !== 'string' || client === '' || client === 'none' || client.length > MAX_TEXT)
+    return undefined;
+  if (typeof project !== 'string' || (project !== '' && !PROJECT_KEY_PATTERN.test(project))) return undefined;
+  return { client, project };
+}
+
 /** Keeps only known keys with valid values; anything else falls back to `base`. */
 function sanitise(input: unknown, base: AppPrefs): AppPrefs {
   const o =
@@ -212,7 +223,11 @@ function sanitise(input: unknown, base: AppPrefs): AppPrefs {
   const adsAccount = isAdsAccountPref(o.adsAccount) ? o.adsAccount : base.adsAccount;
   const adsFolds = cleanAdsFolds(o.adsFolds) ?? base.adsFolds;
   const foldedGroups = cleanFoldedGroups(o.foldedGroups) ?? base.foldedGroups;
+  // Working on (project picking R3): null clears; a malformed value keeps what was there.
+  const workingOn =
+    o.workingOn === null ? undefined : (cleanWorkingOn(o.workingOn) ?? base.workingOn ?? undefined);
   return {
+    ...(workingOn === undefined ? {} : { workingOn: { ...workingOn } }),
     ...(lastTool === undefined ? {} : { lastTool: { ...lastTool } }),
     ...(adsAccount === undefined ? {} : { adsAccount }),
     ...(adsFolds === undefined ? {} : { adsFolds: { ...adsFolds } }),

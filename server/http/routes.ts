@@ -210,6 +210,7 @@ import {
   type JevAsk,
 } from '../engine/client-guess.ts';
 import { jevFromBrain } from '../engine/jev.ts';
+import { projectForClient, projectFromCode } from '../engine/project-guess.ts';
 import {
   type BrandedCopy,
   parsePageAsk,
@@ -476,6 +477,25 @@ export async function validatePrefsPatch(
           if (!known) throw bad('That client is not in the brain.');
         }
         patch.lastClient = value as string | null;
+        break;
+      }
+      case 'workingOn': {
+        // Project picking R3: null clears. The client is a scope id (a known client's, or personal); the project a key shape or ''.
+        if (value !== null) {
+          const w = isRec(value) ? value : null;
+          const client = typeof w?.client === 'string' ? w.client : '';
+          const project = w?.project;
+          const slug = client.startsWith('client:') ? client.slice('client:'.length) : '';
+          const knownClient =
+            client === 'personal' || (slug !== '' && (await brain.clients()).some((c) => c.slug === slug));
+          if (!knownClient) throw bad('That client is not in the brain.');
+          if (typeof project !== 'string' || (project !== '' && !PROJECT_KEY_PATTERN.test(project))) {
+            throw bad('That project was not understood.');
+          }
+          patch.workingOn = { client, project };
+        } else {
+          patch.workingOn = null;
+        }
         break;
       }
       case 'todoSeen': {
@@ -3721,7 +3741,23 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: R
       [],
     );
     const fallback: ClientGuessResponse = { kind: 'ask', options: [] };
-    const guess = await safe(clientGuesser(ctx)(text, clients), fallback);
+    // R3 decision 6: projects come from the list this person is served (restricted ones left out), matched here
+    // only; nothing about them goes to Jev.
+    const cards = await safe(
+      safe(ctx.brain.identity(), UNKNOWN_IDENTITY).then(
+        async (who) => (await ctx.brain.projects?.(who))?.projects ?? [],
+      ),
+      [],
+    );
+    // N1: a project code of a visible open project names the client too, so Jev is not asked.
+    const coded = projectFromCode(text, cards, clients);
+    let guess: ClientGuessResponse = coded
+      ? { kind: 'sure', client: coded.client, how: 'ref', project: coded.project, projectHow: 'ref' }
+      : await safe(clientGuesser(ctx)(text, clients), fallback);
+    if (!coded && guess.kind === 'sure') {
+      const found = projectForClient(text, guess.client, cards, clients);
+      if (found) guess = { ...guess, project: found.project, projectHow: found.how };
+    }
     ctx.clientPickTally?.record(guessOutcome(guess));
     sendJson(res, 200, guess);
     return;

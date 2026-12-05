@@ -823,6 +823,15 @@
     .wo-label {
       max-width: 160px;
     }
+    /* Working on a project: the client leaves the screen, the project's title stays; the name still has both. */
+    .wo-lead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
     .jump {
       padding: 0 9px;
     }

@@ -34,7 +34,7 @@ The **Meetings** card on Home lists your coming meetings from your own calendar,
 
 - The card says when your calendar was last checked. If it's old, run /gm to update it. Until /gm has checked your calendar once, the card is empty.
 - Meetings are grouped by day, under **Today**, **Tomorrow** or the day's name. A line with **Next week** or **Week of** marks where a new week starts.
-- **Working on** doesn't narrow your meetings. You always see them all.
+- With **Working on** set, the card shows only that work's meetings. Press **Show all** to see the rest. A call now or soon always shows.
 - If a meeting has no event page of its own, the calendar icon opens that day instead.
 - On a project's page, the same link reads **Open invite**.
 - Only you see your meetings. Nobody else's calendar is used.

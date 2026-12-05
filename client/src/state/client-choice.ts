@@ -106,6 +106,15 @@ export function useClientChoice(): string {
  * The chosen project key ('' for none). While one is chosen it clears itself if the projects list
  * loads without it (closed out of existence, or the folder went), so no screen filters to nothing.
  */
+/**
+ * Working on's own check for a chosen project the list no longer has (working-on.ts registers it). While one is
+ * registered it alone decides whether to clear, so a clear is announced and a failed read never wipes the choice.
+ */
+let missingProject: (() => void) | null = null;
+export function setMissingProjectHandler(handler: (() => void) | null): void {
+  missingProject = handler;
+}
+
 export function useProjectChoice(): ProjectChoice {
   const { project } = useSyncExternalStore(projectChoice.subscribe, projectChoice.get);
   const { list } = useSyncExternalStore(projectsStore.subscribe, projectsStore.get);
@@ -113,7 +122,10 @@ export function useProjectChoice(): ProjectChoice {
     if (project) projectsStore.ensure();
   }, [project]);
   useEffect(() => {
-    if (project && list && !list.projects.some((p) => p.key === project)) projectChoice.set('');
+    if (project && list && !list.projects.some((p) => p.key === project)) {
+      if (missingProject) missingProject();
+      else projectChoice.set('');
+    }
   }, [project, list]);
   return project;
 }

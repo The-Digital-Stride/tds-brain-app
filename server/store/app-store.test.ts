@@ -66,6 +66,26 @@ describe('app store', () => {
     expect(await store.get()).toEqual({ ...DEFAULT_PREFS, pins: ['z'] });
   });
 
+  it('keeps workingOn only when well formed; null clears it; absent stays out of the file', async () => {
+    const dir = fresh();
+    const store = createAppStore(dir);
+    expect('workingOn' in (await store.get())).toBe(false);
+    const on = { client: 'client:acme', project: 'acme/site' };
+    expect((await store.update({ workingOn: on })).workingOn).toEqual(on);
+    expect((await createAppStore(dir).get()).workingOn).toEqual(on);
+    // Something malformed keeps what was there.
+    expect((await store.update({ workingOn: { client: 'none', project: '' } } as never)).workingOn).toEqual(
+      on,
+    );
+    expect(
+      (await store.update({ workingOn: { client: 'client:acme', project: 'Bad Key' } } as never)).workingOn,
+    ).toEqual(on);
+    expect((await store.update({ pins: ['a'] })).workingOn).toEqual(on);
+    const cleared = await store.update({ workingOn: null });
+    expect(cleared.workingOn ?? null).toBeNull();
+    expect('workingOn' in JSON.parse(readFileSync(join(dir, 'prefs.json'), 'utf8'))).toBe(false);
+  });
+
   it('keeps favourite chats: an old file reads as none; bad ids and repeats are dropped; the newest 200 stay', async () => {
     const dir = fresh();
     mkdirSync(dir, { recursive: true });

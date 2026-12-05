@@ -163,36 +163,24 @@
     "alt": "The Skills drawer with a pinned skill at the top."
   },
   {
-    "id": "documents-grid",
-    "scene": "documents-grid",
+    "id": "files-grid",
+    "scene": "files-grid",
     "crop": ".lib-main",
     "callouts": [
       {
         "n": 1,
-        "target": ".lib-tools .seg[aria-label=\"Layout\"]"
+        "target": ".lib-filter .seg[aria-label=\"Type\"]"
       },
       {
         "n": 2,
-        "target": ".lib-tools .btn[data-variant=\"primary\"]"
-      }
-    ],
-    "alt": "Documents in a grid, filtered to one client."
-  },
-  {
-    "id": "images-grid",
-    "scene": "images-grid",
-    "crop": ".lib-main",
-    "callouts": [
-      {
-        "n": 1,
         "target": ".img-tile .tick-hit"
       },
       {
-        "n": 2,
+        "n": 3,
         "target": ".lib-tools .btn[data-variant=\"primary\"]"
       }
     ],
-    "alt": "Images in a grid, with one picture selected."
+    "alt": "Files on the Images tab, with one picture selected."
   },
   {
     "id": "attach-files",

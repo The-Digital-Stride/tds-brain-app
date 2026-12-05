@@ -121,7 +121,7 @@ describe('Meetings card', () => {
     expect(prompt).not.toContain('check');
   });
 
-  it('shows Notes filed with Open notes, which opens Documents', async () => {
+  it('shows Notes filed with Open notes, which opens Files', async () => {
     const item = { id: 'n1', kind: 'document' };
     api.libraryItems.mockResolvedValue({ files: [{ scope: { id: 'scope-1' }, item }] });
     show(reply({ last: meeting({ notes: { id: 'n1', path: 'clients/skyseal/call-notes/x.md' } }) }));

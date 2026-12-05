@@ -1,6 +1,7 @@
-// The Documents app's screens, loaded as one chunk only when the app is opened.
+// The Files app's screens, loaded as one chunk only when the app is opened.
 import '../shared/library.css';
+import '../images/images.css';
 import './documents.css';
 
-export { DocumentsPanel } from './DocumentsPanel.tsx';
-export { DocumentsSheet } from './DocumentsSheet.tsx';
+export { FilesPanel } from './FilesPanel.tsx';
+export { FilesSheet } from './FilesSheet.tsx';

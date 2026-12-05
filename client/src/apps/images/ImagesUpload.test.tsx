@@ -25,13 +25,13 @@ vi.mock('../../shell/ShellProvider.tsx', () => ({
   useShell: () => ({ state: { panelOpen: false }, dispatch: vi.fn(), modes: {} }),
 }));
 
-const { ImagesSheet } = await import('./ImagesSheet.tsx');
-const { imagesStore } = await import('./store.ts');
+const { FilesSheet } = await import('../documents/FilesSheet.tsx');
+const { docsStore } = await import('../documents/store.ts');
 const { projectsStore } = await import('../../state/projects.ts');
 
 let flag = true;
 beforeEach(() => {
-  imagesStore.reset();
+  docsStore.reset();
   projectsStore.reset();
   flag = true;
   api.libraryScopes.mockResolvedValue(SCOPES);
@@ -62,13 +62,13 @@ afterEach(() => {
 describe('Upload in Images', () => {
   it('has no button without canUpload', async () => {
     flag = false;
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     await screen.findByRole('region', { name: 'Brand' });
     expect(screen.queryByRole('button', { name: /^Upload/ })).toBeNull();
   });
 
-  it('is a primary button that sends the library scope, and says a PDF went to Documents', async () => {
-    render(<ImagesSheet />);
+  it('is a primary button that sends the library scope, and says a PDF went to Files', async () => {
+    render(<FilesSheet />);
     const button = await screen.findByRole('button', { name: "Upload to Acme Heating Ltd's library" });
     expect(button.getAttribute('data-variant')).toBe('primary');
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
@@ -76,7 +76,7 @@ describe('Upload in Images', () => {
     fireEvent.change(input, { target: { files: [new File(['x'], 'quote.pdf')] } });
     await waitFor(() =>
       expect(document.querySelector('.lib-note')?.textContent).toBe(
-        "Added quote.pdf to Acme Heating Ltd's Documents.",
+        "Added quote.pdf to Acme Heating Ltd's Files.",
       ),
     );
     expect(api.libraryUpload).toHaveBeenCalledWith({ upload: 'u1', scope: 'client:acme' });

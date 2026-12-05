@@ -22,7 +22,7 @@ vi.mock('../api.ts', () => ({
 }));
 
 const apps = vi.hoisted(() => [] as AppSlot[]);
-vi.mock('./apps.ts', () => ({ APPS: apps }));
+vi.mock('./apps.ts', () => ({ APPS: apps, APP_ALIASES: { images: 'documents' } }));
 
 // The Ads start-up board load (for ⌘K search) is mounted by the shell; its own behaviour is tested in
 // tools/ad-manager/Command.test.tsx, so here it is only checked to be switched on.

@@ -15,7 +15,7 @@ import { useDesk, useShell } from './ShellProvider.tsx';
 import { StateNote } from './StateNote.tsx';
 import { ViewerDrawer } from './ViewerDrawer.tsx';
 
-const APP_WORDS = { documents: 'Open in Documents', images: 'Open in Images' } as const;
+const OPEN_IN_FILES = 'Open in Files';
 
 /**
  * The file viewer: a wide drawer that slides over the desk to show one file large (a document, a
@@ -32,7 +32,7 @@ export function FileViewer() {
   const request = state.viewer;
   const heading = useRef<HTMLHeadingElement>(null);
   const headingId = useId();
-  // Set when "Open in Documents" closes the viewer: focus goes to the app, not back to the opener.
+  // Set when "Open in Files" closes the viewer: focus goes to the app, not back to the opener.
   const leaving = useRef(false);
   // After a delete: the file next to the deleted one in the list that opened this viewer.
   const afterDelete = useRef<HTMLElement | null>(null);
@@ -121,7 +121,7 @@ export function FileViewer() {
             headingId={headingId}
             headingRef={heading}
             onClose={close}
-            onOpenInDocuments={(file) => {
+            onOpenInFiles={(file) => {
               if (!file.item) return;
               leaving.current = true;
               dispatch({ type: 'close-viewer' });
@@ -174,7 +174,7 @@ export function FileViewer() {
           <div className="viewer-actions">
             {openIn ? (
               <button type="button" className="btn" onClick={openInApp}>
-                {APP_WORDS[openIn.app]}
+                {OPEN_IN_FILES}
               </button>
             ) : null}
             {webLink ? (

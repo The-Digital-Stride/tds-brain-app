@@ -6,7 +6,7 @@ order: 7
 summary: Decide on ad changes Claude has proposed, and see how each Google Ads account is doing.
 benefit: Ad changes get a clear yes or no from you, and nothing goes live by accident.
 roles: all
-related: [workbench, ads-command-centre, ads-account-summary, documents]
+related: [workbench, ads-command-centre, ads-account-summary, files]
 since: 0.46.0
 reviewed: 2026-11-30
 ---

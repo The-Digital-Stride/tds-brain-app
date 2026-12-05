@@ -93,11 +93,12 @@ const NONE: LibraryItem[] = [];
 
 /**
  * Everything a library sheet needs from the server: the scopes, the one on screen and its items of
- * this app's kind. Refetches when the store says the library changed.
+ * this app's kind (both kinds when `kind` is left out: the Files app). Refetches when the store says the
+ * library changed.
  */
 export function useLibraryData<S extends LibraryState>(
   store: LibraryStore<S>,
-  kind: LibraryKind,
+  kind?: LibraryKind,
 ): LibraryData {
   const s = useLibrary(store);
   const { libraryVersion, boot } = useStore();
@@ -112,9 +113,15 @@ export function useLibraryData<S extends LibraryState>(
     libraryVersion,
     () => api.library(scope),
   );
-  const projectFiles = useLoaded(project ? `${project}|${kind}` : null, libraryVersion, () =>
-    api.projectFiles(project, kind),
+  // A project's files come one kind per call, so both kinds are two calls (Files), their hidden counts summed.
+  const first: LibraryKind = kind ?? 'document';
+  const projectFiles = useLoaded(project ? `${project}|${first}` : null, libraryVersion, () =>
+    api.projectFiles(project, first),
   );
+  const projectPictures = useLoaded(project && !kind ? `${project}|image` : null, libraryVersion, () =>
+    api.projectFiles(project, 'image'),
+  );
+  const both = !kind;
 
   // Hold the library the screen fell back to, so choosing that same client later drops nothing.
   const ready = scopesLoad.status === 'ready';
@@ -124,18 +131,28 @@ export function useLibraryData<S extends LibraryState>(
 
   const own = project ? null : listing.data;
   const byProject = project ? projectFiles.data : null;
+  const pictures = project && both ? projectPictures.data : null;
+  const mine = (i: LibraryItem) => !kind || i.kind === kind;
   const items = own
-    ? own.items.filter((i) => i.kind === kind)
+    ? own.items.filter(mine)
     : byProject
-      ? byProject.items.filter((i) => i.kind === kind)
+      ? [...byProject.items, ...(pictures?.items ?? [])].filter(mine)
       : NONE;
+  // A project's files are ready when every call has answered; one that failed fails the lot.
+  const calls = both ? [projectFiles, projectPictures] : [projectFiles];
+  const projectStatus = calls.some((c) => c.status === 'failed')
+    ? 'failed'
+    : calls.every((c) => c.status === 'ready')
+      ? 'ready'
+      : 'loading';
+  const failedCall = calls.find((c) => c.status === 'failed');
   const base = { scopes, scope, scopeName: scopes.find((x) => x.id === scope)?.name ?? '' };
   const done = {
     items,
     order: own?.groups ?? [],
     truncated: own?.truncated ?? false,
     project,
-    hiddenLinks: byProject?.hidden ?? 0,
+    hiddenLinks: (byProject?.hidden ?? 0) + (pictures?.hidden ?? 0),
     canUpload: own?.canUpload === true,
   };
 
@@ -143,9 +160,11 @@ export function useLibraryData<S extends LibraryState>(
     return {
       ...base,
       ...done,
-      status: projectFiles.status,
-      message: projectFiles.message,
-      retry: projectFiles.retry,
+      status: projectStatus,
+      message: failedCall?.message ?? null,
+      retry: () => {
+        for (const c of calls) c.retry();
+      },
     };
   }
 

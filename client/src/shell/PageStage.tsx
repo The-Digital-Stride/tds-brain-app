@@ -89,15 +89,15 @@ export function PageStage({
   headingId,
   headingRef,
   onClose,
-  onOpenInDocuments,
+  onOpenInFiles,
 }: {
   chat: string;
   pageKey: string;
   headingId: string;
   headingRef: RefObject<HTMLHeadingElement | null>;
   onClose: () => void;
-  /** Opens the page's source file in Documents (the viewer closes itself first). */
-  onOpenInDocuments?: (file: ChatFile) => void;
+  /** Opens the page's source file in Files (the viewer closes itself first). */
+  onOpenInFiles?: (file: ChatFile) => void;
 }) {
   const { chats, sessions, askPage, openChat, run } = useStore();
   const snapshot = chats[chat];
@@ -292,9 +292,9 @@ export function PageStage({
               Download with TDS branding
             </button>
           ) : null}
-          {sourceFile?.item && onOpenInDocuments ? (
-            <button type="button" className="btn" onClick={() => onOpenInDocuments(sourceFile)}>
-              Open in Documents
+          {sourceFile?.item && onOpenInFiles ? (
+            <button type="button" className="btn" onClick={() => onOpenInFiles(sourceFile)}>
+              Open in Files
             </button>
           ) : null}
           {page.url ? (

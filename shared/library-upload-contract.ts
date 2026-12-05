@@ -1,5 +1,5 @@
 /**
- * Contract for uploading files into the library from Documents, Images and a project's Files tab
+ * Contract for uploading files into the library from the Files area and a project's Files tab
  * (plan docs/plans/2026-11-26-file-types-and-uploads.md). The server and the client both build against
  * this file. Nothing here changes the brain's `tdsapp-files` script: the app only runs its existing
  * `add` (v0.2, 'files-add-v1') and, for a project, the projects skill's existing `link`.
@@ -84,7 +84,7 @@ export const LIBRARY_UPLOAD_MESSAGES = {
   projectChanged: "Someone changed this project just now, so the file wasn't added. Try again.",
   saveRefused: "The file couldn't be saved here. You may not have access to this client's folder.",
   saveFailed: "The file couldn't be saved. Try again.",
-  /** `{where}` is "Acme Heating's Documents" or "your personal files". */
+  /** `{where}` is "Acme Heating's Files" or "your personal files". */
   savedNotLinked: (where: string) =>
     `The file was saved in ${where}, but couldn't be added to the project. Add it from the project's Files tab with Add files.`,
 } as const;

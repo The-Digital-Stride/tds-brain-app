@@ -33,7 +33,7 @@ Home is the first screen you see in TDS Cortex. It has a message box for startin
 
 ![The top bar, with the Working on chip set to Acme Heating.](images/working-on.webp)
 
-At the top of every screen, the **Working on** chip shows what you are busy on. It reads "Working on: All work" until you set it. Press it to pick a client or project, and **✕** to stop. It is kept after a reload. Tasks, Images and Documents then show only that work, except **Urgent** tasks. See [Tasks](help:todos).
+At the top of every screen, the **Working on** chip shows what you are busy on. It reads "Working on: All work" until you set it. Press it to pick a client or project, and **✕** to stop. It is kept after a reload. Tasks and Files then show only that work, except **Urgent** tasks. See [Tasks](help:todos).
 
 **Start my day**, above the box, runs the good morning skill in a new chat. It shows only if your Brain has that skill. Under the box are cards: your [meetings](help:meetings), [task updates](help:task-notices), the things you pinned, and the newest things. While an Ads change waits for your yes, an **Ads approvals** card shows too.
 

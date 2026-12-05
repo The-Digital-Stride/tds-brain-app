@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { appsFor } from './app-roles.ts';
-import { APPS } from './apps.ts';
+import { APP_ALIASES, APPS } from './apps.ts';
 import { searchSources } from './search-sources.ts';
 import { SECTIONS } from './sections.ts';
 
@@ -17,12 +17,21 @@ const NULL_SEARCH_REASONS: Record<string, string> = {
 };
 
 describe('APPS', () => {
-  it('holds the library apps, Projects and My day in a normal build; the library apps each have a panel', () => {
-    expect(APPS.map((a) => a.id)).toEqual(['images', 'documents', 'projects', 'my-day']);
+  it('holds Files, Projects and My day in a normal build; Files has a panel', () => {
+    expect(APPS.map((a) => a.id)).toEqual(['documents', 'projects', 'my-day']);
+    expect(APPS[0]?.title).toBe('Files');
     expect(APPS[0]?.Panel).toBeDefined();
-    expect(APPS[0]?.panelLabel).toBe('Image details');
-    expect(APPS[1]?.Panel).toBeDefined();
-    expect(APPS[1]?.panelLabel).toBe('Document details');
+    expect(APPS[0]?.panelLabel).toBe('File details');
+  });
+
+  it('Images is an alias of Files, not an app, and Files searches two groups that both open Files', () => {
+    expect(APP_ALIASES).toEqual({ images: 'documents' });
+    expect(APPS.some((a) => a.id === 'images')).toBe(false);
+    const files = APPS[0];
+    expect([files?.search?.title, ...(files?.extraSearch ?? []).map((s) => s.title)]).toEqual([
+      'Images',
+      'Documents',
+    ]);
   });
 });
 
@@ -52,6 +61,10 @@ describe('APPS and the global search', () => {
       expect(searchSources()).toContain(app.search);
       expect(Boolean(app.search.search) !== Boolean(app.search.searchAsync)).toBe(true);
       expect(app.search.title.length).toBeGreaterThan(0);
+      for (const extra of app.extraSearch ?? []) {
+        expect(ids.filter((id) => id === extra.id)).toHaveLength(1);
+        expect(searchSources()).toContain(extra);
+      }
     }
   });
 

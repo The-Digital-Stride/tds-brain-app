@@ -1,5 +1,5 @@
 /**
- * Uploads into the library from Documents, Images and a project's Files tab (plan
+ * Uploads into the library from Files and a project's Files tab (plan
  * docs/plans/2026-11-26-file-types-and-uploads.md, decisions 3-5, 7 and 9; overseer rulings 3, 4, 5 and 7).
  *
  * `decideUpload` is the one rule for where a file may go and whether this person may put it there. The
@@ -51,7 +51,7 @@ export type UploadDecision =
       /** Brain-relative destination; null when no file name was given (the flags). */
       path: string | null;
       kind: LibraryKind | null;
-      /** "Acme Heating's Documents" or "your personal files"; null without a file name. */
+      /** "Acme Heating's Files" or "your personal files"; null without a file name. */
       where: string | null;
     }
   | { ok: false; refusal: UploadRefusal };
@@ -119,9 +119,7 @@ export function decideUpload(
     return { ok: true, scope: place.scope.id, personal, path: null, kind: null, where: null };
   const path = `${place.base}/${kind === 'image' ? 'images' : 'files'}/${cleanUploadName(name)}`;
   if (isNeverListed(path)) return { ok: false, refusal: 'not-allowed' };
-  const where = personal
-    ? PERSONAL_WHERE
-    : `${place.scope.name}'s ${kind === 'image' ? 'Images' : 'Documents'}`;
+  const where = personal ? PERSONAL_WHERE : `${place.scope.name}'s Files`;
   return { ok: true, scope: place.scope.id, personal, path, kind, where };
 }
 

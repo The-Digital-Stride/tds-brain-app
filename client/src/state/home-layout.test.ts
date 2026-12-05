@@ -13,7 +13,8 @@ const src = (over: Partial<ShortcutSources> = {}): ShortcutSources => ({
   tools: [{ section: 'workbench', tool: 'ad-manager', title: 'Ads Manager' }],
   places: [
     { id: 'projects', title: 'Projects' },
-    { id: 'documents', title: 'Documents' },
+    { id: 'documents', title: 'Files' },
+    { id: 'images', title: 'Images', legacy: true },
   ],
   drawers: [
     { id: 'todos', title: 'Tasks' },
@@ -67,9 +68,15 @@ describe('resolveShortcut for a retired kind', () => {
 describe('resolveShortcut for places and drawers', () => {
   it('a place is ready, labelled by its title, and opens it', () => {
     const r = resolveShortcut({ kind: 'place', place: 'documents' }, src());
-    expect(r).toMatchObject({ state: 'ready', key: 'place:documents', label: 'Documents' });
+    expect(r).toMatchObject({ state: 'ready', key: 'place:documents', label: 'Files' });
     if (r.state === 'ready') r.run();
     expect(actions.openPlace).toHaveBeenCalledWith('documents');
+  });
+  it('a saved Images shortcut still resolves, labelled Images, and opens the place', () => {
+    const r = resolveShortcut({ kind: 'place', place: 'images' }, src());
+    expect(r).toMatchObject({ state: 'ready', key: 'place:images', label: 'Images' });
+    if (r.state === 'ready') r.run();
+    expect(actions.openPlace).toHaveBeenCalledWith('images');
   });
   it('a drawer is ready, labelled by its title, and opens it', () => {
     const r = resolveShortcut({ kind: 'drawer', drawer: 'todos' }, src());
@@ -78,7 +85,7 @@ describe('resolveShortcut for places and drawers', () => {
     expect(actions.openDrawer).toHaveBeenCalledWith('todos');
   });
   it('a place or drawer this app no longer has is gone', () => {
-    expect(resolveShortcut({ kind: 'place', place: 'images' }, src())).toMatchObject({
+    expect(resolveShortcut({ kind: 'place', place: 'images' }, src({ places: [] }))).toMatchObject({
       state: 'gone',
       label: 'images',
     });
@@ -110,7 +117,7 @@ describe('shortcutChoices', () => {
     const c = shortcutChoices([], src());
     expect(c.map((x) => [x.group, x.label])).toEqual([
       ['Places', 'Projects'],
-      ['Places', 'Documents'],
+      ['Places', 'Files'],
       ['Drawers', 'Tasks'],
       ['Drawers', 'Chats'],
       ['Tools', 'Ads Manager'],
@@ -126,7 +133,7 @@ describe('shortcutChoices', () => {
       ],
       src(),
     );
-    expect(c.map((x) => x.label)).toEqual(['Documents', 'Tasks']);
+    expect(c.map((x) => x.label)).toEqual(['Files', 'Tasks']);
   });
   it('has no tools while the tool list loads', () => {
     expect(shortcutChoices([], src({ tools: null })).some((x) => x.group === 'Tools')).toBe(false);

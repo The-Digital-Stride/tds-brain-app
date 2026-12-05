@@ -12,6 +12,7 @@ import { basename, join, relative, resolve, sep } from 'node:path';
 import sharp from 'sharp';
 import type {
   ClientInfo,
+  LibraryAllResponse,
   LibraryFile,
   LibraryItem,
   LibraryKind,
@@ -23,7 +24,7 @@ import type {
   LibraryView,
   Role,
 } from '../../shared/contract.ts';
-import { LIBRARY_RECENT_MAX, LIBRARY_SEARCH_MAX } from '../../shared/contract.ts';
+import { LIBRARY_ALL_MAX, LIBRARY_RECENT_MAX, LIBRARY_SEARCH_MAX } from '../../shared/contract.ts';
 import { PROTECTED_CLIENT_FILES, PROTECTED_NAMES } from '../../shared/files-contract.ts';
 import {
   isLinkFilePath,
@@ -206,6 +207,11 @@ export interface Library {
     mine?: MyChanges,
     scope?: string,
   ): Promise<LibraryRecentResponse>;
+  /**
+   * Every client and shared file (never personal), newest first, capped at LIBRARY_ALL_MAX (see LibraryAllResponse).
+   * Never throws.
+   */
+  all(): Promise<LibraryAllResponse>;
   scopes(): Promise<LibraryScope[]>;
   list(scope: string): Promise<LibraryListing | null>;
   file(id: string): Promise<LibraryFile | null>;
@@ -1434,6 +1440,38 @@ export function createLibrary(root: string, opts: LibraryOptions): Library {
     return { files: found.slice(0, LIBRARY_RECENT_MAX).map((f) => f.hit), partial };
   }
 
+  async function all(): Promise<LibraryAllResponse> {
+    const view = await serveView();
+    const keys = view.keys;
+    const { listings, partial } = await gatherListings((scope) => scope.kind !== 'personal');
+    const matched: { hit: LibrarySearchHit; at: number }[] = [];
+    for (const { scope, items } of listings) {
+      const info: LibraryScope = { id: scope.id, name: scope.name, kind: scope.kind };
+      for (const item of items) {
+        if (view.hidden(item.path)) continue;
+        const projects = keys ? keys(item.path) : undefined;
+        matched.push({
+          hit: { item: projects ? { ...item, projects } : item, scope: info },
+          at: Date.parse(item.modified) || 0,
+        });
+      }
+    }
+    await view.judge(matched.map((f) => f.hit.item));
+    const found = matched.filter((f) => !view.hidden(f.hit.item.path));
+    found.sort(
+      (a, b) =>
+        b.at - a.at ||
+        a.hit.item.title.localeCompare(b.hit.item.title, 'en', { sensitivity: 'base' }) ||
+        a.hit.item.path.localeCompare(b.hit.item.path, 'en', { sensitivity: 'base' }),
+    );
+    return {
+      files: found.slice(0, LIBRARY_ALL_MAX).map((f) => f.hit),
+      total: found.length,
+      truncated: found.length > LIBRARY_ALL_MAX,
+      partial,
+    };
+  }
+
   /** `itemForPath` with the delete flag and projects an item is served with. */
   async function servedItemForPath(
     rel: string,
@@ -1466,6 +1504,14 @@ export function createLibrary(root: string, opts: LibraryOptions): Library {
         return await recent(kind, project, mine, scope);
       } catch {
         return { files: [], partial: !!mine };
+      }
+    },
+
+    async all() {
+      try {
+        return await all();
+      } catch {
+        return { files: [], total: 0, truncated: false, partial: true };
       }
     },
 

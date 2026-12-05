@@ -6,14 +6,14 @@ order: 3
 summary: Add images, documents and web links to a task, or upload new files.
 benefit: The brief, the logo or the quote sits with the job, so nobody goes looking for it.
 roles: all
-related: [todos, adding-todos, asked-of-others, personal-todos, documents, images, task-updates]
+related: [todos, adding-todos, asked-of-others, personal-todos, files, task-updates]
 since: 0.44.0
 reviewed: 2026-11-27
 ---
 
 ## What it does
 
-A task can have files. They are listed under its details, in **Files**. You can add a file that is already in the library, or upload a new one. Uploads are saved in the library, so they also show in Images and Documents.
+A task can have files. They are listed under its details, in **Files**. You can add a file that is already in the library, or upload a new one. Uploads are saved in the library, so they also show in Files.
 
 ## Why it helps
 
@@ -32,7 +32,7 @@ A task can have files. They are listed under its details, in **Files**. You can 
 
 ## Good to know
 
-- An upload goes into the task's client folder, in Files or Images. This works when the task's client is set and matches a client in the brain.
+- An upload goes into the task's client folder, in its Files. This works when the task's client is set and matches a client in the brain.
 - Otherwise it goes to your personal files. Cortex says so first: the file saves to your personal files, and only you can open it.
 - To add a personal file to a team task, Cortex asks first. Its name shows to everyone with the brain once it syncs, but only you can open it.
 - A link must start with http or https.

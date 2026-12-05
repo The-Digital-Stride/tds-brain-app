@@ -165,13 +165,13 @@ describe('decideUpload: the one rule for flags and requests', () => {
       personal: false,
       path: 'clients/acme-heating/files/quote.pdf',
       kind: 'document',
-      where: "Acme Heating's Documents",
+      where: "Acme Heating's Files",
     });
     expect(decideUpload({ scope: 'client:acme-heating' }, 'Logo.PNG', ok)).toMatchObject({
       ok: true,
       path: 'clients/acme-heating/images/Logo.PNG',
       kind: 'image',
-      where: "Acme Heating's Images",
+      where: "Acme Heating's Files",
     });
     expect(decideUpload({ scope: 'personal' }, 'notes.md', ok)).toMatchObject({
       ok: true,
@@ -498,7 +498,7 @@ describe('createLibraryUpload: save', () => {
       scope: 'client:acme-heating',
       personal: false,
       linked: false,
-      problem: LIBRARY_UPLOAD_MESSAGES.savedNotLinked("Acme Heating's Documents"),
+      problem: LIBRARY_UPLOAD_MESSAGES.savedNotLinked("Acme Heating's Files"),
     });
     expect(f.saved).toEqual(['clients/acme-heating/files/quote.pdf']);
     const p = fake({ linkFails: new Error('x') });

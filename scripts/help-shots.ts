@@ -59,8 +59,7 @@ const VIEWPORTS: Record<string, { width: number; height: number }> = {
   'restricted-projects': { width: 1000, height: 460 },
   'todos-drawer': { width: 1000, height: 600 },
   'skills-drawer': { width: 1000, height: 560 },
-  'documents-grid': { width: 920, height: 700 },
-  'images-grid': { width: 920, height: 600 },
+  'files-grid': { width: 920, height: 640 },
   'delete-chat': { width: 1000, height: 420 },
   'todo-add': { width: 1000, height: 640 },
   'todo-edit': { width: 1000, height: 700 },
@@ -157,10 +156,7 @@ function copyFilesSkill(): void {
 }
 
 const SEEDERS: Record<string, () => Promise<void>> = {
-  async 'documents-grid'() {
-    copyFilesSkill();
-  },
-  async 'images-grid'() {
+  async 'files-grid'() {
     copyFilesSkill();
   },
   async 'tokens-saved'() {
@@ -367,7 +363,7 @@ async function goHome(page: Page): Promise<void> {
   await page.locator('.home-composer').waitFor();
 }
 
-async function openApp(page: Page, name: 'Documents' | 'Images'): Promise<void> {
+async function openApp(page: Page, name: 'Files'): Promise<void> {
   await page.locator(`button.rail-item[aria-label="${name}"]`).click();
   await page.locator('.lib-main').waitFor();
   await page.locator('.lib-list').first().waitFor();
@@ -585,17 +581,12 @@ const SCENES: Record<string, Scene> = {
     await page.locator('#drawer .star-btn').nth(1).click();
   },
 
-  async 'documents-grid'(page) {
-    await openApp(page, 'Documents');
-    await page.getByRole('radio', { name: 'Grid' }).click();
-    for (const name of ['Plans', 'Notes', 'Other'])
-      await page.getByRole('button', { name: `Hide ${name}` }).click();
-    await page.locator('.lib-list .doc-glyph, .lib-list img').first().waitFor();
-    await thumbsLoaded(page);
-  },
-
-  async 'images-grid'(page) {
-    await openApp(page, 'Images');
+  async 'files-grid'(page) {
+    await openApp(page, 'Files');
+    await page
+      .locator('.lib-filter')
+      .getByRole('radio', { name: /^Images/ })
+      .click();
     await page.locator('.img-tile img').first().waitFor();
     await thumbsLoaded(page);
     await page.locator('.img-tile .tick').first().check();

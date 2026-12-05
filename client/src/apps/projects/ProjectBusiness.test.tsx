@@ -144,7 +144,7 @@ describe('ProjectBusiness', () => {
     expect(screen.getByRole('heading', { level: 4, name: /Where they stand/ })).toBeTruthy();
   });
 
-  it('opens the business file in Documents by its path', async () => {
+  it('opens the business file in Files by its path', async () => {
     const item = { id: 'x', path: PATH };
     api.library.mockResolvedValue({ items: [{ id: 'y', path: 'clients/skyseal/other.md' }, item] });
     show(reply());
@@ -158,7 +158,7 @@ describe('ProjectBusiness', () => {
     api.library.mockResolvedValue({ items: [] });
     show(reply());
     fireEvent.click(screen.getByRole('button', { name: 'Open the business file' }));
-    await screen.findByText("The business file can't be opened from here. Look for it in Documents.");
+    await screen.findByText("The business file can't be opened from here. Look for it under Files.");
     expect(openLibraryItem).not.toHaveBeenCalled();
   });
 });

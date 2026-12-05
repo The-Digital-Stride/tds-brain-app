@@ -338,11 +338,11 @@ describe('the page viewer', () => {
     }
   });
 
-  it('offers Open in Documents for a page with a source file, and says nothing of claude.ai without a link', () => {
+  it('offers Open in Files for a page with a source file, and says nothing of claude.ai without a link', () => {
     h.pages = [page({ url: null, fileKey: 'k1', versions: [v(1, { hasCopy: false })] })];
     h.files = [{ key: 'k1', item: { id: 'i' }, scope: { id: 'sc', name: 'S' } }];
     mount();
-    expect(screen.getByRole('button', { name: 'Open in Documents' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open in Files' })).toBeTruthy();
     expect(screen.getByText("This version isn't kept in the app.")).toBeTruthy();
     expect(screen.queryByText(/claude\.ai/)).toBeNull();
   });

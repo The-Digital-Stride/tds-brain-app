@@ -121,7 +121,7 @@ describe('the file viewer', () => {
     expect(within(dialog).getByRole('link', { name: 'Download audit.md' }).getAttribute('download')).toBe(
       'audit.md',
     );
-    expect(within(dialog).getByRole('button', { name: 'Open in Documents' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Open in Files' })).toBeTruthy();
     await waitFor(() => expect(within(dialog).getByText('Body text')).toBeTruthy());
     expect(document.activeElement).toBe(within(dialog).getByRole('heading', { name: 'Audit' }));
   });
@@ -177,10 +177,10 @@ describe('the file viewer', () => {
     expect(body.tabIndex).toBe(0);
   });
 
-  it('Open in Documents closes it and opens the file in the app, with its details panel showing', () => {
+  it('Open in Files closes it and opens the file in the app, with its details panel showing', () => {
     renderViewer();
     openIt();
-    fireEvent.click(screen.getByRole('button', { name: 'Open in Documents' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Files' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(h.openLibraryItem).toHaveBeenCalledWith('documents', 'client:acme', request.item);
     expect(h.openView).toHaveBeenCalledWith('app:documents');

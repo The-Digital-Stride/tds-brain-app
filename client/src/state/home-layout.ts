@@ -23,8 +23,8 @@ export interface ShortcutSources {
   tools: readonly { section: string; tool: string; title: string }[] | null;
   /** A tool's fixed title, for a shortcut that is still loading or gone. Falls back to the raw id when absent. */
   toolTitle?: (section: string, tool: string) => string | undefined;
-  /** The places (rail apps) a shortcut can open, in rail order. */
-  places: readonly { id: HomeShortcutPlace; title: string }[];
+  /** The places (rail apps) a shortcut can open, in rail order. `legacy`: still opens, but is not offered for a new shortcut (Images, now Files). */
+  places: readonly { id: HomeShortcutPlace; title: string; legacy?: boolean }[];
   /** The drawers a shortcut can open, by their rail names ("Tasks", "Chats"). */
   drawers: readonly { id: HomeShortcutDrawer; title: string }[];
   actions: {
@@ -82,6 +82,7 @@ export function shortcutChoices(current: readonly HomeShortcut[], src: ShortcutS
     .filter((c) => !have.has(homeShortcutKey(c.shortcut)))
     .map((c) => ({ group: 'Tools' as const, ...c }));
   const places = src.places
+    .filter((p) => !p.legacy)
     .map((p) => ({
       group: 'Places' as const,
       shortcut: { kind: 'place', place: p.id } as HomeShortcut,

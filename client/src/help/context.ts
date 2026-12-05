@@ -32,9 +32,8 @@ function pick(ctx: HelpContext): string {
     case 'guide':
       return 'cortex-guide';
     case 'app:documents':
-      return 'documents';
     case 'app:images':
-      return 'images';
+      return 'files';
     case 'app:projects':
       return 'projects';
     case 'app:my-day':

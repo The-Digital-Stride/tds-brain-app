@@ -344,8 +344,9 @@ describe('Rail hover expand', () => {
     expect(names[names.indexOf('Home') + 1]).toBe('Projects');
     const group = screen.getByText('Apps').closest('.rail-group') as HTMLElement;
     expect(within(group).queryByRole('button', { name: 'Projects' })).toBeNull();
-    expect(within(group).getByRole('button', { name: 'Images' })).toBeTruthy();
-    expect(within(group).getByRole('button', { name: 'Documents' })).toBeTruthy();
+    expect(within(group).getByRole('button', { name: 'Files' })).toBeTruthy();
+    expect(within(group).queryByRole('button', { name: 'Images' })).toBeNull();
+    expect(within(group).queryByRole('button', { name: 'Documents' })).toBeNull();
   });
 
   it('shows Skills to owners and scouts only, at the foot just above Help', () => {

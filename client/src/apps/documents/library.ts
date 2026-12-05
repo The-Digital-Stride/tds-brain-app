@@ -40,6 +40,24 @@ export function sortDocs(docs: LibraryItem[], sort: Sort): LibraryItem[] {
   return [...docs].sort((a, b) => (sort === 'name' ? byTitle(a, b) : time(b) - time(a) || byTitle(a, b)));
 }
 
+/** "1 file", "18 files": the Files app's count. */
+export function fileCountWords(n: number): string {
+  return plural(n, 'file', 'files');
+}
+
+/** "No files", "1 file, 840 KB", "18 files, 8.7 MB". */
+export function fileSummaryWords(files: LibraryItem[]): string {
+  if (files.length === 0) return 'No files';
+  return `${fileCountWords(files.length)}, ${sizeWords(files.reduce((sum, f) => sum + f.bytes, 0))}`;
+}
+
+/** The message a new chat starts with when it is opened from the Files app. */
+export function fileChatDraft(files: LibraryItem[]): string {
+  const [only] = files;
+  if (files.length === 1 && only) return `Help me with this file: ${only.path}`;
+  return `Help me with these ${files.length} files:\n${files.map((f) => `- ${f.path}`).join('\n')}`;
+}
+
 /** "1 document", "18 documents". */
 export function countWords(n: number): string {
   return plural(n, 'document', 'documents');

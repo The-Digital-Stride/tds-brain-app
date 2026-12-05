@@ -35,10 +35,9 @@ vi.mock('../../shell/ShellProvider.tsx', () => ({
 
 const { LibraryBrowser } = await import('./LibraryBrowser.tsx');
 const { DOCUMENTS } = await import('../documents/kind.tsx');
-const { DocumentsSheet } = await import('../documents/DocumentsSheet.tsx');
-const { ImagesSheet } = await import('../images/ImagesSheet.tsx');
+const { FilesSheet } = await import('../documents/FilesSheet.tsx');
 const { docsStore } = await import('../documents/store.ts');
-const { imagesStore } = await import('../images/store.ts');
+
 const { libraryScope } = await import('./store.ts');
 const { projectChoice, clientChoice } = await import('../../state/client-choice.ts');
 const { projectsStore } = await import('../../state/projects.ts');
@@ -72,7 +71,7 @@ function host(over: { scope?: string; current?: ReturnType<typeof doc> | null } 
 beforeEach(() => {
   projectsStore.reset();
   docsStore.reset();
-  imagesStore.reset();
+  docsStore.reset();
   api.libraryScopes.mockResolvedValue(SCOPES);
   api.library.mockImplementation(async (scope: string) =>
     listing(scope, [doc({ id: `${scope}.d` })], ['Reports']),
@@ -162,7 +161,7 @@ describe('the line that says what narrows the library', () => {
 describe('picking a client in the library box', () => {
   it('makes that client Working on; the same client keeps the project; your own files leave it be', async () => {
     projectChoice.set(rebuildKey as never);
-    render(<DocumentsSheet />);
+    render(<FilesSheet />);
     await waitFor(() => expect(docsStore.get().scope).toBe('client:acme'));
     pickOption('Library', 'Acme Heating Ltd');
     expect(projectChoice.get()).toEqual({ client: 'client:acme', project: rebuildKey });
@@ -179,7 +178,7 @@ describe('picking a client in the library box', () => {
 describe('Working on Acme · Rebuild, browsing another client', () => {
   it('leaves Working on alone, Images follows, and Back restores Acme', async () => {
     projectChoice.set(rebuildKey as never);
-    render(<DocumentsSheet />);
+    render(<FilesSheet />);
     // On Acme the library is narrowed to the project.
     await waitFor(() => expect(api.projectFiles).toHaveBeenCalledWith(rebuildKey, 'document'));
     expect(docsStore.get().scope).toBe('client:acme');
@@ -187,7 +186,7 @@ describe('Working on Acme · Rebuild, browsing another client', () => {
     act(() => docsStore.set({ scope: 'client:northwind' }));
     // Working on is unchanged and Images follows to the other client.
     expect(projectChoice.get()).toEqual({ client: 'client:acme', project: rebuildKey });
-    expect(imagesStore.get().scope).toBe('client:northwind');
+    expect(docsStore.get().scope).toBe('client:northwind');
     // The whole library of the other client, not narrowed.
     await waitFor(() => expect(api.library).toHaveBeenCalledWith('client:northwind'));
     api.projectFiles.mockClear();
@@ -196,7 +195,7 @@ describe('Working on Acme · Rebuild, browsing another client', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to Acme Heating Ltd' }));
     expect(docsStore.get().scope).toBe('client:acme');
-    expect(imagesStore.get().scope).toBe('client:acme');
+    expect(docsStore.get().scope).toBe('client:acme');
     expect(projectChoice.get()).toEqual({ client: 'client:acme', project: rebuildKey });
     await waitFor(() => expect(api.projectFiles).toHaveBeenCalledWith(rebuildKey, 'document'));
     expect(screen.queryByText(/Outside Working on/)).toBeNull();
@@ -204,9 +203,9 @@ describe('Working on Acme · Rebuild, browsing another client', () => {
 
   it('Images shows the same line when its library is outside Working on', async () => {
     projectChoice.set(rebuildKey as never);
-    render(<ImagesSheet />);
+    render(<FilesSheet />);
     await act(async () => {});
-    act(() => imagesStore.set({ scope: 'client:northwind' }));
+    act(() => docsStore.set({ scope: 'client:northwind' }));
     expect(await screen.findByText(/Outside Working on/)).toBeTruthy();
     expect(projectChoice.get().project).toBe(rebuildKey);
     expect(docsStore.get().scope).toBe('client:northwind');
@@ -214,7 +213,7 @@ describe('Working on Acme · Rebuild, browsing another client', () => {
 
   it('clearing Working on leaves the library where it is', async () => {
     projectChoice.set(rebuildKey as never);
-    render(<DocumentsSheet />);
+    render(<FilesSheet />);
     await waitFor(() => expect(docsStore.get().scope).toBe('client:acme'));
     act(() => projectChoice.set(''));
     await act(async () => {});

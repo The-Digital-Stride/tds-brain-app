@@ -57,8 +57,8 @@ export interface ItemProps {
 export interface KindSpec {
   /** Field-id prefix and root class, e.g. "docs". */
   id: string;
-  /** What one item is called on its bin ("Delete link"). Absent: "file". */
-  noun?: string;
+  /** What one item is called on its bin ("Delete link"). Absent: "file". A function names each item (Files: links). */
+  noun?: string | ((item: LibraryItem) => string);
   words: {
     searchLabel: string;
     placeholder: string;
@@ -73,8 +73,10 @@ export interface KindSpec {
   };
   /** False: the Layout switch is left out (the kind has one layout, the list). */
   layouts?: false;
-  /** A type filter: `value` is matched against `item.format`; the browser adds the counts. */
+  /** A type filter: `value` is matched against `typeOf(item)` (default `item.format`); the browser adds the counts. */
   formats?: { value: string; label: string }[];
+  /** Which type tab an item is on. Absent: its `format`. */
+  typeOf?(item: LibraryItem): string | undefined;
   sorts?: { value: string; label: string }[];
   /** Items matching the search (not the type filter). */
   filter(items: LibraryItem[], query: string): LibraryItem[];
@@ -183,7 +185,8 @@ export function LibraryBrowser({
     [data.items, hiddenFileIds],
   );
   const found = useMemo(() => spec.filter(items, view.query), [spec, items, view.query]);
-  const shown = format === 'all' ? found : found.filter((i) => i.format === format);
+  const typeOf = spec.typeOf ?? ((i: LibraryItem) => i.format);
+  const shown = format === 'all' ? found : found.filter((i) => typeOf(i) === format);
   const groups = useMemo(
     () => groupItems(spec.sort ? spec.sort(shown, view.sort ?? '') : shown, data.order),
     [spec, shown, view.sort, data.order],
@@ -192,14 +195,18 @@ export function LibraryBrowser({
   const ticked = view.ticked;
   const picked = selection && ticked ? items.filter((i) => ticked.has(i.id)) : [];
   const hidden = picked.filter((i) => !shown.includes(i)).length;
-  const pickedWords = selectionWords(spec.count(picked.length), hidden);
+  const pickedWords = selectionWords(
+    spec.count(picked.length),
+    hidden,
+    spec.formats ? 'your search or tab' : 'your search',
+  );
   const reserveBin = shown.some((i) => {
     if (takeOut && takeOut(i) !== null) return true;
     return bin && i.canDelete === true;
   });
   const formats = spec.formats?.map((f) => ({
     value: f.value,
-    label: `${f.label}, ${f.value === 'all' ? found.length : found.filter((i) => i.format === f.value).length}`,
+    label: `${f.label}, ${f.value === 'all' ? found.length : found.filter((i) => typeOf(i) === f.value).length}`,
   }));
   const scopeName = data.scopeName ?? '';
 
@@ -252,7 +259,7 @@ export function LibraryBrowser({
         onDelete={() => remove(item)}
         className="lib-delete"
         reserve={layout === 'list' && reserveBin}
-        {...(spec.noun ? { noun: spec.noun } : {})}
+        {...(spec.noun ? { noun: typeof spec.noun === 'function' ? spec.noun(item) : spec.noun } : {})}
       />
     );
   };

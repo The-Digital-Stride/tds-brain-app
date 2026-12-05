@@ -28,7 +28,7 @@ Claude can build a web page, such as a report or a chart. When Claude finishes a
 3. Type a note in the box under it. The box says **Suggest a change to this page**.
 4. To go back to a page later, open **Pages** on the Files tab.
 
-Buttons at the top of the page can include **Download with TDS branding**, **Open in Documents**, **Open on claude.ai** and **Copy link**.
+Buttons at the top of the page can include **Download with TDS branding**, **Open in Files**, **Open on claude.ai** and **Copy link**.
 
 ## Good to know
 

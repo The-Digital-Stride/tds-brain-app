@@ -219,8 +219,8 @@ export function ProjectActivity({
     dispatch({ type: 'open-drawer', drawer: 'todos' });
     dispatch({ type: 'open-todo', key, mode: 'read' });
   };
-  // A file opens in its app (Documents or Images), chosen there with its details in the panel, as the viewer's
-  // "Open in Documents" does. It is found among the project's files by its path, then its library by its id.
+  // A file opens in Files, on its own tab and chosen there with its details in the panel, as the viewer's
+  // "Open in Files" does. It is found among the project's files by its path, then its library by its id.
   const openFile = async (path: string) => {
     setMessage('');
     const missing = "That file can't be opened from here. Look for it under Files.";

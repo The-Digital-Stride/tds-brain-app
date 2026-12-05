@@ -43,9 +43,14 @@
     width: 132px;
     margin-left: auto;
   }
+  /* Seven counted tabs in the Files app: each option sizes to its words, and the row wraps before it squeezes them. */
   .lib-filter .seg {
     flex: 1 1 300px;
-    max-width: 560px;
+    max-width: 760px;
+  }
+  .lib-filter .seg > button {
+    flex: 1 0 auto;
+    white-space: nowrap;
   }
   /* An app with two switches keeps them together on the right. */
   .lib-tools .seg + .seg {
@@ -118,8 +123,9 @@
     gap: var(--sp-6);
   }
 
-  /* Documents' grid tile is a page: portrait, so a PDF's first page or a slide fills it without a band. */
-  .docs .img-tile {
+  /* A document's grid tile is a page: portrait, so a PDF's first page or a slide fills it without a band. Pictures
+   in the same grid stay landscape (Files shows both). */
+  .doc-tile {
     --thumb-ratio: 3 / 4;
   }
 }

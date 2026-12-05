@@ -64,6 +64,7 @@ export function createSetupBrain(): SearchableBrain {
     library: async () => null,
     libraryFile: async () => null,
     librarySearch: async () => ({ hits: [], total: 0, partial: false }),
+    libraryAll: async () => ({ files: [], total: 0, truncated: false }),
     deleteLibraryFile: async () => {
       throw new FilesChangeError('not-allowed', NO_BRAIN);
     },

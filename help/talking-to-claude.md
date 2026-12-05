@@ -6,7 +6,7 @@ order: 2
 summary: Ask for what you need, attach files, and see what Claude did.
 benefit: Get drafts, answers and filing done by explaining the job in plain words.
 roles: all
-related: [home, chats-drawer, approvals-and-questions, documents]
+related: [home, chats-drawer, approvals-and-questions, files]
 since: 0.36.0
 reviewed: 2026-11-24
 ---

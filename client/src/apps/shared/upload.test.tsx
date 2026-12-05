@@ -80,7 +80,7 @@ describe('checks before sending', () => {
     expect(uploadFile).toHaveBeenCalledTimes(1);
     expect(result.current.status.text).toContain('"x.svg" wasn\'t added: that type can\'t be added.');
     expect(result.current.status.text).toContain('Only PNG, JPG, WebP, GIF, PDF, Word');
-    expect(result.current.status.text).toContain("Added a.pdf to Acme Heating's Documents.");
+    expect(result.current.status.text).toContain("Added a.pdf to Acme Heating's Files.");
     // Some files were turned away, so it is a warning, not plain good news.
     expect(result.current.status.level).toBe('warn');
   });
@@ -180,7 +180,7 @@ describe('sending', () => {
     api.libraryUpload.mockResolvedValue(saved({ path: 'clients/acme/files/quote (2).pdf' }));
     await act(() => result.current.upload([f('quote.pdf')], LIB));
     expect(result.current.status).toEqual({
-      text: "Added quote (2).pdf to Acme Heating's Documents.",
+      text: "Added quote (2).pdf to Acme Heating's Files.",
       level: 'info',
     });
   });
@@ -192,7 +192,7 @@ describe('sending', () => {
       .mockResolvedValueOnce(saved({ path: 'clients/acme/images/b.png', kind: 'image' }))
       .mockResolvedValueOnce(saved({ path: 'clients/acme/files/c.pdf' }));
     await act(() => result.current.upload([f('a.pdf'), f('b.png'), f('c.pdf')], LIB));
-    expect(result.current.status.text).toBe("Added 3 files to Acme Heating's Documents and Images.");
+    expect(result.current.status.text).toBe("Added 3 files to Acme Heating's Files.");
   });
 
   it('says a personal upload is only on this Mac', async () => {
@@ -205,10 +205,10 @@ describe('sending', () => {
     expect(result.current.status.text).toBe('Added quote.pdf to your personal files. Only this Mac has it.');
   });
 
-  it('says an image uploaded from Images was saved in Documents when it was a PDF', async () => {
+  it('names one place, Files, whatever the file is', async () => {
     const { result } = setup();
     await act(() => result.current.upload([f('a.pdf')], LIB));
-    expect(result.current.status.text).toContain('Documents');
+    expect(result.current.status.text).toContain("Acme Heating's Files");
   });
 });
 
@@ -263,7 +263,7 @@ describe('a project upload', () => {
     expect(apply).toHaveBeenCalledTimes(2);
     expect(apply).toHaveBeenLastCalledWith(listWith('v3'));
     expect(result.current.status.text).toBe(
-      "Added 2 files to Website rebuild. Saved in Acme Heating's Documents.",
+      "Added 2 files to Website rebuild. Saved in Acme Heating's Files.",
     );
   });
 
@@ -276,7 +276,7 @@ describe('a project upload', () => {
 
   it('shows a saved-but-not-linked answer as a warning, stops, and never retries', async () => {
     const { result } = setup();
-    const problem = LIBRARY_UPLOAD_MESSAGES.savedNotLinked("Acme Heating's Documents");
+    const problem = LIBRARY_UPLOAD_MESSAGES.savedNotLinked("Acme Heating's Files");
     api.libraryUpload.mockResolvedValue(saved({ linked: false, problem }));
     await act(() => result.current.upload([f('a.pdf'), f('b.pdf')], { kind: 'project', card: base }));
     expect(api.libraryUpload).toHaveBeenCalledTimes(1);

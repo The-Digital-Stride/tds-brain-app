@@ -9,6 +9,7 @@ import {
 } from '../../../shared/contract.ts';
 import { isRestricted } from '../../../shared/project-visibility.ts';
 import { api } from '../api.ts';
+import { showFileType } from '../apps/documents/store.ts';
 import { NewChatBox } from '../components/NewChatBox.tsx';
 import { dueInWords, isOverdue, todayIso } from '../format.ts';
 import { homeOrderKey } from '../state/card-order.ts';
@@ -509,13 +510,20 @@ export function Home() {
     dispatch({ type: 'open-todo', key: row.todo.key, mode: 'read' });
   };
 
+  // Files opens on the tab a card is about (Images, or All), then shows Files.
+  const openFiles = (tab: 'all' | 'image') => {
+    showFileType(tab);
+    openView('app:documents');
+  };
+
   // Recent documents and Recent images: the same card, a different kind and wording.
   const recentFilesCard = (c: {
     id: 'recent-documents' | 'recent-images';
     title: string;
     list: ReturnType<typeof useRecentFiles>;
     expandedKey: PinnedCard;
-    app: 'app:documents' | 'app:images';
+    /** The Files tab the card's "All" button opens: all files, or the pictures. */
+    tab: 'all' | 'image';
     all: string;
     nouns: [string, string];
     empty: [string, string];
@@ -541,7 +549,7 @@ export function Home() {
             className="btn"
             data-variant="quiet"
             data-size="small"
-            onClick={() => openView(c.app)}
+            onClick={() => openFiles(c.tab)}
           >
             {c.all}
           </button>
@@ -1141,7 +1149,7 @@ export function Home() {
                         className="btn"
                         data-variant="quiet"
                         data-size="small"
-                        onClick={() => openView('app:documents')}
+                        onClick={() => openFiles('all')}
                       >
                         All files
                       </button>
@@ -1201,7 +1209,7 @@ export function Home() {
                   title: 'Recent documents',
                   list: recentDocs,
                   expandedKey: 'recentDocuments',
-                  app: 'app:documents',
+                  tab: 'all',
                   all: 'All documents',
                   nouns: ['document', 'documents'],
                   empty: [
@@ -1217,7 +1225,7 @@ export function Home() {
                   title: 'Recent images',
                   list: recentImages,
                   expandedKey: 'recentImages',
-                  app: 'app:images',
+                  tab: 'image',
                   all: 'All images',
                   nouns: ['image', 'images'],
                   empty: [

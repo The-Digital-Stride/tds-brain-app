@@ -76,7 +76,11 @@ export interface LibraryStore<S extends LibraryState> {
  * A small store for an app whose sheet and panel are mounted in different places in the shell and
  * both need the same state, so it lives outside React.
  */
-export function createLibraryStore<S extends LibraryState>(initial: () => S): LibraryStore<S> {
+export function createLibraryStore<S extends LibraryState>(
+  initial: () => S,
+  /** Which tab (the state's `format`) an opened item belongs on; absent: the tab goes back to its start. */
+  tabOf?: (item: LibraryItem) => unknown,
+): LibraryStore<S> {
   // An app opened after a library was chosen elsewhere starts on it.
   const start = (): S => {
     const s = initial();
@@ -121,6 +125,8 @@ export function createLibraryStore<S extends LibraryState>(initial: () => S): Li
       const base = initial() as unknown as Record<string, unknown>;
       const cleared: Record<string, unknown> = {};
       for (const key of ['query', 'format']) if (key in base) cleared[key] = base[key];
+      // The Files app lands on the tab the item belongs to, so it shows in the list when the person goes back.
+      if (tabOf && 'format' in base) cleared.format = tabOf(item);
       // Working on is never changed by opening a file: the library says the file is outside it.
       set({
         scope,

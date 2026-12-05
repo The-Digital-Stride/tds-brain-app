@@ -45,6 +45,8 @@ import type { PageAskRequest } from '../../shared/pages-contract.ts';
 import type { ProjectKey } from '../../shared/projects-contract.ts';
 import { type ChangeSubject, fitLooked, lookedMark, type TodoLooked } from '../../shared/todo-changes.ts';
 import { ApiFailure, api, streamUrl } from './api.ts';
+import { showFileType } from './apps/documents/store.ts';
+import { APP_ALIASES } from './shell/apps.ts';
 import { toolView } from './shell/sections.ts';
 import type { ToolSnapshot } from './shell/sections-contract.ts';
 import { type SettingsTab, settingsTabForFocus } from './shell/settings-tabs.ts';
@@ -1008,7 +1010,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     drawerGuard.current = guard;
   }, []);
 
-  const openView = useCallback((v: View) => leave(v, () => setView(v)), [leave]);
+  // An old app id (`app:images`) opens the app it became an alias of; Images becomes Files on its Images tab.
+  const openView = useCallback(
+    (v: View) => {
+      const alias = v.startsWith('app:') ? APP_ALIASES[v.slice(4)] : undefined;
+      const target: View = alias ? `app:${alias}` : v;
+      leave(target, () => {
+        if (alias) showFileType('image');
+        setView(target);
+      });
+    },
+    [leave],
+  );
   const openSettings = useCallback(
     (tab?: SettingsTab, focusId?: string) =>
       leave('settings', () => {

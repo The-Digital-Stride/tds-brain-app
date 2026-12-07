@@ -82,15 +82,24 @@ export function resetTodoFolds(): void {
 
 /** What a row needs to open the panel: set by the drawer for every to-do (reading needs no permission). */
 interface RowControls {
-  /** May edit (changes are on): the row has an Edit button. Without it the title opens the read view. */
+  /** May edit (changes are on). The title opens the task in the panel either way; Edit is in the panel. */
   canEdit: boolean;
+  /** Changes are on and the list knows the Urgent flag (TodoList.canUrgent): the row has an Urgent button. */
+  canUrgent: boolean;
+  /** Marks the task urgent, or takes the mark off, at once. */
+  onUrgent: (todo: TodoItem) => void;
+  /**
+   * The task open in the editor, if any: its Urgent button waits (the form has its own Urgent box, and a change
+   * from the row would put the form's version out of date, so its Save would be refused once).
+   */
+  editingKey: string | null;
   /** The keys of the open panel, to mark its row. */
   openKey: string | null;
   busy: boolean;
   open: (todo: TodoItem, mode: 'read' | 'edit') => void;
   /** The revealed task that sits outside Working on: its row points at the note that says so. */
   noteKey?: string | null;
-  /** Whether the person may do anything but read (change or tick off); with `canEdit`, shows the Edit button. */
+  /** Whether the person may do anything but read (change or tick off); with `canUrgent`, shows the Urgent button. */
   actionable: boolean;
 }
 
@@ -355,24 +364,30 @@ function TodoRow({
               on={favourite}
               onPress={(_, button) => onStar(todo, button)}
             />
-            {/* Edit only: someone who may only tick it off opens it from the title (three dots only ever open a
-                menu, design system Actions rule 3). */}
-            {controls.actionable && controls.canEdit ? (
+            {/* Urgent, on or off at once (Ian, 2026-12-07: it took the row's Edit button's place; Edit is in the
+                panel's header band). The label stays the same and `aria-pressed` says whether it is on, as Pin's. */}
+            {controls.actionable && controls.canUrgent ? (
               <button
                 type="button"
-                className="icon-btn todo-edit"
-                data-edit-for={todo.key}
-                aria-label={`Edit "${todo.title}"`}
-                data-tip="Edit"
+                className="icon-btn todo-flag"
+                data-urgent-for={todo.key}
+                aria-pressed={urgent}
+                aria-label={`Urgent: ${todo.title}`}
+                data-tip={
+                  controls.editingKey === todo.key
+                    ? 'Finish editing this task first'
+                    : urgent
+                      ? 'Remove the urgent mark'
+                      : 'Mark as urgent'
+                }
                 // aria-disabled, not disabled: a disabled button drops focus to the page (Actions rule 12).
-                aria-disabled={controls.busy || undefined}
+                aria-disabled={controls.busy || controls.editingKey === todo.key || undefined}
                 onClick={() => {
-                  if (controls.busy) return;
-                  onOpened(todo);
-                  controls.open(todo, 'edit');
+                  if (controls.busy || controls.editingKey === todo.key) return;
+                  controls.onUrgent(todo);
                 }}
               >
-                <Icon name="edit" size={16} />
+                <Icon name="flag" size={16} />
               </button>
             ) : null}
             <TodoChatButton todo={todo} onOpened={() => onOpened(todo)} describedBy={describedBy} />
@@ -602,6 +617,24 @@ export function TodosDrawer() {
   const filtersRef = useRef<HTMLDivElement>(null);
   // Focus follows a to-do whose star moved it (`useStarFocus`).
   const rememberStar = useStarFocus(scrollRef, favs);
+  // The same for the Urgent button: the row moves into or out of the Urgent group, so its button is a new one and
+  // focus drops to the page. Once the list shows the change, focus goes back to that task's button.
+  const urgentFocus = useRef<{ key: string; urgent: boolean } | null>(null);
+  useEffect(() => {
+    const want = urgentFocus.current;
+    if (!want || !todos) return;
+    const now = [...todos.mine, ...todos.open].find((t) => t.key === want.key);
+    // Not in the list yet: the change is still on its way.
+    if (now && isUrgent(now) !== want.urgent) return;
+    urgentFocus.current = null;
+    // Only when the row's move dropped focus to the page: never from something the person has moved on to.
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    const button = Array.from(
+      scrollRef.current?.querySelectorAll<HTMLElement>('[data-urgent-for]') ?? [],
+    ).find((b) => b.dataset.urgentFor === want.key && !b.closest('[hidden]'));
+    (button ?? scrollRef.current)?.focus();
+  }, [todos]);
 
   // The global search chose a to-do (`revealTodo`): show its tab with no filters, hold its group open and
   // open it in the panel. The request is taken at once, so it happens once. It waits for the list to load.
@@ -681,9 +714,7 @@ export function TodosDrawer() {
       (back ?? addButton.current ?? scrollRef.current)?.focus();
     } else {
       const id = CSS.escape(refocus);
-      const row =
-        document.querySelector<HTMLElement>(`[data-panel-for="${id}"]`) ??
-        document.querySelector<HTMLElement>(`[data-edit-for="${id}"]`);
+      const row = document.querySelector<HTMLElement>(`[data-panel-for="${id}"]`);
       // The row may have left the list (passed on) or sit in a closed group: fall back to Add, then the list.
       (row ?? addButton.current ?? scrollRef.current)?.focus();
     }
@@ -1212,8 +1243,52 @@ export function TodosDrawer() {
   const panelAsked =
     panel?.key && asked ? ([...asked.waiting, ...asked.done].find((t) => t.key === panel.key) ?? null) : null;
 
+  /** The row's Urgent button: one change, sent at once (easily put back: a status line, no Undo; Actions rule 4). */
+  const toggleUrgent = async (todo: TodoItem) => {
+    const next = !isUrgent(todo);
+    // Through the editor's own builder, so it carries the version it was pressed on and the scope it lives in.
+    const actions = buildEditActions(
+      todo,
+      { ...draftOf(todo), urgent: next },
+      false,
+      todos.canAttach,
+      false,
+      todos.canUpdate === true,
+      true,
+    );
+    if (actions.length === 0) return;
+    // Open the section the task moves to, so focus can follow it there.
+    const to = next
+      ? 'urgent'
+      : favs.includes(todo.key)
+        ? 'favourites'
+        : freshKeys.has(todo.key)
+          ? 'new'
+          : updatedById.has(todo.key)
+            ? 'updated'
+            : groupTodos([todo], todayIso())[0]?.key;
+    if (to) setFold(to, true);
+    urgentFocus.current = { key: todo.key, urgent: next };
+    setMessage('');
+    const result = await run(actions);
+    if (result.error) {
+      urgentFocus.current = null;
+      const { code, message } = result.error;
+      const why =
+        code === 'changed' || code === 'not-found' || code === 'not-allowed' ? message : 'Try again.';
+      return setMessage(
+        `${next ? "It wasn't marked as urgent." : "The urgent mark wasn't removed."} ${why}`,
+        true,
+      );
+    }
+    setMessage(next ? 'Marked as urgent.' : 'Urgent mark removed.');
+  };
+
   const rows: RowControls = {
     canEdit: canChange,
+    canUrgent: canChange && todos.canUrgent === true,
+    onUrgent: (todo) => void toggleUrgent(todo),
+    editingKey: panel?.mode === 'edit' ? (panel.key ?? null) : null,
     openKey: panel?.key ?? null,
     busy,
     open: openPanel,

@@ -91,7 +91,9 @@ const openAdd = async () => {
 };
 /** Opens a to-do in the panel, already editing. */
 const openEdit = async (title = 'Renew contract') => {
-  fireEvent.click(screen.getByRole('button', { name: `Edit "${title}"` }));
+  // The row has no Edit button (2026-12-07): the title opens the task, and Edit is in the panel's header band.
+  fireEvent.click(screen.getByRole('button', { name: title }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
   await screen.findByRole('form', { name: /^Edit/ });
 };
 
@@ -123,7 +125,8 @@ describe('Tasks drawer, changing tasks', () => {
   it('shows the controls only when changes are on', () => {
     render(<TodosDrawer />);
     expect(screen.getByRole('button', { name: 'Add a task' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Edit "Renew contract"' })).toBeTruthy();
+    // A row never has an Edit button: Edit is in the open task's header band.
+    expect(screen.queryByRole('button', { name: /^Edit/ })).toBeNull();
     cleanup();
     fakeShell.reset();
     for (const c of ['restricted', 'no-skill', 'switched-off'] as const) {
@@ -356,7 +359,7 @@ describe('Tasks drawer, changing tasks', () => {
     };
     setStore('on', undefined, [held]);
     render(<TodosDrawer />);
-    expect(screen.queryByRole('button', { name: 'Edit "Renew contract"' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Pin: Renew contract' })).toBeNull();
     const line = screen.getByText('"Renew contract" deleted.').closest('li') as HTMLElement;
     expect(line.classList.contains('undo-line')).toBe(true);
     expect(line.querySelector('.undo-line-bar')).not.toBeNull();
@@ -576,7 +579,7 @@ describe('Tasks drawer, conflict check and open adds', () => {
     if (after) fakeShell.dispatch(after);
     view.rerender(<TodosDrawer />);
     expect(screen.queryByRole('form', { name: /^Edit/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Edit "Theirs"' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Theirs' })).toBeTruthy();
   });
 
   it('offers Open to anyone when adding only with canAddOpen, and sends assignee null', async () => {

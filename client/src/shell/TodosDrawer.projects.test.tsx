@@ -436,7 +436,8 @@ describe('urgent tasks', () => {
     store.current = { ...store.current, todos: { ...(store.current.todos as object), canUrgent: true } };
     render(<TodosDrawer />);
     fireEvent.click(screen.getByRole('button', { name: /^Later/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Edit "Fix the header"' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fix the header' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     const box = (await screen.findByRole('checkbox', { name: 'Urgent' })) as HTMLInputElement;
     expect(box.checked).toBe(false);
     fireEvent.click(box);
@@ -446,6 +447,122 @@ describe('urgent tasks', () => {
     expect(changeTodos.mock.calls[0]?.[0]).toEqual([
       expect.objectContaining({ kind: 'urgent', id: 'm1.md', urgent: true }),
     ]);
+  });
+
+  const withUrgent = (on: boolean) => {
+    store.current = { ...store.current, todos: { ...(store.current.todos as object), canUrgent: on } };
+  };
+
+  it('gives a row an Urgent button in place of Edit, only when the script knows urgent', () => {
+    urgentStore();
+    withUrgent(true);
+    render(<TodosDrawer />);
+    fireEvent.click(screen.getByRole('button', { name: /^Later/ }));
+    const off = screen.getByRole('button', { name: 'Urgent: Fix the header' });
+    expect(off.getAttribute('aria-pressed')).toBe('false');
+    expect(off.getAttribute('data-tip')).toBe('Mark as urgent');
+    const on = screen.getByRole('button', { name: 'Urgent: Chase the invoice' });
+    expect(on.getAttribute('aria-pressed')).toBe('true');
+    expect(on.getAttribute('data-tip')).toBe('Remove the urgent mark');
+    // The row's Edit button has gone: Edit is in the open task's header band.
+    expect(screen.queryByRole('button', { name: /^Edit/ })).toBeNull();
+    cleanup();
+    fakeShell.reset();
+    withUrgent(false);
+    render(<TodosDrawer />);
+    expect(screen.queryByRole('button', { name: /^Urgent: / })).toBeNull();
+  });
+
+  it('marks a task urgent at once from its row, with the version it was pressed on, and says so', async () => {
+    urgentStore();
+    withUrgent(true);
+    render(<TodosDrawer />);
+    fireEvent.click(screen.getByRole('button', { name: /^Later/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Urgent: Fix the header' }));
+    const changeTodos = store.current.changeTodos as ReturnType<typeof vi.fn>;
+    await waitFor(() => expect(changeTodos).toHaveBeenCalledTimes(1));
+    const sent = changeTodos.mock.calls[0]?.[0] as { kind: string; expect?: string }[];
+    expect(sent).toEqual([expect.objectContaining({ kind: 'urgent', id: 'm1.md', urgent: true })]);
+    expect(sent[0]?.expect).toBeTruthy();
+    expect(await screen.findByText('Marked as urgent.')).toBeTruthy();
+    // No panel opened: the press changes the task where it is.
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('takes the urgent mark off from the row, and says why when it could not', async () => {
+    urgentStore();
+    withUrgent(true);
+    render(<TodosDrawer />);
+    fireEvent.click(screen.getByRole('button', { name: 'Urgent: Chase the invoice' }));
+    const changeTodos = store.current.changeTodos as ReturnType<typeof vi.fn>;
+    await waitFor(() => expect(changeTodos).toHaveBeenCalledTimes(1));
+    expect(changeTodos.mock.calls[0]?.[0]).toEqual([
+      expect.objectContaining({ kind: 'urgent', id: 'u1.md', urgent: false }),
+    ]);
+    expect(await screen.findByText('Urgent mark removed.')).toBeTruthy();
+    changeTodos.mockResolvedValueOnce({
+      done: 0,
+      error: { code: 'changed', message: 'Someone else changed this task. Check it and try again.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Urgent: Chase the invoice' }));
+    expect(
+      await screen.findByText(
+        "The urgent mark wasn't removed. Someone else changed this task. Check it and try again.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it('keeps the keyboard on the task when its flag moves it into the Urgent group', async () => {
+    urgentStore();
+    withUrgent(true);
+    const changeTodos = store.current.changeTodos as ReturnType<typeof vi.fn>;
+    // A real change: the list the next render reads has the task marked urgent, so its row moves group.
+    changeTodos.mockImplementation(async () => {
+      const todos = store.current.todos as { mine: TodoItem[] };
+      store.current = {
+        ...store.current,
+        todos: { ...todos, mine: todos.mine.map((t) => (t.key === 'm1.md' ? { ...t, urgent: true } : t)) },
+      };
+      return { done: 1 };
+    });
+    render(<TodosDrawer />);
+    fireEvent.click(screen.getByRole('button', { name: /^Later/ }));
+    const flag = screen.getByRole('button', { name: 'Urgent: Fix the header' });
+    flag.focus();
+    fireEvent.click(flag);
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Urgent: Fix the header' }).getAttribute('aria-pressed'),
+      ).toBe('true'),
+    );
+    // The row is a new one, in the Urgent group; focus followed it there and did not drop to the page.
+    const moved = screen.getByRole('button', { name: 'Urgent: Fix the header' });
+    expect(moved).not.toBe(flag);
+    expect(moved.closest('li')?.querySelector('.todo-urgent')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(moved));
+  });
+
+  it('holds the flag of the task that is open in the editor, so the form never goes out of date', async () => {
+    urgentStore();
+    withUrgent(true);
+    render(<TodosDrawer />);
+    fireEvent.click(screen.getByRole('button', { name: /^Later/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fix the header' }));
+    // Reading: the flag still works. Editing: it waits, and says why.
+    expect(
+      screen.getByRole('button', { name: 'Urgent: Fix the header' }).getAttribute('aria-disabled'),
+    ).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    await screen.findByRole('form', { name: /^Edit/ });
+    const flag = screen.getByRole('button', { name: 'Urgent: Fix the header' });
+    expect(flag.getAttribute('aria-disabled')).toBe('true');
+    expect(flag.getAttribute('data-tip')).toBe('Finish editing this task first');
+    fireEvent.click(flag);
+    expect(store.current.changeTodos as ReturnType<typeof vi.fn>).not.toHaveBeenCalled();
+    // Another task's flag is not held.
+    expect(
+      screen.getByRole('button', { name: 'Urgent: Chase the invoice' }).getAttribute('aria-disabled'),
+    ).toBeNull();
   });
 });
 

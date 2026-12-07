@@ -53,6 +53,7 @@ import { PAGE_NOTE_MAX } from '../../shared/pages-contract.ts';
 import type { ProjectCard } from '../../shared/projects-contract.ts';
 import { createProjects, type ProjectsIndex } from '../brain/projects.ts';
 import { PAGE_WRAPPER_CSP } from '../http/security.ts';
+import { type ApprovalLog, createApprovalLog } from '../store/approval-log.ts';
 import type { AssetCache } from '../store/asset-cache.ts';
 import { type ChatKindStore, createChatKindStore } from '../store/chat-kinds.ts';
 import { createChatPlaceStore } from '../store/chat-places.ts';
@@ -387,6 +388,7 @@ function setup(
     decorate?: (q: FakeQuery) => void;
     permissionMode?: () => AppPermissionMode;
     engineDefaults?: () => { model: string | null };
+    approvalLog?: ApprovalLog;
     uploads?: UploadStaging;
     dataDir?: string;
     levels?: LevelSources;
@@ -426,6 +428,7 @@ function setup(
     picker: opts.picker,
     uploads: opts.uploads,
     dataDir: opts.dataDir,
+    approvalLog: opts.approvalLog,
     chatKinds: opts.chatKinds,
     brain: fakeBrain(opts.brain),
     brainRoot: opts.brainRoot ?? BRAIN,
@@ -1333,6 +1336,162 @@ describe('permissions', () => {
     await flush();
     return { result: result as PermissionResult | null, s };
   }
+
+  describe('the approval log', () => {
+    async function logged(
+      decision: 'allow' | 'allow-session' | 'deny',
+      ask: { tool: string; input: Record<string, unknown>; ctx?: Record<string, unknown> },
+      mode: AppPermissionMode = 'default',
+    ) {
+      const approvalLog = createApprovalLog(null, () => new Date('2026-12-07T10:00:00Z'));
+      setup(
+        async ({ q }) => {
+          q.init();
+          await q.ask(ask.tool, ask.input, ask.ctx ?? {}).promise;
+          q.result();
+        },
+        { approvalLog, permissionMode: () => mode },
+      );
+      const s = await mgr.start({ prompt: 'go' });
+      await flush();
+      await mgr.replyPermission(s.id, { requestId: 'req-1', decision });
+      await flush();
+      return (await approvalLog.read()).entries;
+    }
+
+    it('keeps the shape of the card and the choice, not the command', async () => {
+      const entries = await logged('allow', {
+        tool: 'Bash',
+        input: { command: `node ${BRAIN}/.claude/skills/jev/scripts/a.cjs --client "Acme Heating"` },
+      });
+      expect(entries).toEqual([
+        {
+          at: '2026-12-07T10:00:00.000Z',
+          tool: 'Bash',
+          what: 'node .claude/skills/jev/scripts/a.cjs …',
+          where: null,
+          by: 'chat',
+          mode: 'default',
+          card: 'approval',
+          choice: 'allowed',
+        },
+      ]);
+    });
+
+    it('says when it was allowed for the chat, and when it was refused', async () => {
+      const forChat = await logged('allow-session', {
+        tool: 'Bash',
+        input: { command: 'node x.js' },
+        ctx: { suggestions },
+      });
+      expect(forChat.map((e) => e.choice)).toEqual(['allowed-for-chat']);
+      // "Allow for this chat" with nothing safe to widen is a plain allow.
+      const plain = await logged('allow-session', { tool: 'Bash', input: { command: 'node x.js' } });
+      expect(plain.map((e) => e.choice)).toEqual(['allowed']);
+      const no = await logged(
+        'deny',
+        {
+          tool: 'Edit',
+          input: { file_path: `${BRAIN}/.claude/settings.json`, old_string: 'a', new_string: 'b' },
+        },
+        'acceptEdits',
+      );
+      expect(no).toMatchObject([
+        {
+          tool: 'Edit',
+          what: '.claude/settings.json',
+          where: 'brain-settings',
+          mode: 'acceptEdits',
+          choice: 'denied',
+        },
+      ]);
+    });
+
+    it('notes a helper, a card the turn ended on, and a command the app refused itself', async () => {
+      const helper = await logged('allow', {
+        tool: 'Bash',
+        input: { command: 'ls' },
+        ctx: { agentID: 'agent-1' },
+      });
+      expect(helper.map((e) => e.by)).toEqual(['helper']);
+
+      const approvalLog = createApprovalLog(null);
+      setup(
+        async ({ q }) => {
+          q.init();
+          await q.ask('Bash', { command: `echo ${'x'.repeat(20_001)}` }).promise;
+          void q.ask('Bash', { command: 'git status' });
+          q.result();
+        },
+        { approvalLog },
+      );
+      await mgr.start({ prompt: 'go' });
+      await flush();
+      expect((await approvalLog.read()).entries.map((e) => [e.what, e.choice])).toEqual([
+        ['echo …', 'refused'],
+        ['git status', 'cancelled'],
+      ]);
+    });
+
+    it('logs later cards under edit mode once "Allow for this chat" switched it on', async () => {
+      const approvalLog = createApprovalLog(null);
+      setup(
+        async ({ q }) => {
+          q.init();
+          await q.ask(
+            'Edit',
+            { file_path: `${BRAIN}/a.md`, old_string: 'a', new_string: 'b' },
+            {
+              requestId: 'r1',
+              suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
+            },
+          ).promise;
+          await q.ask('Bash', { command: 'git status' }, { requestId: 'r2' }).promise;
+          q.result();
+        },
+        { approvalLog },
+      );
+      const s = await mgr.start({ prompt: 'go' });
+      await flush();
+      await mgr.replyPermission(s.id, { requestId: 'r1', decision: 'allow-session' });
+      await flush();
+      await mgr.replyPermission(s.id, { requestId: 'r2', decision: 'allow' });
+      await flush();
+      expect((await approvalLog.read()).entries.map((e) => [e.tool, e.mode, e.choice])).toEqual([
+        ['Edit', 'default', 'allowed-for-chat'],
+        ['Bash', 'acceptEdits', 'allowed'],
+      ]);
+    });
+
+    it('keeps nothing for a question', async () => {
+      const approvalLog = createApprovalLog(null);
+      setup(
+        async ({ q }) => {
+          q.init();
+          await q.ask('AskUserQuestion', {
+            questions: [
+              {
+                question: 'Which?',
+                header: 'Pick',
+                options: [
+                  { label: 'A', description: 'a' },
+                  { label: 'B', description: 'b' },
+                ],
+                multiSelect: false,
+              },
+            ],
+          }).promise;
+          q.result();
+        },
+        { approvalLog },
+      );
+      const s = await mgr.start({ prompt: 'go' });
+      await flush();
+      await mgr.replyQuestion(s.id, { requestId: 'req-1', answers: { 'Which?': 'A' } });
+      await flush();
+      expect((await approvalLog.read()).entries).toEqual([]);
+    });
+  });
 
   it('allow round-trips', async () => {
     const { result, s } = await askOnce('allow');

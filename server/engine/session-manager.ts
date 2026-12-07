@@ -101,6 +101,7 @@ import { parseProjectKey } from '../../shared/projects.ts';
 import type { ProjectCard, ProjectKey } from '../../shared/projects-contract.ts';
 import { isHiddenPath, type ProjectsIndex } from '../brain/projects.ts';
 import { PAGE_WRAPPER_CSP } from '../http/security.ts';
+import type { ApprovalChoice, ApprovalLog } from '../store/approval-log.ts';
 import { type AssetCache, inlinePageAssets } from '../store/asset-cache.ts';
 import { type ChatKindStore, createChatKindStore } from '../store/chat-kinds.ts';
 import { createChatPlaceStore } from '../store/chat-places.ts';
@@ -108,6 +109,7 @@ import { type ChatSummaryStore, createChatSummaryStore } from '../store/chat-sum
 import type { ContextReadingStore } from '../store/context-readings.ts';
 import type { PageCopyStore } from '../store/page-copies.ts';
 import { GONE_MESSAGE, type StagedFile, UploadError, type UploadStaging } from '../uploads/staging.ts';
+import { approvalSubject } from './approval-subject.ts';
 import {
   APP_CODE_LINE,
   type AppCodeContext,
@@ -242,6 +244,8 @@ export interface SessionManagerOptions {
   closeTimeoutMs?: number;
   /** Short status lines only. Never prompts, replies or tokens. */
   log?: (line: string) => void;
+  /** Which approval cards were shown and what was chosen, in the data folder. Without it nothing is kept. */
+  approvalLog?: ApprovalLog;
   /**
    * The approval mode for a new engine, read afresh each time (A18). Defaults to reading the
    * person's and the brain's Claude Code settings; tests inject their own.
@@ -1349,6 +1353,8 @@ interface Pending {
   questions: AskQuestion[];
   /** A merge or push (plan 2026-11-25-app-change-guards, decision 9): never "Allow for this chat". */
   publish: boolean;
+  /** The person pressed "Allow for this chat" and it widened something (for the approval log). */
+  sessionAllow?: boolean;
   settle(result: PermissionResult, outcome: Outcome): void;
 }
 
@@ -1390,6 +1396,8 @@ interface Session {
    * `canUseTool` (decision 7); 'exempt' for the brain's own sync. Cleared at turn end.
    */
   publishFacts: Map<string, CardFacts | 'exempt'>;
+  /** The approval mode this chat's engine last started in (for the approval log). */
+  mode: AppPermissionMode;
   turnRunning: boolean;
   interruptRequested: boolean;
   warnedKeySource: boolean;
@@ -1840,6 +1848,7 @@ export function createSessionManager(opts: SessionManagerOptions): SessionManage
       pending: new Map(),
       deniedTools: new Set(),
       publishFacts: new Map(),
+      mode: 'default',
       turnRunning: false,
       interruptRequested: false,
       warnedKeySource: false,
@@ -2123,7 +2132,27 @@ export function createSessionManager(opts: SessionManagerOptions): SessionManage
           });
       // Decisions 7 and 9: a merge or push shows the merge-and-push card, one confirmation at a time.
       const pub = isQuestion ? null : takePublish(s, toolName, input, ctx.toolUseID);
+      // The approval log (server/store/approval-log.ts): the card's shape and the choice, never its content.
+      const noteApproval = (choice: ApprovalChoice) => {
+        if (isQuestion || !opts.approvalLog) return;
+        try {
+          opts.approvalLog.record({
+            tool: toolName,
+            ...approvalSubject(toolName, input, {
+              brainRoot: opts.brainRoot,
+              uploadsRoot: opts.uploads?.root ?? null,
+            }),
+            by: ctx.agentID ? 'helper' : 'chat',
+            mode: s.mode,
+            card: pub ? 'merge-or-push' : 'approval',
+            choice,
+          });
+        } catch {
+          // The log never gets in the way of an answer.
+        }
+      };
       if (card?.refuse) {
+        noteApproval('refused');
         if (ctx.toolUseID) s.deniedTools.add(ctx.toolUseID);
         // A12: the person cannot review what they cannot see, so never ask about it.
         emit(s, {
@@ -2150,6 +2179,8 @@ export function createSessionManager(opts: SessionManagerOptions): SessionManage
           settle(result, outcome) {
             if (s.pending.get(requestId) !== pending) return;
             s.pending.delete(requestId);
+            if (outcome === 'allowed') noteApproval(pending.sessionAllow ? 'allowed-for-chat' : 'allowed');
+            else if (outcome !== 'answered') noteApproval(outcome);
             if (result.behavior === 'deny' && ctx.toolUseID) {
               s.deniedTools.add(ctx.toolUseID);
               // A refused helper never runs: free its slot.
@@ -2796,11 +2827,12 @@ export function createSessionManager(opts: SessionManagerOptions): SessionManage
 
   function startEngine(s: Session): void {
     const input = createInputQueue();
+    s.mode = resolveMode();
     const options: Options = {
       cwd: opts.brainRoot,
       pathToClaudeCodeExecutable: opts.claudePath ?? undefined,
       // Never 'bypassPermissions', and never allowDangerouslySkipPermissions: the app always asks.
-      permissionMode: resolveMode(),
+      permissionMode: s.mode,
       includePartialMessages: true,
       settingSources: ['user', 'project', 'local'],
       // Recorded once per chat (already the default; pinned here, decision 11).
@@ -4256,12 +4288,15 @@ export function createSessionManager(opts: SessionManagerOptions): SessionManage
               'Each merge or push needs its own yes, so "Allow for this chat" isn\'t offered.',
             );
           }
+          p.sessionAllow = p.kept.length > 0;
           p.settle(
             p.kept.length > 0
               ? { behavior: 'allow', updatedInput: p.input, updatedPermissions: p.kept }
               : { behavior: 'allow', updatedInput: p.input },
             'allowed',
           );
+          // Edit mode switched on for the rest of the chat: later cards are logged under it.
+          if (p.kept.some((u) => u.type === 'setMode')) s.mode = 'acceptEdits';
           return;
         case 'deny':
           p.settle(

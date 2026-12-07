@@ -155,7 +155,7 @@ const LONG_COMMAND_CHARS = 600;
 const LONG_COMMAND_LINES = 8;
 
 /** A root as written and as the disk resolves it (e.g. /tmp vs /private/tmp on macOS). */
-function brainRoots(brainRoot: string): string[] {
+export function brainRoots(brainRoot: string): string[] {
   const roots = [resolve(brainRoot)];
   try {
     const real = realpathSync.native(brainRoot);

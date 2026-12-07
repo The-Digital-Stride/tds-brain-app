@@ -57,6 +57,7 @@ import {
 } from './setup-mode.ts';
 import { createSetupService } from './setup-service.ts';
 import { createAppStore } from './store/app-store.ts';
+import { createApprovalLog } from './store/approval-log.ts';
 import { createAssetCache, sweepAssetTemps } from './store/asset-cache.ts';
 import { createChatKindStore } from './store/chat-kinds.ts';
 import { createChatLevelStore } from './store/chat-levels.ts';
@@ -220,6 +221,8 @@ function buildBrainSide(path: string | null) {
     log,
     uploads,
     dataDir: config.dataDir,
+    // Which approval cards were shown and what was chosen, in the data folder (never the brain).
+    approvalLog: createApprovalLog(config.dataDir),
     chatKinds,
     // Each chat's client and project (Projects R2 phase 1, decision 3), in the data folder, never the brain.
     chatPlaces,

@@ -151,6 +151,11 @@
   .todo-urgent {
     flex: none;
   }
+  /* The badge fills its line's height, and the project pill on the line below reaches 3px up (.todo-place), which is
+   more than the 2px between the lines: it sat on the badge's bottom edge. Under a badge the pill stands 4px clear. */
+  .todo-foot:has(> .todo-urgent):has(.todo-place) {
+    row-gap: calc(var(--sp-4) + 3px);
+  }
   .todo-meta-item {
     white-space: nowrap;
   }

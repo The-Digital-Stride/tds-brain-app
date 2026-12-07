@@ -315,7 +315,18 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  /* The Asked tab's dot: the same red as a new row, after the label. */
+  /* The news line under the tabs: the rail's red, so the number on the icon and this line read as one thing. */
+  .todo-news .home-narrowed-text::before {
+    content: "";
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: var(--sp-6);
+    border-radius: 50%;
+    vertical-align: 1px;
+    background: var(--danger);
+  }
+  /* A tab's dot (Mine, Asked): the same red as a new row, after the label. */
   .seg-dot {
     width: 6px;
     height: 6px;

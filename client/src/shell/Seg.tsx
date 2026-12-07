@@ -1,11 +1,14 @@
 import { type KeyboardEvent, useRef } from 'react';
 import type { SegProps } from './contract.ts';
 
-/** One choice. `dot` adds a small red dot after the label, with hidden words ("Asked, 2 has updates"). */
+/**
+ * One choice. `news` (above 0) adds a small red dot after the label, with hidden words that say the number
+ * ("Asked, 35, 2 new or updated"): the same red as the rail's count.
+ */
 export interface SegOption<T extends string> {
   value: T;
   label: string;
-  dot?: boolean;
+  news?: number;
 }
 
 /**
@@ -72,10 +75,10 @@ export function Seg<T extends string>({
             onClick={() => onChange(o.value)}
           >
             {o.label}
-            {o.dot ? (
+            {o.news ? (
               <>
                 <span className="dot seg-dot" aria-hidden="true" />
-                <span className="visually-hidden">, with updates</span>
+                <span className="visually-hidden">, {o.news} new or updated</span>
               </>
             ) : null}
           </button>

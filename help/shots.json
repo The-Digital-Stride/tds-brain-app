@@ -262,7 +262,7 @@
     "scene": "todo-updated",
     "crop": "#drawer",
     "pad": 0,
-    "alt": "The Tasks drawer with a New to you section and an Updated section. The updated task says who changed it and when."
+    "alt": "The Tasks drawer. A line under the tabs counts the new or updated tasks and has a Show button. Below are New to you and Updated."
   },
   {
     "id": "settings-todos-switch",

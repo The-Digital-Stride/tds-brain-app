@@ -127,6 +127,7 @@ export function AskedList({
   onProject,
   outside,
   updated = [],
+  showUpdated = 0,
   onMarkSeen,
   state,
   onRetry,
@@ -144,6 +145,8 @@ export function AskedList({
   outside?: (t: AskedTodo) => string | null;
   /** The tasks with a change since the person looked (waiting and done), newest first: shown at the top. */
   updated?: AskedUpdate[];
+  /** Counts presses of "Show" on the drawer's news line: each one opens the Updated fold again. */
+  showUpdated?: number;
   /** "Mark all as seen" on the Updated fold. */
   onMarkSeen?: () => void;
   state: AskedState;
@@ -154,6 +157,11 @@ export function AskedList({
   // The folds are held here so the panel's to-do can be kept in view: moving the panel (previous, next, global
   // search) to a row in a closed fold opens that fold, so closing the panel returns focus to the row.
   const [folds, setFolds] = useState({ updated: true, waiting: true, done: false });
+  const [seenShow, setSeenShow] = useState(showUpdated);
+  if (seenShow !== showUpdated) {
+    setSeenShow(showUpdated);
+    if (!folds.updated) setFolds({ ...folds, updated: true });
+  }
   const [seenKey, setSeenKey] = useState<string | null>(null);
   if (seenKey !== openKey) {
     setSeenKey(openKey);

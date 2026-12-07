@@ -369,8 +369,11 @@ export interface AskedTodos {
     identity: Identity,
     now: Date,
     projects?: () => Promise<ProjectsIndex>,
-    /** Task updates: this person may add an update to a waiting row (changes on, script lists updates-v1). */
-    canUpdate?: boolean,
+    /**
+     * What this person may add to a waiting row: `true` is an update alone (task updates, decision 8); an
+     * object names each (plan 2026-12-07-task-files-anywhere, decision 4: files and links too).
+     */
+    canUpdate?: boolean | { update?: boolean; attach?: boolean; upload?: boolean; link?: boolean },
   ): Promise<AskedTodoList>;
 }
 
@@ -423,6 +426,7 @@ export function createAskedTodos(run: GitLogRunner = runGit, shared?: AskedLog):
 
   return {
     async list(root, identity, now, projects, canUpdate = false) {
+      const can = typeof canUpdate === 'object' ? canUpdate : { update: canUpdate };
       if (!identity.slug) return { waiting: [], done: [], historyRead: true };
       const [waitingFiles, doneFiles] = await Promise.all([
         readTodoFiles(root, 'waiting'),
@@ -459,6 +463,8 @@ export function createAskedTodos(run: GitLogRunner = runGit, shared?: AskedLog):
         const projectMatch = index ? index.resolve(project, client, 'tds') : undefined;
         // THE task rule: every row here is one this person asked for, so a hidden project's is masked.
         const seen = taskRule(read, { project, projectMatch }, true);
+        const addable =
+          file.state === 'waiting' && seen === 'show' && !(read === 'unread' && project !== null);
         const item: AskedTodo = {
           key: `asked:${path}`,
           id: file.id,
@@ -496,11 +502,11 @@ export function createAskedTodos(run: GitLogRunner = runGit, shared?: AskedLog):
             ? { handedBack: true as const }
             : {}),
           // Only a waiting row, and never one in a hidden project (or any project while the index can't be read).
-          canUpdate:
-            canUpdate &&
-            file.state === 'waiting' &&
-            seen === 'show' &&
-            !(read === 'unread' && project !== null),
+          canUpdate: can.update === true && addable,
+          // Files and links follow the very same rule, each only when true (older readers see no new key).
+          ...(can.attach === true && addable ? { canAttach: true as const } : {}),
+          ...(can.upload === true && addable ? { canUpload: true as const } : {}),
+          ...(can.link === true && addable ? { canLink: true as const } : {}),
         };
         (file.state === 'done' ? done : waiting).push(seen === 'mask' ? maskTask(item) : item);
       }

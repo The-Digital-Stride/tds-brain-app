@@ -38,6 +38,7 @@ import {
   type ApiErrorCode,
   type AppPrefs,
   type AppStore,
+  type AskedTodo,
   type AskedTodoList,
   type Bootstrap,
   type BrainHealth,
@@ -2347,7 +2348,7 @@ async function uploadTodoFileRoute(
   if (!TODO_UPLOAD_TYPES.includes(ext) || classify(ext)?.kind !== file.kind) {
     throw new HttpError(400, 'bad-request', TODO_FILES_MESSAGES.badType);
   }
-  let saved: { path: string; personal: boolean };
+  let saved: { path: string; personal: boolean; version?: string };
   try {
     saved = await ctx.brain.uploadTodoFile(
       {
@@ -2365,7 +2366,12 @@ async function uploadTodoFileRoute(
     throw new HttpError(500, 'internal', TODO_CHANGE_MESSAGES.internal);
   }
   ctx.log(saved.personal ? 'Added a personal file to a task.' : 'Added a file to a task.');
-  const out: TodoUploadResponse = { list: await todos(ctx), path: saved.path, personal: saved.personal };
+  const out: TodoUploadResponse = {
+    list: await todos(ctx),
+    path: saved.path,
+    personal: saved.personal,
+    ...(saved.version !== undefined ? { version: saved.version } : {}),
+  };
   sendJson(res, 200, out);
 }
 
@@ -3524,11 +3530,19 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: R
       historyRead: false,
     });
     // With changes switched off in Settings nothing may be added, as `todos` turns the other controls off.
-    const prefs = asked.waiting.some((t) => t.canUpdate === true) ? await safe(ctx.store.get(), null) : null;
+    const adds = (t: AskedTodo) => t.canUpdate === true || t.canAttach || t.canUpload || t.canLink;
+    const prefs = asked.waiting.some(adds) ? await safe(ctx.store.get(), null) : null;
     const body: AskedTodoList =
       prefs === null || prefs.directWrites === true
         ? asked
-        : { ...asked, waiting: asked.waiting.map((t) => ({ ...t, canUpdate: false })) };
+        : {
+            ...asked,
+            // Nothing may be added: an update, a file or a link.
+            waiting: asked.waiting.map(({ canAttach: _a, canUpload: _u, canLink: _l, ...t }) => ({
+              ...t,
+              canUpdate: false,
+            })),
+          };
     sendJson(res, 200, body);
     return;
   }
@@ -3648,8 +3662,12 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: R
     if (!prefs.directWrites) throw new HttpError(403, 'not-allowed', TODO_SWITCHED_OFF);
     const action = parseTodoAction(body);
     let moved: TodoList['moved'];
+    let written: TodoList['written'];
     try {
-      moved = (await ctx.brain.changeTodo(action, await safe(ctx.brain.identity(), UNKNOWN_IDENTITY))).moved;
+      ({ moved, written } = await ctx.brain.changeTodo(
+        action,
+        await safe(ctx.brain.identity(), UNKNOWN_IDENTITY),
+      ));
     } catch (err) {
       if (err instanceof TodoChangeError) throw new HttpError(statusFor(err.code), err.code, err.message);
       ctx.log('A task change failed unexpectedly.');
@@ -3657,7 +3675,8 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: R
     }
     ctx.log(`Changed a task (${action.kind}).`);
     const list = await todos(ctx);
-    sendJson(res, 200, moved ? { ...list, moved } : list);
+    // `written` names the task this change wrote when the list may not hold it (a new task, an Asked one).
+    sendJson(res, 200, { ...list, ...(moved ? { moved } : {}), ...(written ? { written } : {}) });
     return;
   }
 

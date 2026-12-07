@@ -1,4 +1,4 @@
-import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import {
   LIBRARY_SEARCH_QUERY,
   type LibrarySearchHit,
@@ -8,8 +8,8 @@ import {
   TODO_UPLOAD_TYPES,
   type TodoAction,
   type TodoAttachment,
-  type TodoItem,
   type TodoList,
+  type TodoScope,
 } from '../../../shared/contract.ts';
 import { isTodoLinkUrl } from '../../../shared/todo-updates.ts';
 import {
@@ -19,6 +19,13 @@ import {
   type TodoLink,
 } from '../../../shared/todo-updates-contract.ts';
 import { api, discardUpload, uploadFile } from '../api.ts';
+import {
+  hostOf,
+  type StagedTodoFiles as StagedFiles,
+  stagedCount,
+  uploadFilesInOrder,
+  versionAfter,
+} from '../state/todo-staged-files.ts';
 import { useStore } from '../store.tsx';
 import { Confirm } from './Confirm.tsx';
 import { Icon } from './Icon.tsx';
@@ -30,6 +37,18 @@ export const PERSONAL_UPLOAD_WARNING =
 /** Said once, before a personal file is linked to a to-do the team can read. */
 export const PERSONAL_PICK_WARNING =
   'Its name will show on this task for the team, but only you can open it.';
+/** The one-off question's last words: "Only you can open it." or, when the task goes to someone, their name. */
+function cannotOpen(holder: string | undefined, what: 'it' | 'them'): string {
+  return holder ? `${holder} won't be able to open ${what}.` : `Only you can open ${what}.`;
+}
+/** PERSONAL_UPLOAD_WARNING, naming the person who has the task when it is not this person. */
+export function personalUploadWarning(holder?: string): string {
+  return `This task has no client in the brain, so the file saves to your personal files. ${cannotOpen(holder, 'it')}`;
+}
+/** PERSONAL_PICK_WARNING, naming the person who has the task when it is not this person. */
+export function personalPickWarning(holder?: string): string {
+  return `Its name will show on this task for the team, but ${cannotOpen(holder, 'it').replace(/^Only you/, 'only you')}`;
+}
 const TYPES_SENTENCE =
   'Only PNG, JPG, WebP, GIF, PDF, Word, Excel, PowerPoint, CSV, Markdown and text files can be added.';
 
@@ -42,9 +61,18 @@ function extOf(name: string): string {
   return i > 0 ? name.slice(i + 1).toLowerCase() : '';
 }
 
-/** The to-do's current record in a list the server returned, by key. */
-function find(list: TodoList | undefined, key: string): TodoItem | undefined {
-  return list ? [...list.mine, ...list.open].find((t) => t.key === key) : undefined;
+/** Splits chosen files into those that can be added and the sentences about those that can't (type, size). */
+function checkFiles(files: File[]): { ok: File[]; problems: string[] } {
+  const ok: File[] = [];
+  const problems: string[] = [];
+  for (const f of files) {
+    if (!TODO_UPLOAD_TYPES.includes(extOf(f.name)))
+      problems.push(`"${f.name}" wasn't added: that type can't be added.`);
+    else if (f.size > MAX_UPLOAD_BYTES) problems.push(`"${f.name}" wasn't added: it is over ${MAX_MB} MB.`);
+    else ok.push(f);
+  }
+  if (problems.some((p) => p.includes('that type'))) problems.push(TYPES_SENTENCE);
+  return { ok, problems };
 }
 
 /** "your personal files" or "<Client>'s Files"; else the folder a saved path is in. */
@@ -78,11 +106,30 @@ function quietNote(
   return a.libraryId === null ? "Can't be found" : null;
 }
 
+/** The task files are added to. TodoItem fits as it is; an Asked task is { ...asked, scope: 'tds' }. */
+export interface TodoFilesTarget {
+  id: string;
+  key: string;
+  scope: TodoScope;
+  version: string;
+  client?: string | null;
+}
+
 export interface TodoFilesProps {
   /** The files linked to the to-do. */
   attachments: TodoAttachment[];
-  /** The to-do, when it is mine to change (Add and Remove work on it). Null for a read-only list. */
-  todo: TodoItem | null;
+  /** The task, when files can be added to it (Remove too, unless `addOnly`). Null for a read-only list. */
+  todo: TodoFilesTarget | null;
+  /** A task the person passed on: they may add, never remove. Hides every Remove and sends no detach or unlink. */
+  addOnly?: boolean;
+  /** First name of whoever has the task when it is not this person: named in the one-off personal-file question. */
+  holderName?: string;
+  /** Told when a change starts (true) and ends (false), so a form around the block can hold its Save. */
+  onWorking?: (on: boolean) => void;
+  /** After any change that wrote something: the version its first step was sent with, the newest list, and the task's key. */
+  onChanged?: (sentVersion: string, list: TodoList | undefined, key: string) => void;
+  /** The id of a hint that describes the block (aria-describedby). */
+  describedBy?: string;
   /** TodoList.canAttach (and `todo` is given): Add and Remove are shown. */
   canAttach: boolean;
   /** TodoList.canUpload: Add offers Upload. */
@@ -101,13 +148,26 @@ export interface TodoFilesProps {
   onStatus: (text: string, isError?: boolean) => void;
 }
 
-/** The host of a web address, without a leading "www.": "drive.google.com". '' when it can't be read. */
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host.replace(/^www\./, '');
-  } catch {
-    return '';
-  }
+/** What one change tells `run`: its result, whether it wrote anything, the newest list and the version left. */
+interface Changed<T> {
+  out: T;
+  wrote: boolean;
+  list?: TodoList;
+  version?: string;
+}
+/** Runs one change on the task with the version to send, keeping the block's working state and reports. */
+type RunChange = <T>(fn: (sent: string) => Promise<Changed<T>>) => Promise<T>;
+
+/** What a `changeTodos` batch on the task left: wrote something, and the version it now has. */
+function changed(
+  todo: TodoFilesTarget,
+  r: { done: number; todos?: TodoList; written?: Parameters<typeof versionAfter>[2] },
+) {
+  return {
+    wrote: r.done > 0,
+    ...(r.todos ? { list: r.todos } : {}),
+    ...(r.done > 0 ? { version: versionAfter(todo, r.todos, r.written) } : {}),
+  };
 }
 
 /**
@@ -131,6 +191,29 @@ export function TodoFiles(props: TodoFilesProps) {
   const headRef = useRef<HTMLHeadingElement>(null);
   const [working, setWorking] = useState(false);
   const busy = props.busy || working;
+  const canRemove = change && props.addOnly !== true;
+  const canUnlink = changeLinks && props.addOnly !== true;
+  // The version the last change left, sent until the list's own moves on: a task the person passed on is in
+  // no list the store reloads at once, so its prop lags (else a quick second add reads as someone else's change).
+  const left = useRef<{ key: string; from: string; version: string } | null>(null);
+  const run: RunChange = async (fn) => {
+    if (todo === null) throw new Error('No task to change.');
+    const from = todo.version;
+    const l = left.current;
+    const sent = l && l.key === todo.key && l.from === from ? l.version : from;
+    setWorking(true);
+    props.onWorking?.(true);
+    try {
+      const c = await fn(sent);
+      if (c.version) left.current = { key: todo.key, from, version: c.version };
+      else if (c.wrote) left.current = null;
+      if (c.wrote) props.onChanged?.(sent, c.list, todo.key);
+      return c.out;
+    } finally {
+      setWorking(false);
+      props.onWorking?.(false);
+    }
+  };
 
   if (attachments.length === 0 && extras.length === 0 && links.length === 0 && !change && !changeLinks)
     return null;
@@ -155,18 +238,19 @@ export function TodoFiles(props: TodoFilesProps) {
   };
 
   const remove = async (a: TodoAttachment) => {
-    if (!change || busy) return;
-    setWorking(true);
-    const r = await changeTodos([
-      {
-        kind: 'detach',
-        id: todo.id,
-        path: a.path,
-        expect: todo.version,
-        ...(todo.scope === 'personal' ? { scope: 'personal' as const } : {}),
-      },
-    ]);
-    setWorking(false);
+    if (!canRemove || busy || todo === null) return;
+    const r = await run(async (sent) => {
+      const r = await changeTodos([
+        {
+          kind: 'detach',
+          id: todo.id,
+          path: a.path,
+          expect: sent,
+          ...(todo.scope === 'personal' ? { scope: 'personal' as const } : {}),
+        },
+      ]);
+      return { out: r, ...changed(todo, r) };
+    });
     if (r.error) onStatus(r.error.message, true);
     else onStatus(`Removed ${a.name} from this task. The file is still in the library.`);
     // The row is gone: keep the keyboard in the block.
@@ -174,25 +258,26 @@ export function TodoFiles(props: TodoFilesProps) {
   };
 
   const unlink = async (l: TodoLink) => {
-    if (!changeLinks || busy || todo === null) return;
-    setWorking(true);
-    const r = await changeTodos([
-      {
-        kind: 'unlink',
-        id: todo.id,
-        url: l.url,
-        expect: todo.version,
-        ...(todo.scope === 'personal' ? { scope: 'personal' as const } : {}),
-      },
-    ]);
-    setWorking(false);
+    if (!canUnlink || busy || todo === null) return;
+    const r = await run(async (sent) => {
+      const r = await changeTodos([
+        {
+          kind: 'unlink',
+          id: todo.id,
+          url: l.url,
+          expect: sent,
+          ...(todo.scope === 'personal' ? { scope: 'personal' as const } : {}),
+        },
+      ]);
+      return { out: r, ...changed(todo, r) };
+    });
     if (r.error) onStatus(r.error.message, true);
     else onStatus(`Removed ${l.name} from this task.`);
     requestAnimationFrame(() => (linkButton.current ?? headRef.current)?.focus({ preventScroll: true }));
   };
 
   return (
-    <section className="todo-files" aria-labelledby={headId}>
+    <section className="todo-files" aria-labelledby={headId} aria-describedby={props.describedBy}>
       <h3 className="todo-files-head" id={headId} ref={headRef} tabIndex={-1}>
         {combined ? 'Files and links' : 'Files'}
       </h3>
@@ -216,7 +301,7 @@ export function TodoFiles(props: TodoFilesProps) {
                   <span className="todo-file-name">{a.name}</span>
                 )}
                 {note ? <span className="todo-file-note">{note}</span> : null}
-                {change ? (
+                {canRemove ? (
                   <button
                     type="button"
                     className="icon-btn"
@@ -243,7 +328,7 @@ export function TodoFiles(props: TodoFilesProps) {
                 <span className="visually-hidden"> (opens in a new tab)</span>
               </a>
               <span className="todo-file-note">{hostOf(l.url)}</span>
-              {changeLinks ? (
+              {canUnlink ? (
                 <button
                   type="button"
                   className="icon-btn"
@@ -274,21 +359,39 @@ export function TodoFiles(props: TodoFilesProps) {
               {...props}
               todo={todo}
               busy={busy}
+              run={run}
               addButton={addButton}
               headRef={headRef}
-              setWorking={setWorking}
               atMax={attachments.length >= TODO_ATTACHMENTS_MAX}
             />
           ) : null}
           {changeLinks && todo !== null ? (
             <AddLink
-              todo={todo}
               busy={busy}
-              onStatus={onStatus}
               linkButton={linkButton}
               headRef={headRef}
-              setWorking={setWorking}
               atMax={links.length >= TODO_LINKS_MAX}
+              send={async (address, label) => {
+                const r = await run(async (sent) => {
+                  const r = await changeTodos([
+                    {
+                      kind: 'link',
+                      id: todo.id,
+                      url: address,
+                      ...(label ? { name: label } : {}),
+                      expect: sent,
+                      ...(todo.scope === 'personal' ? { scope: 'personal' as const } : {}),
+                    },
+                  ]);
+                  return { out: r, ...changed(todo, r) };
+                });
+                if (r.error) {
+                  onStatus(r.error.message, true);
+                  return r.error.message;
+                }
+                onStatus(`Added a link: ${label || hostOf(address)}.`);
+                return null;
+              }}
             />
           ) : null}
         </div>
@@ -307,25 +410,20 @@ function linkProblem(url: string, name: string): string | null {
   return null;
 }
 
-/** "Add a link": a web address and an optional name, added to the task's `## Files` section. */
+/** "Add a link": a web address and an optional name. `send` adds it and gives back a problem, or null when it went. */
 function AddLink({
-  todo,
   busy,
-  onStatus,
   linkButton,
   headRef,
-  setWorking,
   atMax,
+  send,
 }: {
-  todo: TodoItem;
   busy: boolean;
-  onStatus: (text: string, isError?: boolean) => void;
   linkButton: React.RefObject<HTMLButtonElement | null>;
   headRef: React.RefObject<HTMLHeadingElement | null>;
-  setWorking: (on: boolean) => void;
   atMax: boolean;
+  send: (address: string, label: string) => Promise<string | null>;
 }) {
-  const { changeTodos } = useStore();
   const uid = useId();
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState('');
@@ -343,8 +441,7 @@ function AddLink({
     setProblem(null);
     requestAnimationFrame(() => (linkButton.current ?? headRef.current)?.focus({ preventScroll: true }));
   };
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submit = async () => {
     if (busy) return;
     const address = url.trim();
     const label = name.trim();
@@ -355,24 +452,8 @@ function AddLink({
       return;
     }
     setProblem(null);
-    setWorking(true);
-    const r = await changeTodos([
-      {
-        kind: 'link',
-        id: todo.id,
-        url: address,
-        ...(label ? { name: label } : {}),
-        expect: todo.version,
-        ...(todo.scope === 'personal' ? { scope: 'personal' as const } : {}),
-      },
-    ]);
-    setWorking(false);
-    if (r.error) {
-      setProblem(r.error.message);
-      onStatus(r.error.message, true);
-      return;
-    }
-    onStatus(`Added a link: ${label || hostOf(address)}.`);
+    const failed = await send(address, label);
+    if (failed) return setProblem(failed);
     close();
   };
   const onKeyDown = (e: KeyboardEvent) => {
@@ -381,6 +462,13 @@ function AddLink({
     e.preventDefault();
     e.stopPropagation();
     close();
+  };
+  // Enter in either field adds the link; it never submits a form around the block (no <form> in here).
+  const onEnter = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing || !(e.target instanceof HTMLInputElement)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    void submit();
   };
 
   if (atMax && !open) return <p className="todo-note">This task has the most links it can hold.</p>;
@@ -404,7 +492,8 @@ function AddLink({
         Add a link
       </button>
       {open ? (
-        <form className="todo-picker" onSubmit={(e) => void submit(e)} aria-label="Add a link" noValidate>
+        // biome-ignore lint/a11y/useSemanticElements: a <form> here would sit inside the Add and Edit forms.
+        <div className="todo-picker" role="group" aria-label="Add a link" onKeyDown={onEnter}>
           <div className="form-field">
             <label htmlFor={`${uid}-url`}>Web address</label>
             <input
@@ -438,14 +527,12 @@ function AddLink({
           ) : null}
           <div className="todo-actions">
             <button
-              type="submit"
+              type="button"
               className="btn"
               data-variant="primary"
               data-size="small"
               aria-disabled={busy ? true : undefined}
-              onClick={(e) => {
-                if (busy) e.preventDefault();
-              }}
+              onClick={() => void submit()}
             >
               Add link
             </button>
@@ -453,7 +540,7 @@ function AddLink({
               Cancel
             </button>
           </div>
-        </form>
+        </div>
       ) : null}
     </div>
   );
@@ -465,17 +552,18 @@ function AddFile({
   todo,
   attachments,
   canUpload,
+  holderName,
   busy,
   onStatus,
   addButton,
   headRef,
-  setWorking,
+  run,
   atMax,
 }: TodoFilesProps & {
-  todo: TodoItem;
+  todo: TodoFilesTarget;
   addButton: React.RefObject<HTMLButtonElement | null>;
   headRef: React.RefObject<HTMLHeadingElement | null>;
-  setWorking: (on: boolean) => void;
+  run: RunChange;
   atMax: boolean;
 }) {
   const { changeTodos, uploadTodoFile, boot } = useStore();
@@ -513,18 +601,19 @@ function AddFile({
 
   /** Links library files one after another. Each step carries the version the one before left. */
   const attach = async (picks: LibrarySearchHit[]) => {
-    setWorking(true);
     setStep('closed');
     focusAdd();
-    const actions: TodoAction[] = picks.map((h, i) => ({
-      kind: 'attach',
-      id: todo.id,
-      path: h.item.path,
-      ...(i === 0 ? { expect: todo.version } : {}),
-      ...scope,
-    }));
-    const r = await changeTodos(actions);
-    setWorking(false);
+    const r = await run(async (sent) => {
+      const actions: TodoAction[] = picks.map((h, i) => ({
+        kind: 'attach',
+        id: todo.id,
+        path: h.item.path,
+        ...(i === 0 ? { expect: sent } : {}),
+        ...scope,
+      }));
+      const r = await changeTodos(actions);
+      return { out: r, ...changed(todo, r) };
+    });
     if (!r.error) {
       const first = picks[0]?.item.name ?? 'file';
       onStatus(picks.length === 1 ? `Added ${first}.` : `Added ${picks.length} files.`);
@@ -543,44 +632,18 @@ function AddFile({
 
   /** Uploads files one at a time, each linked to the to-do before the next goes up. */
   const upload = async (files: File[], problems: string[] = []) => {
-    setWorking(true);
     focusAdd();
     const rejected = problems.length > 0 ? ` ${problems.join(' ')}` : '';
-    let version = todo.version;
-    const saved: { path: string; personal: boolean }[] = [];
-    let failure: { name: string; message: string } | null = null;
-    for (const [i, file] of files.entries()) {
-      onStatus(files.length === 1 ? `Adding ${file.name}…` : `Adding ${i + 1} of ${files.length}…`);
-      let uploadId: string | null = null;
-      try {
-        const info = await uploadFile(file, file.name);
-        uploadId = info.id;
-        const res = await uploadTodoFile({ upload: info.id, id: todo.id, ...scope, expect: version });
-        if (!res.ok) {
-          failure = { name: file.name, message: res.error.message };
-          void discardUpload(info.id);
-          break;
-        }
-        saved.push({ path: res.path, personal: res.personal });
-        const fresh = find(res.todos, todo.key)?.version;
-        if (!fresh && file !== files[files.length - 1]) {
-          failure = {
-            name: files[saved.length]?.name ?? file.name,
-            message: 'This task is no longer in your list, so the rest were not added.',
-          };
-          break;
-        }
-        if (fresh) version = fresh;
-      } catch (err) {
-        if (uploadId) void discardUpload(uploadId);
-        failure = {
-          name: file.name,
-          message: err instanceof Error ? err.message : 'The file could not be sent.',
-        };
-        break;
-      }
-    }
-    setWorking(false);
+    const { saved, failure } = await run(async (sent) => {
+      const r = await uploadFilesInOrder(
+        { id: todo.id, scope: todo.scope, version: sent },
+        files,
+        { uploadTodoFile, uploadFile, discardUpload },
+        (i, file) =>
+          onStatus(files.length === 1 ? `Adding ${file.name}…` : `Adding ${i + 1} of ${files.length}…`),
+      );
+      return { out: r, wrote: r.saved.length > 0, list: r.list, version: r.version };
+    });
     const last = saved[saved.length - 1];
     const wheres = new Set(saved.map((s) => whereWords(s.path, s.personal, boot?.clients ?? [])));
     const where = last && wheres.size === 1 ? ` Saved in ${[...wheres][0]}.` : '';
@@ -603,15 +666,7 @@ function AddFile({
     const files = [...(list ?? [])];
     if (fileInput.current) fileInput.current.value = '';
     if (files.length === 0) return;
-    const ok: File[] = [];
-    const problems: string[] = [];
-    for (const f of files) {
-      if (!TODO_UPLOAD_TYPES.includes(extOf(f.name)))
-        problems.push(`"${f.name}" wasn't added: that type can't be added.`);
-      else if (f.size > MAX_UPLOAD_BYTES) problems.push(`"${f.name}" wasn't added: it is over ${MAX_MB} MB.`);
-      else ok.push(f);
-    }
-    if (problems.some((p) => p.includes('that type'))) problems.push(TYPES_SENTENCE);
+    const { ok, problems } = checkFiles(files);
     if (ok.length === 0) {
       if (problems.length > 0) onStatus(problems.join(' '), true);
       return close();
@@ -718,7 +773,7 @@ function AddFile({
       {step === 'confirm' ? (
         <Confirm
           label="Add personal files"
-          text={pendingPicks.length > 0 ? PERSONAL_PICK_WARNING : PERSONAL_UPLOAD_WARNING}
+          text={pendingPicks.length > 0 ? personalPickWarning(holderName) : personalUploadWarning(holderName)}
           action="Continue"
           variant="primary"
           busy={false}
@@ -805,13 +860,20 @@ function LibraryPicker({
       else if (next.size < room) next.set(hit.item.path, hit);
       return next;
     });
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
+  const submit = () => {
     if (picked.size > 0) onAdd([...picked.values()]);
+  };
+  // Enter in the search field or a tick box adds what is ticked; it never submits a form around the picker.
+  const onEnter = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing || !(e.target instanceof HTMLInputElement)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    submit();
   };
 
   return (
-    <form className="todo-picker" onSubmit={submit} aria-label="Add files from the library">
+    // biome-ignore lint/a11y/useSemanticElements: a <form> here would sit inside the Add and Edit forms.
+    <div className="todo-picker" role="group" aria-label="Add files from the library" onKeyDown={onEnter}>
       <label htmlFor={`${uid}-q`} className="label">
         Search the library
       </label>
@@ -884,11 +946,12 @@ function LibraryPicker({
       ) : null}
       <div className="todo-actions">
         <button
-          type="submit"
+          type="button"
           className="btn"
           data-variant="primary"
           data-size="small"
           disabled={picked.size === 0}
+          onClick={submit}
         >
           {picked.size > 1 ? `Add ${picked.size} files` : 'Add file'}
         </button>
@@ -896,6 +959,324 @@ function LibraryPicker({
           Close
         </button>
       </div>
-    </form>
+    </div>
+  );
+}
+
+/** Files and links chosen in the Add form: held until the task exists, then added by `applyStagedFiles`. */
+export interface StagedTodoFilesProps {
+  value: StagedFiles;
+  onChange: (value: StagedFiles) => void;
+  canUpload: boolean;
+  canLink: boolean;
+  /** Where the new task will live: a personal task never shows a file to the team. */
+  scope: TodoScope;
+  /** The client the chosen project belongs to (its folder name), or null. */
+  client: string | null;
+  /** First name of the person the task is for, when it is someone else. */
+  holderName?: string;
+  busy: boolean;
+  onStatus?: (text: string, isError?: boolean) => void;
+}
+
+const sameFile = (a: File, b: File) =>
+  a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+
+/**
+ * The Files block of the Add form: the same heading, rows and two buttons as the live block, but each
+ * choice is only held (with a Remove). A line under the list says, as it stands, where uploads will go.
+ */
+export function StagedTodoFiles({
+  value,
+  onChange,
+  canUpload,
+  canLink,
+  scope,
+  client,
+  holderName,
+  busy,
+  onStatus,
+}: StagedTodoFilesProps) {
+  const { boot } = useStore();
+  const headId = useId();
+  const headRef = useRef<HTMLHeadingElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const linkButton = useRef<HTMLButtonElement>(null);
+  // The Add form has no status line of its own while typing, so a problem shows here as well.
+  const [problem, setProblem] = useState<string | null>(null);
+  const say = (text: string) => {
+    setProblem(text);
+    onStatus?.(text, true);
+  };
+  const clear = () => setProblem(null);
+  // What was just chosen or removed, for a screen reader: nothing else here says it (WCAG 4.1.3). The notes
+  // about who can open a file are read out from the same line, as they only appear after a choice.
+  const [what, setWhat] = useState('');
+  const change = (next: StagedFiles, did: string) => {
+    onChange(next);
+    const n = stagedCount(next);
+    const held =
+      n === 0
+        ? 'No files or links chosen.'
+        : n === 1
+          ? '1 file or link chosen.'
+          : `${n} files and links chosen.`;
+    setWhat(`${did} ${held}`);
+  };
+  const files = value.picks.length + value.uploads.length;
+  const slug = (client ?? '').trim();
+  const noClient = !(boot?.clients ?? []).some((c) => c.slug === slug);
+  const uploadNote =
+    scope === 'tds' && value.uploads.length > 0 && noClient
+      ? `This task has no client in the brain, so uploaded files save to your personal files. ${cannotOpen(holderName, 'them')}`
+      : null;
+  const pickNote =
+    scope === 'tds' && value.picks.some((h) => h.item.path.startsWith('personal/'))
+      ? `A personal file's name shows on this task for the team, but ${cannotOpen(holderName, 'it').replace(/^Only you/, 'only you')}`
+      : null;
+  const row = (
+    key: string,
+    icon: 'image' | 'doc' | 'link',
+    name: string,
+    note: string | null,
+    drop: () => StagedFiles,
+  ) => (
+    <li key={key} className="todo-file">
+      <Icon name={icon} size={16} />
+      <span className="todo-file-name">{name}</span>
+      {note ? <span className="todo-file-note">{note}</span> : null}
+      <button
+        type="button"
+        className="icon-btn"
+        aria-label={`Remove ${name}`}
+        data-tip="Remove"
+        aria-disabled={busy ? true : undefined}
+        onClick={() => {
+          if (busy) return;
+          change(drop(), `Removed ${name}.`);
+          clear();
+          requestAnimationFrame(() => (addButton.current ?? headRef.current)?.focus({ preventScroll: true }));
+        }}
+      >
+        <Icon name="close" size={14} />
+      </button>
+    </li>
+  );
+
+  return (
+    <section className="todo-files" aria-labelledby={headId}>
+      <h3 className="todo-files-head" id={headId} ref={headRef} tabIndex={-1}>
+        Files and links
+      </h3>
+      <p className="visually-hidden" role="status">
+        <span>{what}</span> <span>{[uploadNote, pickNote].filter(Boolean).join(' ')}</span>
+      </p>
+      {files > 0 ? (
+        <ul className="todo-files-list">
+          {value.picks.map((h) =>
+            row(
+              h.item.path,
+              h.item.kind === 'image' ? 'image' : 'doc',
+              h.item.title || h.item.name,
+              null,
+              () => ({ ...value, picks: value.picks.filter((p) => p !== h) }),
+            ),
+          )}
+          {value.uploads.map((f) =>
+            row(
+              `${f.name}:${f.size}:${f.lastModified}`,
+              ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(extOf(f.name)) ? 'image' : 'doc',
+              f.name,
+              null,
+              () => ({ ...value, uploads: value.uploads.filter((u) => u !== f) }),
+            ),
+          )}
+        </ul>
+      ) : null}
+      {value.links.length > 0 ? (
+        <ul className="todo-files-list" aria-label="Links">
+          {value.links.map((l) =>
+            row(l.url, 'link', l.name || hostOf(l.url) || l.url, l.name ? hostOf(l.url) : null, () => ({
+              ...value,
+              links: value.links.filter((x) => x !== l),
+            })),
+          )}
+        </ul>
+      ) : null}
+      {uploadNote ? <p className="todo-note">{uploadNote}</p> : null}
+      {pickNote ? <p className="todo-note">{pickNote}</p> : null}
+      {problem ? (
+        <p className="error" role="alert">
+          {problem}
+        </p>
+      ) : null}
+      <div className="todo-add-row">
+        <StagedAddFile
+          value={value}
+          onChange={change}
+          canUpload={canUpload}
+          busy={busy}
+          addButton={addButton}
+          headRef={headRef}
+          say={say}
+          clear={clear}
+        />
+        {canLink ? (
+          <AddLink
+            busy={busy}
+            linkButton={linkButton}
+            headRef={headRef}
+            atMax={value.links.length >= TODO_LINKS_MAX}
+            send={async (address, label) => {
+              if (value.links.some((l) => l.url === address)) return 'That link is already added.';
+              change(
+                { ...value, links: [...value.links, { url: address, name: label }] },
+                `Added a link: ${label || hostOf(address)}.`,
+              );
+              clear();
+              return null;
+            }}
+          />
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+/** "Add a file" for the Add form: From the library and Upload both hold what is chosen. */
+function StagedAddFile({
+  value,
+  onChange,
+  canUpload,
+  busy,
+  addButton,
+  headRef,
+  say,
+  clear,
+}: {
+  value: StagedFiles;
+  onChange: (value: StagedFiles, did: string) => void;
+  canUpload: boolean;
+  busy: boolean;
+  addButton: React.RefObject<HTMLButtonElement | null>;
+  headRef: React.RefObject<HTMLHeadingElement | null>;
+  say: (text: string) => void;
+  clear: () => void;
+}) {
+  const [step, setStep] = useState<'closed' | 'choose' | 'library'>('closed');
+  const fileInput = useRef<HTMLInputElement>(null);
+  const held = value.picks.length + value.uploads.length;
+  const atMax = held >= TODO_ATTACHMENTS_MAX;
+  const close = () => {
+    setStep('closed');
+    requestAnimationFrame(() => (addButton.current ?? headRef.current)?.focus({ preventScroll: true }));
+  };
+
+  const choose = (list: FileList | null) => {
+    const files = [...(list ?? [])];
+    if (fileInput.current) fileInput.current.value = '';
+    if (files.length === 0) return;
+    const { ok, problems } = checkFiles(files);
+    const fresh = ok.filter((f) => !value.uploads.some((u) => sameFile(u, f)));
+    for (const f of ok) if (!fresh.includes(f)) problems.push(`"${f.name}" is already added.`);
+    if (fresh.length === 0) {
+      if (problems.length > 0) say(problems.join(' '));
+      return close();
+    }
+    if (held + fresh.length > TODO_ATTACHMENTS_MAX) {
+      say(`A task can hold up to ${TODO_ATTACHMENTS_MAX} files.`);
+      return close();
+    }
+    onChange(
+      { ...value, uploads: [...value.uploads, ...fresh] },
+      fresh.length === 1 ? `Added ${fresh[0]?.name}.` : `Added ${fresh.length} files.`,
+    );
+    if (problems.length > 0) say(problems.join(' '));
+    else clear();
+    close();
+  };
+  const pick = (hits: LibrarySearchHit[]) => {
+    const have = new Set(value.picks.map((h) => h.item.path));
+    const fresh = hits.filter((h) => !have.has(h.item.path));
+    if (held + fresh.length > TODO_ATTACHMENTS_MAX) {
+      say(`A task can hold up to ${TODO_ATTACHMENTS_MAX} files.`);
+      return close();
+    }
+    const one = fresh[0]?.item;
+    if (fresh.length > 0)
+      onChange(
+        { ...value, picks: [...value.picks, ...fresh] },
+        fresh.length === 1 && one ? `Added ${one.title || one.name}.` : `Added ${fresh.length} files.`,
+      );
+    clear();
+    close();
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || step === 'closed') return;
+    // One Esc closes the picker, not the panel.
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+  };
+
+  return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: only listens for Esc bubbling from its own buttons and fields.
+    <div className="todo-addfile" onKeyDown={onKeyDown}>
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        accept={ACCEPT}
+        className="visually-hidden"
+        tabIndex={-1}
+        aria-label="Choose files to upload"
+        onChange={(e) => choose(e.target.files)}
+      />
+      {atMax && step === 'closed' ? (
+        <p className="todo-note">This task has the most files it can hold.</p>
+      ) : (
+        <button
+          type="button"
+          className="btn"
+          data-size="small"
+          ref={addButton}
+          aria-expanded={step !== 'closed'}
+          aria-disabled={busy ? true : undefined}
+          onClick={() => {
+            if (busy) return;
+            if (step === 'closed') setStep('choose');
+            else close();
+          }}
+        >
+          <Icon name="plus" size={14} />
+          Add a file
+        </button>
+      )}
+      {step === 'choose' ? (
+        <div className="todo-addfile-choices">
+          <button type="button" className="btn" data-size="small" onClick={() => setStep('library')}>
+            From the library
+          </button>
+          {canUpload ? (
+            <button
+              type="button"
+              className="btn"
+              data-size="small"
+              onClick={() => fileInput.current?.click()}
+            >
+              Upload
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {step === 'library' ? (
+        <LibraryPicker
+          linked={new Set(value.picks.map((h) => h.item.path))}
+          room={TODO_ATTACHMENTS_MAX - held}
+          onAdd={pick}
+          onCancel={close}
+        />
+      ) : null}
+    </div>
   );
 }

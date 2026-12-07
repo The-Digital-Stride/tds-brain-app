@@ -10,6 +10,10 @@ import type {
   TodoItem,
   TodoList,
 } from '../../../shared/contract.ts';
+import { MAX_UPLOAD_BYTES, TODO_ATTACHMENTS_MAX } from '../../../shared/contract.ts';
+import { card, projectList } from '../apps/projects/testing.ts';
+import { projectsStore } from '../state/projects.ts';
+import { pickOption } from '../test/pick.ts';
 import type { ShellApi } from './contract.ts';
 
 // Files on to-dos (plan 2026-11-16-todo-attachments): the Files block, Add a file, details-only editing.
@@ -19,6 +23,7 @@ const apiMock = vi.hoisted(() => ({
   todoHistory: vi.fn(),
   libraryItems: vi.fn(),
   librarySearch: vi.fn(),
+  projects: vi.fn(),
 }));
 const uploadFile = vi.hoisted(() => vi.fn());
 const discardUpload = vi.hoisted(() => vi.fn());
@@ -131,14 +136,16 @@ function setStore(
   };
 }
 
+const tree = () => (
+  <ShellProvider>
+    <Probe />
+    <TodosDrawer />
+  </ShellProvider>
+);
 function mount() {
-  render(
-    <ShellProvider>
-      <Probe />
-      <TodosDrawer />
-    </ShellProvider>,
-  );
+  const view = render(tree());
   act(() => api.dispatch({ type: 'open-drawer', drawer: 'todos' }));
+  return view;
 }
 const openFirst = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'First' }));
@@ -166,6 +173,8 @@ beforeEach(() => {
   uploadFile.mockReset();
   uploadFile.mockImplementation(async (_f: File, name: string) => ({ id: `u-${name}`, name }));
   discardUpload.mockReset();
+  apiMock.projects.mockReset();
+  apiMock.projects.mockResolvedValue(projectList([]));
   apiMock.libraryItems.mockReset();
   apiMock.librarySearch.mockReset();
   setStore(todo());
@@ -879,5 +888,485 @@ describe('web links', () => {
         { kind: 'unlink', id: 'a.md', url: 'https://example.com/spec', expect: 'v1', scope: 'personal' },
       ]),
     );
+  });
+});
+
+// Files at any point (plan 2026-12-07-task-files-anywhere): no <form> inside the block, Enter caught at the group,
+// the edit view, a task passed on (add only) and the Add form's held files.
+const SITE = card({ slug: 'site', client: 'acme', title: 'Website' });
+const docHit = (id: string, name: string, path: string): LibrarySearchHit =>
+  ({
+    item: { id, kind: 'document', name, title: name, path },
+    scope: { id: 'acme', name: 'Acme' },
+  }) as LibrarySearchHit;
+const searchFinds = (...hits: LibrarySearchHit[]) =>
+  apiMock.librarySearch.mockImplementation(async (_q: string, kind: string) => ({
+    hits: kind === 'document' ? hits : [],
+    total: hits.length,
+    partial: false,
+  }));
+const fillLink = (url: string, name = '') => {
+  fireEvent.change(screen.getByLabelText('Web address'), { target: { value: url } });
+  if (name) fireEvent.change(screen.getByLabelText('Name (optional)'), { target: { value: name } });
+};
+
+describe('the Files block has no form inside it', () => {
+  it('holds both pickers as groups, never as forms', async () => {
+    setStore(todo(), { canLink: true });
+    mount();
+    const panel = await openFirst();
+    addFile();
+    fireEvent.click(screen.getByRole('button', { name: 'From the library' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Add a link' }));
+    expect(panel.querySelector('.todo-files form')).toBeNull();
+    expect(within(panel).getByRole('group', { name: 'Add files from the library' })).toBeTruthy();
+    expect(within(panel).getByRole('group', { name: 'Add a link' })).toBeTruthy();
+  });
+
+  it('Enter in the library search adds what is ticked, and does nothing when nothing is', async () => {
+    searchFinds(docHit('d1', 'Brief.pdf', 'clients/acme/files/Brief.pdf'));
+    mount();
+    await openFirst();
+    addFile();
+    fireEvent.click(screen.getByRole('button', { name: 'From the library' }));
+    const search = await screen.findByLabelText('Search the library');
+    fireEvent.change(search, { target: { value: 'brief' } });
+    const tick = await screen.findByLabelText(/Brief\.pdf/);
+    // false = the key's default (submitting a form around the picker) was prevented.
+    expect(fireEvent.keyDown(search, { key: 'Enter' })).toBe(false);
+    expect(changeTodos).not.toHaveBeenCalled();
+    fireEvent.click(tick);
+    expect(fireEvent.keyDown(tick, { key: 'Enter' })).toBe(false);
+    await waitFor(() =>
+      expect(changeTodos).toHaveBeenCalledWith([
+        { kind: 'attach', id: 'a.md', path: 'clients/acme/files/Brief.pdf', expect: 'v1' },
+      ]),
+    );
+  });
+
+  it('Enter in either link field adds the link, but not while a word is being composed', async () => {
+    setStore(todo(), { canLink: true });
+    mount();
+    await openFirst();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a link' }));
+    fillLink('https://example.com/brief', 'The brief');
+    fireEvent.keyDown(screen.getByLabelText('Name (optional)'), { key: 'Enter', isComposing: true });
+    expect(changeTodos).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(screen.getByLabelText('Name (optional)'), { key: 'Enter' })).toBe(false);
+    await waitFor(() =>
+      expect(changeTodos).toHaveBeenCalledWith([
+        { kind: 'link', id: 'a.md', url: 'https://example.com/brief', name: 'The brief', expect: 'v1' },
+      ]),
+    );
+  });
+});
+
+describe('files while editing', () => {
+  /** A change that reaches the store: the task is at v2 afterwards, as the real store would show. */
+  const saveVersionTwo = () =>
+    changeTodos.mockImplementation(async () => {
+      const list = { ...(store.current.todos as TodoList), mine: [todo({ version: 'v2' })] };
+      store.current = { ...store.current, todos: list };
+      return { done: 1, todos: list };
+    });
+
+  it('shows the same Files block under Details, with a hint tied to it', async () => {
+    setStore(todo(), { canLink: true });
+    mount();
+    await openFirst();
+    edit();
+    const form = await screen.findByRole('form', { name: /^Edit/ });
+    const block = within(form)
+      .getByRole('heading', { name: 'Files and links' })
+      .closest('section') as HTMLElement;
+    expect(within(block).getByRole('button', { name: 'logo.png' })).toBeTruthy();
+    expect(within(block).getByRole('button', { name: 'Add a file' })).toBeTruthy();
+    expect(within(block).getByRole('button', { name: 'Add a link' })).toBeTruthy();
+    const hint = within(form).getByText('Files and links save as you add them.');
+    expect(block.getAttribute('aria-describedby')).toBe(hint.id);
+    expect(block.closest('form')).toBe(form);
+  });
+
+  it('holds Save while a file change is running', async () => {
+    setStore(todo(), { canLink: true });
+    let finish: (v: unknown) => void = () => {};
+    changeTodos.mockReturnValue(new Promise((r) => (finish = r)));
+    mount();
+    await openFirst();
+    edit();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a link' }));
+    fillLink('https://example.com/x');
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save' }).getAttribute('aria-disabled')).toBe('true'),
+    );
+    finish({ done: 1 });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save' }).getAttribute('aria-disabled')).toBeNull(),
+    );
+  });
+
+  it('Save after a file was added sends the fresh version, with no "changed" note', async () => {
+    setStore(todo(), { canLink: true });
+    saveVersionTwo();
+    mount();
+    await openFirst();
+    edit();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a link' }));
+    fillLink('https://example.com/x');
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }));
+    await waitFor(() => expect(changeTodos).toHaveBeenCalledTimes(1));
+    expect(changeTodos.mock.calls[0]?.[0]).toEqual([
+      { kind: 'link', id: 'a.md', url: 'https://example.com/x', expect: 'v1' },
+    ]);
+    await screen.findByText(/Added a link/);
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Renamed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(changeTodos).toHaveBeenCalledTimes(2));
+    expect(changeTodos.mock.calls[1]?.[0][0]).toMatchObject({ kind: 'edit', title: 'Renamed', expect: 'v2' });
+    expect(screen.queryByText(/Your changes are still here/)).toBeNull();
+  });
+
+  it('keeps a project picked in the editor when a file is added, and Save still sends it', async () => {
+    setStore(todo(), { canLink: true });
+    (store.current.todos as TodoList).canProject = true;
+    projectsStore.apply(projectList([SITE]));
+    saveVersionTwo();
+    mount();
+    await openFirst();
+    edit();
+    await screen.findByRole('form', { name: /^Edit/ });
+    pickOption('Project', 'Website');
+    fireEvent.click(screen.getByRole('button', { name: 'Add a link' }));
+    fillLink('https://example.com/x');
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }));
+    await screen.findByText(/Added a link/);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(changeTodos).toHaveBeenCalledTimes(2));
+    expect(changeTodos.mock.calls[1]?.[0]).toEqual([
+      expect.objectContaining({ kind: 'project', id: 'a.md', project: 'acme/site', expect: 'v2' }),
+    ]);
+  });
+
+  it('says someone else changed it when the draft was not on the version the change was sent with', async () => {
+    setStore(todo(), { canLink: true });
+    mount();
+    await openFirst();
+    edit();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a link' }));
+    fillLink('https://example.com/x');
+    // A teammate's change reached the list first: the block now sends v3, while the draft is still on v1.
+    const list = { ...(store.current.todos as TodoList), mine: [todo({ version: 'v3', title: 'Theirs' })] };
+    changeTodos.mockImplementation(async () => ({ done: 1, todos: list }));
+    store.current = { ...store.current, todos: list };
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Mine' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }));
+    await waitFor(() => expect(changeTodos).toHaveBeenCalled());
+    expect(changeTodos.mock.calls[0]?.[0][0].expect).toBe('v3');
+    await waitFor(() =>
+      expect(screen.getByRole('form', { name: /^Edit/ }).getAttribute('aria-describedby')).toBeTruthy(),
+    );
+  });
+});
+
+describe('a task passed on (add only)', () => {
+  const askedTodo = (over: Partial<AskedTodo> = {}): AskedTodo => ({
+    key: 'asked:todo/x.md',
+    id: 'x.md',
+    state: 'waiting',
+    path: 'todo/x.md',
+    title: 'Send the quote',
+    assignee: 'ben-mcadam',
+    assigneeName: 'Ben McAdam',
+    due: null,
+    details: 'Their notes',
+    asked: { slug: 'sam-example', name: 'Sam Example', at: '2026-11-13T12:00:00+00:00', source: 'stamp' },
+    done: null,
+    version: 'v1',
+    attachments: [att()],
+    client: 'acme',
+    canAttach: true,
+    canUpload: true,
+    canLink: true,
+    ...over,
+  });
+  const askedList = (over: Partial<AskedTodo> = {}): AskedTodoList => ({
+    waiting: [askedTodo(over)],
+    done: [],
+    historyRead: true,
+  });
+  const openAsked = async (over: Partial<AskedTodo> = {}) => {
+    store.current = { ...store.current, asked: askedList(over) };
+    const view = mount();
+    fireEvent.click(await screen.findByRole('radio', { name: /^Asked, 1/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send the quote' }));
+    return { view, panel: await screen.findByRole('dialog') };
+  };
+
+  it('offers Add a file and Add a link but no Remove, and says what can be added', async () => {
+    const { panel } = await openAsked({ links: [{ url: 'https://example.com/spec', name: 'The spec' }] });
+    expect(within(panel).getByRole('heading', { name: 'Files and links' })).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: 'Add a file' })).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: 'Add a link' })).toBeTruthy();
+    expect(within(panel).queryByRole('button', { name: /^Remove/ })).toBeNull();
+    expect(
+      within(panel).getByText(
+        "This is Ben's task now, so you can't change it, but you can add a file or a link.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it('shows the block read only when the person cannot add (older server or changes off)', async () => {
+    const { panel } = await openAsked({ canAttach: undefined, canUpload: undefined, canLink: undefined });
+    expect(within(panel).queryByRole('button', { name: 'Add a file' })).toBeNull();
+    expect(within(panel).queryByRole('button', { name: 'Add a link' })).toBeNull();
+    expect(within(panel).getByText(/so you can read it but not change it/)).toBeTruthy();
+  });
+
+  it('adds only the one kind that is allowed, and words the footer to match', async () => {
+    const { panel } = await openAsked({ canUpload: false, canLink: false });
+    expect(within(panel).getByRole('button', { name: 'Add a file' })).toBeTruthy();
+    expect(within(panel).queryByRole('button', { name: 'Add a link' })).toBeNull();
+    expect(within(panel).getByText(/but you can add a file\.$/)).toBeTruthy();
+  });
+
+  it('chains the version a change left, as the Asked list has not reloaded yet', async () => {
+    changeTodos.mockResolvedValueOnce({ done: 1, written: { id: 'x.md', scope: 'tds', version: 'w2' } });
+    changeTodos.mockResolvedValueOnce({ done: 1, written: { id: 'x.md', scope: 'tds', version: 'w3' } });
+    await openAsked();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a link' }));
+    fillLink('https://example.com/one');
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }));
+    await screen.findByText(/Added a link/);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a link' }));
+    fillLink('https://example.com/two');
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }));
+    await waitFor(() => expect(changeTodos).toHaveBeenCalledTimes(2));
+    expect(changeTodos.mock.calls.map((c) => c[0][0].expect)).toEqual(['v1', 'w2']);
+  });
+
+  it('trusts the list again once its version has moved on', async () => {
+    changeTodos.mockResolvedValue({ done: 1, written: { id: 'x.md', scope: 'tds', version: 'w2' } });
+    const { view } = await openAsked();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a link' }));
+    fillLink('https://example.com/one');
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }));
+    await screen.findByText(/Added a link/);
+    // The Asked list reloads and now says v9.
+    store.current = { ...store.current, asked: askedList({ version: 'v9' }) };
+    view.rerender(tree());
+    fireEvent.click(screen.getByRole('button', { name: 'Add a link' }));
+    fillLink('https://example.com/two');
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }));
+    await waitFor(() => expect(changeTodos).toHaveBeenCalledTimes(2));
+    expect(changeTodos.mock.calls.map((c) => c[0][0].expect)).toEqual(['v1', 'v9']);
+  });
+
+  it('uploads to the task as the asker and chains from the version the upload returned', async () => {
+    uploadTodoFile.mockResolvedValue({
+      ok: true,
+      path: 'clients/acme/files/a.pdf',
+      personal: false,
+      todos: { ...(store.current.todos as TodoList), mine: [] },
+      version: 'w2',
+    });
+    await openAsked();
+    addFile();
+    pickFiles([file('a.pdf'), file('b.pdf')]);
+    await waitFor(() => expect(uploadTodoFile).toHaveBeenCalledTimes(2));
+    expect(uploadTodoFile.mock.calls.map((c) => c[0])).toEqual([
+      { upload: 'u-a.pdf', id: 'x.md', expect: 'v1' },
+      { upload: 'u-b.pdf', id: 'x.md', expect: 'w2' },
+    ]);
+  });
+
+  it('names who has the task in the one-off question about a personal upload', async () => {
+    await openAsked({ client: null });
+    addFile();
+    pickFiles([file('a.pdf')]);
+    expect(
+      await screen.findByText(
+        "This task has no client in the brain, so the file saves to your personal files. Ben won't be able to open it.",
+      ),
+    ).toBeTruthy();
+    expect(uploadTodoFile).not.toHaveBeenCalled();
+  });
+
+  it('names them in the question about a personal file from the library too', async () => {
+    searchFinds(docHit('p1', 'Mine.pdf', 'personal/files/Mine.pdf'));
+    await openAsked();
+    addFile();
+    fireEvent.click(screen.getByRole('button', { name: 'From the library' }));
+    fireEvent.change(await screen.findByLabelText('Search the library'), { target: { value: 'mine' } });
+    fireEvent.click(await screen.findByLabelText(/Mine\.pdf/));
+    fireEvent.click(screen.getByRole('button', { name: 'Add file' }));
+    expect(
+      await screen.findByText(
+        "Its name will show on this task for the team, but Ben won't be able to open it.",
+      ),
+    ).toBeTruthy();
+  });
+});
+
+describe('files chosen in the Add form', () => {
+  const openForm = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Add a task' }));
+    return screen.findByRole('form', { name: 'Add a task' });
+  };
+  const withLinks = () => setStore(todo(), { canLink: true });
+
+  it('holds a link, a file and a library file, each with a Remove, and has no form inside', async () => {
+    searchFinds(docHit('d1', 'Brief.pdf', 'clients/acme/files/Brief.pdf'));
+    withLinks();
+    mount();
+    const form = await openForm();
+    const block = within(form)
+      .getByRole('heading', { name: 'Files and links' })
+      .closest('section') as HTMLElement;
+    expect(block.querySelector('form')).toBeNull();
+    fireEvent.click(within(block).getByRole('button', { name: 'Add a link' }));
+    fillLink('https://www.example.com/brief', 'The brief');
+    fireEvent.click(within(block).getByRole('button', { name: 'Add link' }));
+    expect(within(block).getByText('The brief')).toBeTruthy();
+    expect(within(block).getByText('example.com')).toBeTruthy();
+    addFile();
+    pickFiles([file('quote.pdf')]);
+    expect(within(block).getByText('quote.pdf')).toBeTruthy();
+    addFile();
+    fireEvent.click(screen.getByRole('button', { name: 'From the library' }));
+    fireEvent.change(await screen.findByLabelText('Search the library'), { target: { value: 'brief' } });
+    fireEvent.click(await screen.findByLabelText(/Brief\.pdf/));
+    fireEvent.click(screen.getByRole('button', { name: 'Add file' }));
+    expect(within(block).getByText('Brief.pdf')).toBeTruthy();
+    // Nothing is sent until the task is added, and each row comes off again.
+    expect(changeTodos).not.toHaveBeenCalled();
+    for (const name of ['The brief', 'quote.pdf', 'Brief.pdf'])
+      fireEvent.click(within(block).getByRole('button', { name: `Remove ${name}` }));
+    expect(within(block).queryByRole('list')).toBeNull();
+  });
+
+  it('says each choice, and who can open an upload, to a screen reader', async () => {
+    withLinks();
+    mount();
+    const form = await openForm();
+    const block = within(form)
+      .getByRole('heading', { name: 'Files and links' })
+      .closest('section') as HTMLElement;
+    const heard = () => (within(block).getByRole('status').textContent ?? '').replace(/\s+/g, ' ').trim();
+    expect(heard()).toBe('');
+    fireEvent.click(within(block).getByRole('button', { name: 'Add a link' }));
+    fillLink('https://www.example.com/brief', 'The brief');
+    fireEvent.click(within(block).getByRole('button', { name: 'Add link' }));
+    expect(heard()).toBe('Added a link: The brief. 1 file or link chosen.');
+    addFile();
+    pickFiles([file('quote.pdf')]);
+    expect(heard()).toBe(
+      'Added quote.pdf. 2 files and links chosen. This task has no client in the brain, so uploaded files save to your personal files. Only you can open them.',
+    );
+    fireEvent.click(within(block).getByRole('button', { name: 'Remove quote.pdf' }));
+    expect(heard()).toBe('Removed quote.pdf. 1 file or link chosen.');
+  });
+
+  it('checks type, size and the cap as each file is chosen', async () => {
+    withLinks();
+    mount();
+    const form = await openForm();
+    addFile();
+    pickFiles([file('virus.exe')]);
+    expect((await within(form).findByRole('alert')).textContent).toContain('"virus.exe" wasn\'t added');
+    addFile();
+    pickFiles([file('big.pdf', MAX_UPLOAD_BYTES + 1)]);
+    expect((await within(form).findByRole('alert')).textContent).toContain(
+      '"big.pdf" wasn\'t added: it is over 32 MB.',
+    );
+    addFile();
+    pickFiles(Array.from({ length: TODO_ATTACHMENTS_MAX + 1 }, (_, i) => file(`f${i}.pdf`)));
+    expect((await within(form).findByRole('alert')).textContent).toBe(
+      `A task can hold up to ${TODO_ATTACHMENTS_MAX} files.`,
+    );
+  });
+
+  it('refuses a link twice and a bad address, in the block', async () => {
+    withLinks();
+    mount();
+    const form = await openForm();
+    fireEvent.click(within(form).getByRole('button', { name: 'Add a link' }));
+    fillLink('https://example.com/a');
+    fireEvent.click(within(form).getByRole('button', { name: 'Add link' }));
+    // Once held, the first closes its form.
+    await waitFor(() => expect(within(form).queryByLabelText('Web address')).toBeNull());
+    fireEvent.click(within(form).getByRole('button', { name: 'Add a link' }));
+    fillLink('https://example.com/a');
+    fireEvent.click(within(form).getByRole('button', { name: 'Add link' }));
+    expect((await within(form).findByRole('alert')).textContent).toBe('That link is already added.');
+    expect(within(form).getAllByRole('button', { name: /^Remove/ })).toHaveLength(1);
+  });
+
+  it('says live where uploads and personal files will go, naming who it is for', async () => {
+    searchFinds(docHit('p1', 'Mine.pdf', 'personal/files/Mine.pdf'));
+    withLinks();
+    mount();
+    const form = await openForm();
+    addFile();
+    pickFiles([file('quote.pdf')]);
+    const own =
+      'This task has no client in the brain, so uploaded files save to your personal files. Only you can open them.';
+    const note = { selector: '.todo-note' };
+    expect(within(form).getByText(own, note)).toBeTruthy();
+    fireEvent.change(within(form).getByLabelText('Assigned to'), { target: { value: 'ben-mcadam' } });
+    expect(within(form).queryByText(own, note)).toBeNull();
+    const bens =
+      "This task has no client in the brain, so uploaded files save to your personal files. Ben won't be able to open them.";
+    expect(within(form).getByText(bens, note)).toBeTruthy();
+    // The line a screen reader hears follows the note, as nothing else says it changed.
+    expect(
+      within(form)
+        .getAllByRole('status')
+        .some((s) => s.textContent?.includes(bens)),
+    ).toBe(true);
+    addFile();
+    fireEvent.click(screen.getByRole('button', { name: 'From the library' }));
+    fireEvent.change(await screen.findByLabelText('Search the library'), { target: { value: 'mine' } });
+    fireEvent.click(await screen.findByLabelText(/Mine\.pdf/));
+    fireEvent.click(screen.getByRole('button', { name: 'Add file' }));
+    expect(
+      within(form).getByText(
+        "A personal file's name shows on this task for the team, but Ben won't be able to open it.",
+        note,
+      ),
+    ).toBeTruthy();
+    // Kept personal, nothing is shown to a team, so neither line applies.
+    fireEvent.change(within(form).getByLabelText('Assigned to'), { target: { value: 'sam-example' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Keep it personal' }));
+    expect(within(form).queryByText(/personal files/, note)).toBeNull();
+    expect(within(form).queryByText(/A personal file's name/, note)).toBeNull();
+    expect(
+      within(form)
+        .getAllByRole('status')
+        .some((s) => /personal file/.test(s.textContent ?? '')),
+    ).toBe(false);
+  });
+
+  it('counts as unsaved work: closing asks first', async () => {
+    withLinks();
+    mount();
+    const form = await openForm();
+    fireEvent.click(within(form).getByRole('button', { name: 'Add a link' }));
+    fillLink('https://example.com/a');
+    fireEvent.click(within(form).getByRole('button', { name: 'Add link' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close task' }));
+    expect(await screen.findByText('Discard your changes?')).toBeTruthy();
+  });
+
+  it('Enter in a link field adds the link and does not add the task', async () => {
+    withLinks();
+    mount();
+    const form = await openForm();
+    fireEvent.change(within(form).getByLabelText('What needs doing?'), { target: { value: 'Job' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Add a link' }));
+    fillLink('https://example.com/a');
+    expect(fireEvent.keyDown(screen.getByLabelText('Web address'), { key: 'Enter' })).toBe(false);
+    expect(within(form).getByRole('button', { name: 'Remove example.com' })).toBeTruthy();
+    expect(changeTodos).not.toHaveBeenCalled();
   });
 });

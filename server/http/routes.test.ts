@@ -475,6 +475,25 @@ process.stdin.on('end', () => {
     expect(logs).toEqual(['Changed a task (delete).']);
   });
 
+  it('names the task an add wrote, so the browser can add its files (plan 2026-12-07-task-files-anywhere)', async () => {
+    // The script's reply names the new file; here an existing one stands in for it.
+    const { root, brain } = makeBrain({ reply: { out: `{"ok":true,"file":"${MINE}"}` } });
+    const version = createHash('sha256')
+      .update(readFileSync(join(root, 'todo', MINE)))
+      .digest('hex');
+    const { status, json } = await send(brain, {
+      body: { kind: 'add', title: 'For Alex', due: null, assignee: 'alex-sample' },
+    });
+    expect(status).toBe(200);
+    expect(json.written).toEqual({ id: MINE, scope: 'tds', version });
+    expect((json as TodoList).changes).toBe('on');
+    // A change to a listed task names nothing.
+    const plain = makeBrain();
+    const due = await send(plain.brain, { body: { kind: 'due', id: MINE, due: null } });
+    expect(due.json.written).toBeUndefined();
+    expect(due.json.moved).toBeUndefined();
+  });
+
   it('passes the assign block refusal on with its note unchanged (restricted projects)', async () => {
     const { brain } = makeBrain();
     const note = outsideProjectNote('Alex Sample');
@@ -835,6 +854,35 @@ describe('GET ROUTES.askedTodos and ROUTES.todoHistory (plan 2026-11-16-asked-of
     expect(missing.status).toBe(404);
     expect(missing.json.error.code).toBe('not-found');
     expect(calls).toEqual([]);
+  });
+
+  it('drops every "can add" flag when changes are switched off in Settings', async () => {
+    const brain = makeBrain(gitOk);
+    const flagged = {
+      ...brain,
+      askedTodos: async (who: Parameters<typeof brain.askedTodos>[0]) => {
+        const list = await brain.askedTodos(who);
+        return {
+          ...list,
+          waiting: list.waiting.map((t) => ({
+            ...t,
+            canUpdate: true,
+            canAttach: true,
+            canUpload: true,
+            canLink: true,
+          })),
+        };
+      },
+    } as RouteContext['brain'];
+    // `get` answers Settings with directWrites: false.
+    const { status, json } = await get(flagged, ROUTES.askedTodos);
+    expect(status).toBe(200);
+    const row = (json as AskedTodoList).waiting[0];
+    expect(row?.id).toBe(ID);
+    expect(row?.canUpdate).toBe(false);
+    expect(row).not.toHaveProperty('canAttach');
+    expect(row).not.toHaveProperty('canUpload');
+    expect(row).not.toHaveProperty('canLink');
   });
 
   it('git trouble is an ordinary answer, not an error', async () => {

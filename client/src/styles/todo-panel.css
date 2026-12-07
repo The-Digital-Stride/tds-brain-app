@@ -691,7 +691,7 @@
     align-items: flex-start;
     gap: var(--sp-8);
   }
-  .todo-add-row > .todo-addfile:has(form),
+  .todo-add-row > .todo-addfile:has(.todo-picker),
   .todo-add-row > .todo-addfile:has(.confirm),
   .todo-add-row > .todo-addfile:has(.todo-addfile-choices) {
     flex-basis: 100%;

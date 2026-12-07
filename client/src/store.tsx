@@ -29,6 +29,7 @@ import type {
   TodoList,
   TodoScope,
   TodoUploadRequest,
+  TodoWritten,
 } from '../../shared/contract.ts';
 import {
   FAVOURITE_CHATS_MAX,
@@ -76,11 +77,23 @@ export interface ChangeTodosResult {
   todos?: TodoList;
   /** Set when a `move` step went through: the to-do's key before and after (a name clash renames it). */
   moved?: { from: string; to: string };
+  /**
+   * The task the last step that named one wrote (TodoList.written): a new task after `add`, or a task the
+   * person passed on. Its `version` is what a following change sends as `expect`.
+   */
+  written?: TodoWritten;
 }
 
 /** What `uploadTodoFile` gives back: where the file went, or why it didn't. */
 export type UploadTodoFileResult =
-  | { ok: true; path: string; personal: boolean; todos: TodoList }
+  | {
+      ok: true;
+      path: string;
+      personal: boolean;
+      todos: TodoList;
+      /** The task's version once the file was linked (TodoUploadResponse.version), when the server read it back. */
+      version?: string;
+    }
   | { ok: false; error: { code: string; message: string }; todos?: TodoList };
 
 /**
@@ -1803,11 +1816,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       let done = 0;
       let latest: TodoList | undefined;
       let moved: { from: string; to: string } | undefined;
+      // The task the last reply named (a new task, or one the person passed on): it may be in no list.
+      let written: TodoWritten | undefined;
       // After a `move`, later steps for the same to-do go to its new place (and new name, after a clash).
       const renamed = new Map<string, string>();
       const keyOf = (id: string, scope: TodoScope | undefined) =>
         scope === 'personal' ? `personal/${id}` : id;
-      const found = () => (moved ? { moved } : {});
+      const found = () => ({ ...(moved ? { moved } : {}), ...(written ? { written } : {}) });
       for (const [i, original] of actions.entries()) {
         let action = original;
         if (action.kind !== 'add') {
@@ -1827,7 +1842,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         // person's own change), so only someone else's change can stop the save. Never sent without it.
         if (i > 0 && action.kind !== 'add') {
           const key = keyOf(action.id, action.scope);
-          const version = latest && [...latest.mine, ...latest.open].find((t) => t.key === key)?.version;
+          // From the list when the task is in it; else from what the step before said it wrote (a task the
+          // person passed on is in neither `mine` nor `open`).
+          const version =
+            (latest && [...latest.mine, ...latest.open].find((t) => t.key === key)?.version) ||
+            (written && keyOf(written.id, written.scope) === key ? written.version : undefined);
           if (!version) {
             return {
               done,
@@ -1845,6 +1864,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           latest = await api.changeTodo(action);
           setTodos(latest);
           done += 1;
+          // Each reply stands alone: a step that names no task leaves none to chain from.
+          written = latest.written;
           if (action.kind === 'move' && latest.moved) {
             // The reply names the new key. If a name clash changed it, later steps go to the new name.
             const expected = keyOf(action.id, action.to);
@@ -1882,7 +1903,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     try {
       const res = await api.uploadTodoFile(req);
       setTodos(res.list);
-      return { ok: true, path: res.path, personal: res.personal, todos: res.list };
+      return {
+        ok: true,
+        path: res.path,
+        personal: res.personal,
+        todos: res.list,
+        ...(res.version !== undefined ? { version: res.version } : {}),
+      };
     } catch (err) {
       const error =
         err instanceof ApiFailure

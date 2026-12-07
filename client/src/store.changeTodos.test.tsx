@@ -139,6 +139,83 @@ describe('store.changeTodos', () => {
   });
 });
 
+describe('store.changeTodos, a task that is in no list (plan 2026-12-07-task-files-anywhere)', () => {
+  const start = async () => {
+    api.bootstrap.mockRejectedValue(new Error('no boot'));
+    api.todos.mockResolvedValue(list('start'));
+    api.sessions.mockResolvedValue({ live: [], past: [] });
+    api.changeTodo.mockReset();
+    render(
+      <StoreProvider>
+        <Grab />
+      </StoreProvider>,
+    );
+    await act(async () => {});
+  };
+  const wrote = (version: string, id = 'asked.md'): TodoList => ({
+    ...list('after'),
+    written: { id, scope: 'tds', version },
+  });
+
+  it("takes the next step's expect from what the reply says it wrote, and hands the last one back", async () => {
+    await start();
+    api.changeTodo
+      .mockResolvedValueOnce(wrote('w1'))
+      .mockResolvedValueOnce(wrote('w2'))
+      .mockResolvedValueOnce(wrote('w3'));
+    let result: ChangeTodosResult | undefined;
+    await act(async () => {
+      result = await store?.changeTodos([
+        { kind: 'attach', id: 'asked.md', path: 'templates/a.md', expect: 'w0' },
+        { kind: 'attach', id: 'asked.md', path: 'templates/b.md' },
+        { kind: 'link', id: 'asked.md', url: 'https://example.com' },
+      ]);
+    });
+    expect(api.changeTodo.mock.calls.map((c) => (c[0] as { expect?: string }).expect)).toEqual([
+      'w0',
+      'w1',
+      'w2',
+    ]);
+    expect(result).toMatchObject({ done: 3, written: { id: 'asked.md', scope: 'tds', version: 'w3' } });
+    expect(result?.error).toBeUndefined();
+  });
+
+  it('prefers the list when the task is in it, and never chains from another task', async () => {
+    await start();
+    // The reply names a different task: a listed one still reads its version from the list.
+    api.changeTodo.mockResolvedValueOnce(wrote('zz', 'other.md')).mockResolvedValueOnce(list('done'));
+    await act(async () => {
+      await store?.changeTodos([
+        { kind: 'due', id: 'a.md', due: null, expect: 'v1' },
+        { kind: 'due', id: 'a.md', due: '2030-01-01' },
+      ]);
+    });
+    expect(api.changeTodo.mock.calls[1]?.[0]).toMatchObject({ kind: 'due', expect: 'v1' });
+    // An unlisted task the reply did not name: the save stops, as before.
+    api.changeTodo.mockReset();
+    api.changeTodo.mockResolvedValueOnce(wrote('zz', 'other.md'));
+    let result: ChangeTodosResult | undefined;
+    await act(async () => {
+      result = await store?.changeTodos([
+        { kind: 'attach', id: 'asked.md', path: 'templates/a.md', expect: 'w0' },
+        { kind: 'attach', id: 'asked.md', path: 'templates/b.md' },
+      ]);
+    });
+    expect(api.changeTodo).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ done: 1, error: { code: 'not-found' } });
+  });
+
+  it('hands back the new task after an add', async () => {
+    await start();
+    api.changeTodo.mockResolvedValueOnce(wrote('n1', 'new.md'));
+    let result: ChangeTodosResult | undefined;
+    await act(async () => {
+      result = await store?.changeTodos([{ kind: 'add', title: 'T', due: null, assignee: 'alex-sample' }]);
+    });
+    expect(result?.written).toEqual({ id: 'new.md', scope: 'tds', version: 'n1' });
+  });
+});
+
 describe('store.changeTodos, moving a task', () => {
   it('addresses later steps to the new id and version after a name clash', async () => {
     api.bootstrap.mockRejectedValue(new Error('no boot'));

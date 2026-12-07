@@ -15,10 +15,13 @@ import { dueInWords } from '../format.ts';
 import { useProjectChoice } from '../state/client-choice.ts';
 import { assignNote, todoProjectOptions, useProjects } from '../state/projects.ts';
 import { isUrgent } from '../state/todo-filter.ts';
+import { NO_STAGED, type StagedTodoFiles as StagedFiles, stagedCount } from '../state/todo-staged-files.ts';
 import { useStore } from '../store.tsx';
 import { Icon } from './Icon.tsx';
 import { SearchSelect } from './SearchSelect.tsx';
 import TodoDetailsEditor from './TodoDetailsEditor.tsx';
+import { StagedTodoFiles } from './TodoFiles.tsx';
+import { firstName } from './words.ts';
 
 /** Said when a to-do is set to Personal in the editor (plan decision 9). */
 export const PERSONAL_WARNING =
@@ -253,6 +256,8 @@ export function AddTodoForm({
   canAddOpen,
   canUsePersonal,
   canAttach = false,
+  canUpload = false,
+  canLink = false,
   canProject = false,
   canUrgent = false,
   startPersonal,
@@ -270,6 +275,10 @@ export function AddTodoForm({
   canUsePersonal: boolean;
   /** TodoList.canAttach: shows a details field and sends it with the new to-do. */
   canAttach?: boolean;
+  /** TodoList.canUpload: "Add a file" in the Files and links block offers Upload. */
+  canUpload?: boolean;
+  /** TodoList.canLink: the Files and links block offers "Add a link". */
+  canLink?: boolean;
   /** TodoList.canProject: shows Project and Stage, and sends them with the new to-do. */
   canProject?: boolean;
   /** TodoList.canUrgent: shows the Urgent box, and sends `urgent: true` with the new task when it is ticked. */
@@ -278,9 +287,10 @@ export function AddTodoForm({
   startPersonal: boolean;
   /** The drawer's project filter: a new to-do starts in it. Else the app-wide picker's project. */
   startProject?: string;
-  onAdd: (action: TodoAction) => void;
+  /** The new task, and the files and links chosen with it (added once the task exists). */
+  onAdd: (action: TodoAction, staged: StagedFiles) => void;
   onCancel: () => void;
-  /** Told when there is something typed that Cancel would lose (a title), so the panel can ask first. */
+  /** Told when there is something typed that Cancel would lose (a title, details, a chosen file), so the panel can ask first. */
   onDirty?: (dirty: boolean) => void;
 }) {
   const uid = useId();
@@ -294,12 +304,15 @@ export function AddTodoForm({
   const [project, setProject] = useState(canProject ? startProject || picked : '');
   const [stage, setStage] = useState('');
   const [urgent, setUrgent] = useState(false);
+  // Files and links chosen here wait until the task exists.
+  const [staged, setStaged] = useState(NO_STAGED);
   const titleRef = useRef<HTMLInputElement>(null);
   useEffect(() => titleRef.current?.focus(), []);
   const hasTitle = title.trim() !== '';
   const hasDetails = canAttach && details.trim() !== '';
+  const hasStaged = stagedCount(staged) > 0;
   const overLimit = canAttach && details.length > TODO_DETAILS_MAX;
-  useEffect(() => onDirty?.(hasTitle || hasDetails), [hasTitle, hasDetails, onDirty]);
+  useEffect(() => onDirty?.(hasTitle || hasDetails || hasStaged), [hasTitle, hasDetails, hasStaged, onDirty]);
 
   // Someone else, or open to anyone, can't be personal: it turns off and the toggle is disabled.
   const mine = assignee === me;
@@ -307,23 +320,29 @@ export function AddTodoForm({
   // A TDS to-do is never put in a personal project, so a preset one falls away when it isn't personal.
   const projectKey = canProject && (personal || !project.startsWith('personal/')) ? project : '';
   const assignGate = useAssignGate(projectKey);
+  // Named in the notes under the Files block: someone else can't open a file that is only on this Mac.
+  const holder =
+    assignee !== '' && !mine ? firstName(team.find((m) => m.slug === assignee)?.name ?? assignee) : undefined;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const t = title.trim();
     if (!t || busy || overLimit) return;
-    onAdd({
-      kind: 'add',
-      title: t,
-      due: due || null,
-      assignee: assignee === '' ? null : assignee,
-      ...(personal ? { scope: 'personal' as const } : {}),
-      ...(hasDetails ? { details: details.trim() } : {}),
-      ...(canUrgent && urgent ? { urgent: true as const } : {}),
-      ...(projectKey
-        ? { client: clientOfKey(projectKey), project: projectKey, ...(stage ? { stage } : {}) }
-        : {}),
-    });
+    onAdd(
+      {
+        kind: 'add',
+        title: t,
+        due: due || null,
+        assignee: assignee === '' ? null : assignee,
+        ...(personal ? { scope: 'personal' as const } : {}),
+        ...(hasDetails ? { details: details.trim() } : {}),
+        ...(canUrgent && urgent ? { urgent: true as const } : {}),
+        ...(projectKey
+          ? { client: clientOfKey(projectKey), project: projectKey, ...(stage ? { stage } : {}) }
+          : {}),
+      },
+      staged,
+    );
   };
   const onKeyDown = (e: KeyboardEvent) => {
     // The details editor takes its own Esc (the panel then closes through the shell).
@@ -429,6 +448,18 @@ export function AddTodoForm({
             </p>
           ) : null}
         </div>
+      ) : null}
+      {canAttach ? (
+        <StagedTodoFiles
+          value={staged}
+          onChange={setStaged}
+          canUpload={canUpload}
+          canLink={canLink}
+          scope={personal ? 'personal' : 'tds'}
+          client={projectKey ? clientOfKey(projectKey) : null}
+          holderName={holder}
+          busy={busy}
+        />
       ) : null}
       <div className="todo-actions">
         <button

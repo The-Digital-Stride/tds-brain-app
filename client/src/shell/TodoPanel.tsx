@@ -18,6 +18,7 @@ import {
   TODO_TITLE_MAX,
   type TodoAction,
   type TodoItem,
+  type TodoList,
   type TodoScope,
 } from '../../../shared/contract.ts';
 import { RESTRICTED_LABEL } from '../../../shared/project-visibility.ts';
@@ -33,6 +34,7 @@ import { todoChatClient } from '../state/client-choice.ts';
 import { keptDraftKey, keptDrafts, useKeptDraft } from '../state/kept-drafts.ts';
 import { useProjects } from '../state/projects.ts';
 import { isUrgent } from '../state/todo-filter.ts';
+import type { StagedTodoFiles as StagedFiles } from '../state/todo-staged-files.ts';
 import { type ChangeTodosResult, useStore } from '../store.tsx';
 import { isFaithful, setTask } from '../todo-doc/index.ts';
 import { Confirm } from './Confirm.tsx';
@@ -43,7 +45,7 @@ import { Seg } from './Seg.tsx';
 import { useShell } from './ShellProvider.tsx';
 import { NO_FAVOURITES, StarButton } from './StarButton.tsx';
 import TodoDetailsEditor from './TodoDetailsEditor.tsx';
-import { TodoFiles } from './TodoFiles.tsx';
+import { TodoFiles, type TodoFilesTarget } from './TodoFiles.tsx';
 import {
   AddTodoForm,
   Assignee,
@@ -147,8 +149,14 @@ export interface TodoPanelProps {
   onTick: (todo: TodoItem, markdown: string) => Promise<boolean>;
   onDone: (todo: TodoItem) => void;
   onDelete: (todo: TodoItem) => void;
-  onAdd: (action: TodoAction) => void;
+  /** The new task, and the files and links chosen with it (the drawer adds them once the task exists). */
+  onAdd: (action: TodoAction, staged: StagedFiles) => void;
   onCancelAdd: () => void;
+  /**
+   * After a file or link was added or removed in the edit view: the version that change was sent with, the
+   * newest list and the task's key, so the drawer can move that task's draft onto the fresh version.
+   */
+  onFilesChanged?: (sentVersion: string, list: TodoList | undefined, key: string) => void;
 }
 
 /** Windows: `E` edits while reading. A key typed into a field is never a shortcut. */
@@ -370,6 +378,8 @@ export default function TodoPanel(props: TodoPanelProps) {
               canAddOpen={props.canAddOpen}
               canUsePersonal={props.canUsePersonal}
               canAttach={props.canAttach}
+              canUpload={props.canUpload}
+              canLink={props.canLink === true}
               canProject={canProject}
               canUrgent={canUrgent}
               startPersonal={addStart ? addStart.personal : props.startPersonal}
@@ -881,6 +891,15 @@ interface ReadOnlyItem {
   links?: TodoLink[];
   /** The box to add an update (a task you passed on, while it waits); null or absent for a plain read. */
   compose?: TodoUpdateCompose | null;
+  /** Files and links may be added, never removed (a task you passed on, while it waits). */
+  files?: {
+    target: TodoFilesTarget;
+    canAttach: boolean;
+    canUpload: boolean;
+    canLink: boolean;
+    /** First name of the person who has the task. */
+    holderName: string;
+  };
 }
 
 /** Read only: no Edit, tick, pass on, delete or chat. Used for to-dos passed on (Asked) and finished ones (Done). */
@@ -926,12 +945,16 @@ function ReadOnlyView({
             <p className="todo-empty">No details yet.</p>
           )}
           <TodoFiles
+            key={`files:${item.key}`}
             attachments={item.attachments}
-            todo={null}
-            canAttach={false}
+            todo={item.files?.target ?? null}
+            canAttach={item.files?.canAttach === true}
+            canLink={item.files?.canLink === true}
+            addOnly={item.files !== undefined}
+            holderName={item.files?.holderName}
             links={item.links}
             extras={todoFileExtras(item.details)}
-            canUpload={false}
+            canUpload={item.files?.canUpload === true}
             me={me}
             team={team}
             busy={false}
@@ -974,12 +997,22 @@ function AskedReadView({
   const canUpdate = asked.canUpdate === true && asked.state === 'waiting' && onAskedUpdate !== undefined;
   const first =
     asked.state === 'done' ? asked.done?.name?.split(/\s+/)[0] : asked.assigneeName.split(/\s+/)[0];
+  const canFiles = asked.state === 'waiting' && (asked.canAttach === true || asked.canLink === true);
+  // What can still be added, in words that stay true whichever of the three the person may add.
+  const can = [
+    ...(canUpdate ? ['an update'] : []),
+    ...(canFiles && asked.canAttach === true ? ['a file'] : []),
+    ...(canFiles && asked.canLink === true ? ['a link'] : []),
+  ];
+  const canWords =
+    can.length > 1 ? `${can.slice(0, -1).join(', ')} or ${can[can.length - 1]}` : (can[0] ?? '');
+  const holder = first || asked.assigneeName;
   const note =
     asked.state === 'done'
       ? `${first ? `${first} ticked this off` : 'This task was ticked off'}, so it can't be changed here.`
-      : canUpdate
-        ? `This is ${first || asked.assigneeName}'s task now, so you can't change it, but you can add an update.`
-        : `This is ${first || asked.assigneeName}'s task now, so you can read it but not change it.`;
+      : can.length > 0
+        ? `This is ${holder}'s task now, so you can't change it, but you can add ${canWords}.`
+        : `This is ${holder}'s task now, so you can read it but not change it.`;
   return (
     <ReadOnlyView
       {...rest}
@@ -995,6 +1028,21 @@ function AskedReadView({
         updatesMore: asked.updatesMore,
         updateExtras: asked.updateExtras,
         links: asked.links,
+        files: canFiles
+          ? {
+              target: {
+                id: asked.id,
+                key: asked.key,
+                scope: 'tds',
+                version: asked.version,
+                client: asked.client ?? null,
+              },
+              canAttach: asked.canAttach === true,
+              canUpload: asked.canUpload === true,
+              canLink: asked.canLink === true,
+              holderName: holder,
+            }
+          : undefined,
         compose: canUpdate
           ? {
               text: drafts.updateText,
@@ -1132,7 +1180,10 @@ function EditView({
   }, [hasConflict]);
 
   const noTitle = draft.title.trim() === '';
-  const canSave = !p.busy && !noTitle && !overLimit;
+  // A file or link change is saved the moment it is made: Save waits until it has finished, so its version is the one Save sends.
+  const [filesBusy, setFilesBusy] = useState(false);
+  const canSave = !p.busy && !noTitle && !overLimit && !filesBusy;
+  const canChangeLinks = p.canLink === true;
   // Moving a to-do out of a private project removes it from the project: ask before saving (decision 8).
   const dropping = actions.some((a) => a.kind === 'move' && a.dropProject === true);
   useEffect(() => {
@@ -1227,6 +1278,30 @@ function EditView({
               </p>
             ) : null}
           </div>
+          {p.canAttach ? (
+            <>
+              <TodoFiles
+                key={`files:${todo.key}`}
+                attachments={todo.attachments}
+                todo={todo}
+                canAttach
+                canLink={canChangeLinks}
+                links={todo.links ?? []}
+                extras={todoFileExtras(todo.details)}
+                canUpload={p.canUpload}
+                me={me}
+                team={team}
+                busy={p.busy}
+                onStatus={p.onStatus}
+                onWorking={setFilesBusy}
+                onChanged={p.onFilesChanged}
+                describedBy={`${uid}-files-hint`}
+              />
+              <p className="hint" id={`${uid}-files-hint`}>
+                Files and links save as you add them.
+              </p>
+            </>
+          ) : null}
         </div>
         <div className="todo-side-edit">
           <div className="form-field">

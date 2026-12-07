@@ -63,7 +63,8 @@ const VIEWPORTS: Record<string, { width: number; height: number }> = {
   'files-all': { width: 1400, height: 820 },
   'delete-chat': { width: 1000, height: 420 },
   'todo-add': { width: 1000, height: 640 },
-  'todo-edit': { width: 1000, height: 700 },
+  // Tall enough for the Files and links block and the Assigned to field under it.
+  'todo-edit': { width: 1000, height: 840 },
   'todo-updates': { width: 1000, height: 820 },
   'file-viewer': { width: 1000, height: 460 },
   palette: { width: 1000, height: 560 },

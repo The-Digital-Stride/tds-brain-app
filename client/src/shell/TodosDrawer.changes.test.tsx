@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TodoChangeAccess, TodoItem, TodoList } from '../../../shared/contract.ts';
 import type { HeldTodo } from '../store.tsx';
 
 const store = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
+const uploads = vi.hoisted(() => ({ uploadFile: vi.fn(), discardUpload: vi.fn() }));
+vi.mock('../api.ts', async (original) => ({ ...(await original<typeof import('../api.ts')>()), ...uploads }));
 vi.mock('../store.tsx', () => ({ useStore: () => store.current, TODO_UNDO_MS: 10_000 }));
 vi.mock('./ShellProvider.tsx', async () => ({
   useShell: (await import('./todo-test-kit.tsx')).useFakeShell,
@@ -17,7 +19,7 @@ const { askedStoreFields } = await import('./todo-test-kit.tsx');
 
 const { fakeShell, sent } = await import('./todo-test-kit.tsx');
 
-const { TodosDrawer, resetTodoFolds } = await import('./TodosDrawer.tsx');
+const { TodosDrawer, resetTodoFolds, rebase } = await import('./TodosDrawer.tsx');
 
 const todo = (over: Partial<TodoItem> = {}): TodoItem => ({
   id: 't1.md',
@@ -41,6 +43,8 @@ const todo = (over: Partial<TodoItem> = {}): TodoItem => ({
 });
 let canAddOpen = false;
 let canUsePersonal = false;
+/** Files and links can be added (canAttach, canUpload, canLink). */
+let filesOn = false;
 const list = (changes: TodoChangeAccess, items: TodoItem[] = [todo()]): TodoList => ({
   mine: items,
   open: [],
@@ -51,12 +55,14 @@ const list = (changes: TodoChangeAccess, items: TodoItem[] = [todo()]): TodoList
   ],
   changes,
   canAddOpen,
-  canAttach: false,
-  canUpload: false,
+  canAttach: filesOn,
+  canUpload: filesOn,
+  ...(filesOn ? { canLink: true } : {}),
   canUsePersonal,
 });
 
 const changeTodos = vi.fn();
+const uploadTodoFile = vi.fn();
 const openView = vi.fn();
 const openSettings = vi.fn();
 const holdTodo = vi.fn();
@@ -74,6 +80,7 @@ function setStore(changes: TodoChangeAccess, items?: TodoItem[], heldTodos: Held
     pauseHeld: vi.fn(),
     resumeHeld: vi.fn(),
     completeTodo: vi.fn(),
+    uploadTodoFile,
     newChat: vi.fn(),
     openChat: vi.fn(),
     view: 'chat',
@@ -107,6 +114,11 @@ beforeEach(() => {
   resetTodoFolds();
   canAddOpen = false;
   canUsePersonal = false;
+  filesOn = false;
+  uploadTodoFile.mockReset();
+  uploads.uploadFile.mockReset();
+  uploads.uploadFile.mockImplementation(async (_f: File, name: string) => ({ id: `u-${name}` }));
+  uploads.discardUpload.mockReset();
   changeTodos.mockReset();
   changeTodos.mockResolvedValue({ done: 1, todos: list('on', [todo({ version: 'v2' })]) });
   openView.mockReset();
@@ -679,5 +691,274 @@ describe('Tasks drawer, edge cases', () => {
     setStore('on', [], []);
     rerender(<TodosDrawer />);
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add a task' }));
+  });
+});
+
+// Files chosen in the Add form go on once the task exists (plan 2026-12-07-task-files-anywhere, decisions 3, 5, 7).
+describe('adding a task with files and links', () => {
+  const file = (name: string) => new File(['x'], name);
+  const added = (id: string) => todo({ id, key: id, title: 'Job', version: 'n1' });
+  /** The add reply: the new task named in `written`, and in the list too when it is the person's own. */
+  const addReply = (own: boolean) => ({
+    done: 1,
+    todos: list('on', own ? [todo(), added('n.md')] : [todo()]),
+    written: { id: own ? 'n.md' : 'x.md', scope: 'tds', version: 'n1' },
+  });
+  /** The reply for the person's own task; the store shows the new task from then on, as the real one does. */
+  const ownAdd = async () => {
+    const reply = addReply(true);
+    store.current = { ...store.current, todos: reply.todos };
+    return reply;
+  };
+  const status = () => screen.getAllByRole('status').map((s) => s as HTMLElement);
+  const said = async (text: string) => (await screen.findAllByText(text))[0] as HTMLElement;
+  const stageLink = (url: string) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Add a link' }));
+    type('Web address', url);
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }));
+  };
+  const stageFile = (...names: string[]) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Add a file' }));
+    fireEvent.change(screen.getByLabelText('Choose files to upload'), {
+      target: { files: names.map(file) },
+    });
+  };
+  const addIt = async (title = 'Job', who = 'sam-example') => {
+    await openAdd();
+    type('What needs doing?', title);
+    if (who !== 'sam-example') type('Assigned to', who);
+  };
+  const submit = () => fireEvent.submit(screen.getByRole('form', { name: 'Add a task' }));
+  const ok = (version: string) => ({
+    ok: true as const,
+    path: 'personal/files/a.pdf',
+    personal: true,
+    todos: list('on', []),
+    version,
+  });
+
+  beforeEach(() => {
+    filesOn = true;
+    setStore('on');
+  });
+
+  it('adds the task, then its link, for your own task, and opens it to read', async () => {
+    changeTodos.mockImplementationOnce(ownAdd).mockResolvedValueOnce({ done: 1 });
+    render(<TodosDrawer />);
+    await addIt();
+    stageLink('https://example.com/brief');
+    submit();
+    await waitFor(() => expect(changeTodos).toHaveBeenCalledTimes(2));
+    expect(changeTodos.mock.calls[0]?.[0]).toEqual([
+      { kind: 'add', title: 'Job', due: null, assignee: 'sam-example' },
+    ]);
+    expect(changeTodos.mock.calls[1]?.[0]).toEqual([
+      { kind: 'link', id: 'n.md', url: 'https://example.com/brief', expect: 'n1' },
+    ]);
+    await said('Added, with 1 link.');
+    expect(fakeShell.state.todoPanel).toMatchObject({ key: 'n.md', mode: 'read' });
+  });
+
+  it('for someone else, finds the task from the reply, adds a file then a link, and closes the panel', async () => {
+    changeTodos.mockResolvedValueOnce(addReply(false)).mockResolvedValueOnce({ done: 1 });
+    uploadTodoFile.mockResolvedValueOnce(ok('w2'));
+    render(<TodosDrawer />);
+    await addIt('Job', 'ben-mcadam');
+    stageLink('https://example.com/brief');
+    stageFile('quote.pdf');
+    submit();
+    await said('Added for Ben, with 1 file and 1 link.');
+    expect(uploadTodoFile).toHaveBeenCalledWith({ upload: 'u-quote.pdf', id: 'x.md', expect: 'n1' });
+    expect(changeTodos.mock.calls[1]?.[0]).toEqual([
+      { kind: 'link', id: 'x.md', url: 'https://example.com/brief', expect: 'w2' },
+    ]);
+    expect(fakeShell.state.todoPanel).toBeNull();
+  });
+
+  it('says how far it got, and where to add the rest, when a file fails for someone else', async () => {
+    changeTodos.mockResolvedValueOnce(addReply(false));
+    uploadTodoFile.mockResolvedValueOnce(ok('w2')).mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'bad-request', message: 'That file is too big.' },
+    });
+    render(<TodosDrawer />);
+    await addIt('Job', 'ben-mcadam');
+    stageFile('a.pdf', 'quote.pdf');
+    submit();
+    const line = await said(
+      'The task was added, with 1 of 2 files and links. "quote.pdf" couldn\'t be added: That file is too big. Open it in Asked to add the rest.',
+    );
+    expect(status().some((s) => s.dataset.tone === 'error' && s.textContent === line.textContent)).toBe(true);
+    expect(uploads.discardUpload).toHaveBeenCalledWith('u-quote.pdf');
+    expect(fakeShell.state.todoPanel).toBeNull();
+  });
+
+  it('names the file that failed when none went on, and keeps your own task open', async () => {
+    changeTodos.mockImplementationOnce(ownAdd);
+    uploadTodoFile.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'bad-request', message: 'That file is too big.' },
+    });
+    render(<TodosDrawer />);
+    await addIt();
+    stageFile('quote.pdf');
+    submit();
+    await said('The task was added, but "quote.pdf" couldn\'t be added: That file is too big.');
+    expect(fakeShell.state.todoPanel).toMatchObject({ key: 'n.md', mode: 'read' });
+  });
+
+  it('says the files were not added when the reply names no task', async () => {
+    changeTodos.mockResolvedValueOnce({ done: 1, todos: list('on', [todo()]) });
+    render(<TodosDrawer />);
+    await addIt('Job', 'ben-mcadam');
+    stageLink('https://example.com/brief');
+    submit();
+    await said('The task was added, but its files and links were not. Open it in Asked to add them.');
+    expect(changeTodos).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the progress while it adds, and holds the form until it is done', async () => {
+    changeTodos.mockImplementationOnce(ownAdd);
+    let finish: (v: unknown) => void = () => {};
+    uploadTodoFile.mockReturnValueOnce(new Promise((r) => (finish = r)));
+    render(<TodosDrawer />);
+    await addIt();
+    stageFile('a.pdf');
+    submit();
+    await said('Adding 1 of 1…');
+    finish(ok('w2'));
+    await said('Added, with 1 file.');
+  });
+
+  it('adds with nothing staged exactly as before', async () => {
+    changeTodos.mockImplementationOnce(ownAdd);
+    render(<TodosDrawer />);
+    await addIt();
+    submit();
+    await said('Added.');
+    expect(changeTodos).toHaveBeenCalledTimes(1);
+  });
+
+  it('says where a task open to anyone is, when a file fails on it', async () => {
+    canAddOpen = true;
+    setStore('on');
+    changeTodos.mockResolvedValueOnce(addReply(false));
+    uploadTodoFile.mockResolvedValueOnce({
+      ok: false,
+      error: { code: 'bad-request', message: 'That file is too big.' },
+    });
+    render(<TodosDrawer />);
+    await addIt('Job', '');
+    stageFile('quote.pdf');
+    submit();
+    await said(
+      'The task was added, but "quote.pdf" couldn\'t be added: That file is too big. Find it under Open to add the rest.',
+    );
+  });
+
+  it.each([
+    ['their own task', true],
+    ['a task for someone else', false],
+  ])('leaves the panel alone when the person moved on while the files of %s went up', async (_name, own) => {
+    if (own) changeTodos.mockImplementationOnce(ownAdd);
+    else changeTodos.mockResolvedValueOnce(addReply(false));
+    let finish: (v: unknown) => void = () => {};
+    uploadTodoFile.mockReturnValueOnce(new Promise((r) => (finish = r)));
+    render(<TodosDrawer />);
+    await addIt('Job', own ? 'sam-example' : 'ben-mcadam');
+    stageFile('a.pdf');
+    submit();
+    await said('Adding 1 of 1…');
+    // The person closes the form and starts editing another task before the upload ends.
+    act(() => fakeShell.dispatch({ type: 'open-todo', key: 't1.md', mode: 'edit', force: true }));
+    finish(ok('w2'));
+    await said(own ? 'Added, with 1 file.' : 'Added for Ben, with 1 file.');
+    expect(fakeShell.state.todoPanel).toMatchObject({ key: 't1.md', mode: 'edit' });
+  });
+});
+
+describe('an add whose files finish after the person started another Add form', () => {
+  it('leaves the new form alone (one opened from a project page)', async () => {
+    filesOn = true;
+    setStore('on');
+    changeTodos.mockImplementationOnce(async () => {
+      const todos = list('on', [todo(), todo({ id: 'n.md', key: 'n.md', title: 'Job', version: 'n1' })]);
+      store.current = { ...store.current, todos };
+      return { done: 1, todos, written: { id: 'n.md', scope: 'tds', version: 'n1' } };
+    });
+    let finish: (v: unknown) => void = () => {};
+    uploadTodoFile.mockReturnValueOnce(new Promise((r) => (finish = r)));
+    render(<TodosDrawer />);
+    await openAdd();
+    type('What needs doing?', 'Job');
+    fireEvent.click(screen.getByRole('button', { name: 'Add a file' }));
+    fireEvent.change(screen.getByLabelText('Choose files to upload'), {
+      target: { files: [new File(['x'], 'a.pdf')] },
+    });
+    fireEvent.submit(screen.getByRole('form', { name: 'Add a task' }));
+    await screen.findAllByText('Adding 1 of 1…');
+    act(() =>
+      fakeShell.dispatch({
+        type: 'open-todo',
+        key: null,
+        mode: 'add',
+        start: { project: 'acme/site', personal: false },
+        force: true,
+      }),
+    );
+    finish({ ok: true, path: 'personal/files/a.pdf', personal: true, todos: list('on', []), version: 'w2' });
+    await screen.findAllByText('Added, with 1 file.');
+    expect(fakeShell.state.todoPanel).toMatchObject({ key: null, mode: 'add' });
+  });
+});
+
+describe('a file change that finishes after the person moved on', () => {
+  it("never puts one task's text into the editor of another", async () => {
+    filesOn = true;
+    const second = todo({
+      id: 't2.md',
+      key: 't2.md',
+      path: 'todo/t2.md',
+      title: 'Second job',
+      details: 'Other notes',
+      version: 'b1',
+    });
+    setStore('on', [todo(), second]);
+    let finish: (v: unknown) => void = () => {};
+    changeTodos.mockReturnValueOnce(new Promise((r) => (finish = r)));
+    render(<TodosDrawer />);
+    await openEdit('Renew contract');
+    fireEvent.click(screen.getByRole('button', { name: 'Add a link' }));
+    type('Web address', 'https://example.com/x');
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }));
+    await waitFor(() => expect(changeTodos).toHaveBeenCalledTimes(1));
+    // While the link is still being saved, the person opens the other task and edits it.
+    await openEdit('Second job');
+    const title = () => (screen.getByLabelText('Title') as HTMLInputElement).value;
+    expect(title()).toBe('Second job');
+    await act(async () => {
+      finish({ done: 1, todos: list('on', [todo({ version: 'v2' }), second]) });
+    });
+    expect(title()).toBe('Second job');
+    expect(screen.queryByText(/Your changes are still here/)).toBeNull();
+  });
+});
+
+describe('rebase (a draft moved onto a fresh version)', () => {
+  const base = {
+    title: 'Renew contract',
+    details: 'Some notes',
+    due: '2030-01-01',
+    assignee: 'sam-example',
+    scope: 'tds' as const,
+  };
+
+  it('keeps a stage picked and not yet saved, and drops it once the task has it', () => {
+    const draft = { ...base, stage: 'Build', version: 'v1', base };
+    expect(rebase(draft, todo({ version: 'v2' }), false, true)).toMatchObject({
+      stage: 'Build',
+      version: 'v2',
+    });
+    expect('stage' in rebase(draft, todo({ version: 'v3', stage: 'Build' }), false, true)).toBe(false);
   });
 });

@@ -137,7 +137,7 @@ Each piece below exists once; tools compose it and never restyle it. Built in th
 ## Controls
 
 - **Buttons: one language** (Ian, 2026-11-13: "every button should be a button, not text. Unless within inline text"). Six kinds, each with one meaning:
-  - **Primary** `.btn[data-variant="primary"]`: navy, paper text. The action the area exists for; one per area (an edit form's Save, a confirm step's "Mark as done", New chat, Send, Update and restart).
+  - **Primary** `.btn[data-variant="primary"]`: navy, paper text. The action the area exists for; one per area (an edit form's Save, a confirm step's "Mark as done", New chat, Send, Update and restart). Home's Start my day is the primary of the row above the message box (Ian, 2026-12-07: "easy to miss"): 32px with the `play` icon, first in the shortcut row, while the person's own shortcuts stay quiet and small.
   - **Standard** `.btn` (no variant): white, 1px `--line-strong` edge, `--lift-0`, navy text. Every other option: Cancel, Keep chat, Keep editing, Not now, Don't allow, Copy path, Try again.
   - **Quiet** `[data-variant="quiet"]`: `--tint-1` fill, navy text, no edge. Minor and "see all" actions: Later, Reload, Dismiss, Back, Clear date, All chats, Mark all as seen, Show older versions, More options.
   - **Danger** `[data-variant="danger"]`: standard with `--danger` text. Removes something or ends work that can't be got back: Delete, the "End chat" confirm.

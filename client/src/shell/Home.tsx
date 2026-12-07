@@ -40,6 +40,7 @@ import { useWorkingOn, workingOnNameKnown, workingOnTitle } from '../state/worki
 import { useStore } from '../store.tsx';
 import type { DrawerName } from './contract.ts';
 import { HomeMeetings } from './HomeMeetings.tsx';
+import { Icon } from './Icon.tsx';
 import { RestrictedBadge } from './RestrictedBadge.tsx';
 import { SheetBar } from './SheetBar.tsx';
 import { useShell } from './ShellProvider.tsx';
@@ -642,10 +643,11 @@ export function Home() {
                   <button
                     type="button"
                     className="btn"
-                    data-variant="quiet"
-                    data-size="small"
+                    data-variant={b.key === 'start-my-day' ? 'primary' : 'quiet'}
+                    {...(b.key === 'start-my-day' ? {} : { 'data-size': 'small' })}
                     onClick={b.run}
                   >
+                    {b.key === 'start-my-day' ? <Icon name="play" size={16} /> : null}
                     {b.label}
                   </button>
                 </li>

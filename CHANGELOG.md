@@ -2,6 +2,10 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here; for a pull request merged on GitHub, the Release workflow (`.github/workflows/release.yml`) does the same through a small release PR. See `scripts/bump-version.ts`.
 
+## v0.116.0 — 2026-12-07
+
+- **feat**: keep a log of approval cards, and tell people the one-off Brain step
+
 ## v0.115.0 — 2026-12-07
 
 - **feat**: Urgent flag on task rows, Edit at the top of a task, Log time beside Start timer

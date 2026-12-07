@@ -8,6 +8,7 @@ import {
   type TeamTodo,
   type TodoAction,
   type TodoItem,
+  type TodoList,
 } from '../../../shared/contract.ts';
 import {
   type ChangeSubject,
@@ -15,6 +16,7 @@ import {
   type TodoLookedMark,
   todoChange,
 } from '../../../shared/todo-changes.ts';
+import { discardUpload, uploadFile } from '../api.ts';
 import { dueInWords, isOverdue, todayIso } from '../format.ts';
 import { chatForTodo } from '../state/attention.ts';
 import { projectPageRequest } from '../state/client-choice.ts';
@@ -35,6 +37,13 @@ import {
 } from '../state/todo-filter.ts';
 import { groupTodos } from '../state/todo-groups.ts';
 import { newToYou } from '../state/todo-new.ts';
+import {
+  applyStagedFiles,
+  NO_STAGED,
+  type StagedOutcome,
+  type StagedTodoFiles,
+  stagedCount,
+} from '../state/todo-staged-files.ts';
 import { useWorkingOn, WORKING_ON_OFF, workOnClient } from '../state/working-on.ts';
 import { type ChangeTodosResult, type HeldTodo, useStore } from '../store.tsx';
 import { AskedList, askedOrder } from './AskedList.tsx';
@@ -49,13 +58,19 @@ import { useShell } from './ShellProvider.tsx';
 import { NO_FAVOURITES, StarButton, useStarFocus } from './StarButton.tsx';
 import { StateNote } from './StateNote.tsx';
 import { TodoChatButton } from './TodoChatButton.tsx';
-import { buildEditActions, detailsText, type EditDraft, useTypedDrafts } from './TodoForms.tsx';
+import {
+  buildEditActions,
+  detailsText,
+  type EditDraft,
+  todoProjectValue,
+  useTypedDrafts,
+} from './TodoForms.tsx';
 import type { TodoPanelProps } from './TodoPanel.tsx';
 import { todoOpener } from './todo-opener.ts';
 import { pressedByKeyboard, UNDO_MS, UndoLine } from './UndoLine.tsx';
 import { UrgentBadge } from './UrgentBadge.tsx';
 import { WorkingOnLine } from './WorkingOnLine.tsx';
-import { cap, changeLine, handoverMeta, updateWhen } from './words.ts';
+import { cap, changeLine, firstName, handoverMeta, updateWhen } from './words.ts';
 
 // The panel, its editor and the converter load as one chunk the first time a to-do is opened (plan decision 19).
 const TodoPanel = lazy(() => import('./TodoPanel.tsx'));
@@ -123,9 +138,9 @@ function landedBy(steps: TodoAction[]): Partial<DraftFields> {
  * fields they edited stay as typed. Functional, so text typed while a save was in flight survives. `landed`:
  * what the steps that did go through wrote. A field still as it was sent is saved, so it takes the fresh value
  * too: the script may have added to it (a title change adds "## Title history" to the details), and keeping
- * the typed text would drop that on the next Save.
+ * the typed text would drop that on the next Save. Exported for its test.
  */
-function rebase(
+export function rebase(
   d: EditDraft,
   fresh: TodoItem,
   conflict: boolean,
@@ -153,6 +168,10 @@ function rebase(
     ...(d.note !== undefined ? { note: d.note } : {}),
     // A ticked or cleared Urgent box stays while it still differs from the task as it is now.
     ...(d.urgent !== undefined && d.urgent !== isUrgent(fresh) ? { urgent: d.urgent } : {}),
+    // A project or stage picked and not yet saved stays too, unless the task already has it (a file added
+    // while editing must not undo it).
+    ...(d.project !== undefined && d.project !== todoProjectValue(fresh) ? { project: d.project } : {}),
+    ...(d.stage !== undefined && d.stage !== (fresh.stage ?? '') ? { stage: d.stage } : {}),
     version: fresh.version,
     base: now,
     ...(conflict ? { theirs: now } : {}),
@@ -164,6 +183,17 @@ const UNDO_VERB: Record<HeldTodo['kind'], string> = {
   delete: 'deleting',
   assignee: 'passing on',
 };
+
+/** "2 files and 1 link": what the Add form held, only the parts that exist. */
+function stagedWords(s: StagedTodoFiles): string {
+  const files = s.picks.length + s.uploads.length;
+  return [
+    files > 0 ? `${files} ${files === 1 ? 'file' : 'files'}` : '',
+    s.links.length > 0 ? `${s.links.length} ${s.links.length === 1 ? 'link' : 'links'}` : '',
+  ]
+    .filter(Boolean)
+    .join(' and ');
+}
 
 /** "Marked as done" → "marked as done": the label follows the title in the Undo line's sentence. */
 const NO_LOOKED: Readonly<Record<string, TodoLookedMark>> = {};
@@ -530,6 +560,7 @@ export function TodosDrawer() {
     clearDoneReveal,
     toggleFavouriteTodo,
     openView,
+    uploadTodoFile,
   } = useStore();
   const { list: projectCards, refresh: refreshProjects } = useProjects();
   // Working on is the drawer's one project filter (a client alone narrows to that client). Its "Clear" is the chip's.
@@ -568,6 +599,21 @@ export function TodosDrawer() {
   const [, redrawFolds] = useReducer((n: number) => n + 1, 0);
   const { state: shell, dispatch: shellDispatch, modes } = useShell();
   const panel = shell.todoPanel ?? null;
+  // Where the panel is now, and how often it has moved, for work that finishes later (files going up): that
+  // work must not act on a panel the person has since left.
+  const panelNow = useRef<{ mode: string; key: string | null; moves: number }>({
+    mode: '',
+    key: null,
+    moves: 0,
+  });
+  const atMode = panel?.mode ?? '';
+  const atKey = panel?.key ?? null;
+  // An Add form opened from a page (a project) is a new form, though the mode and key stay the same.
+  const atStart = panel?.start ? `${panel.start.personal ? 'personal' : 'tds'}:${panel.start.project}` : '';
+  // biome-ignore lint/correctness/useExhaustiveDependencies: atStart is only here to count a new Add form as a move.
+  useEffect(() => {
+    panelNow.current = { mode: atMode, key: atKey, moves: panelNow.current.moves + 1 };
+  }, [atMode, atKey, atStart]);
   const drawerOpen = shell.drawer === 'todos';
   useEffect(() => {
     if (!revealed) {
@@ -1196,13 +1242,67 @@ export function TodosDrawer() {
     }
   };
 
-  const add = async (action: TodoAction) => {
+  /**
+   * Adds the task, then the files and links chosen with it (decision 3): the person's own task opens in the
+   * panel as before; one for someone else closes it, and the status line says what went on.
+   */
+  const add = async (action: TodoAction, staged: StagedTodoFiles = NO_STAGED) => {
     const before = new Set([...todos.mine, ...todos.open].map((t) => t.key));
-    const result = await run([action]);
-    if (result.error) return setMessage(result.error.message, true);
-    setMessage('Added.');
+    const count = stagedCount(staged);
+    const moves = panelNow.current.moves;
+    setBusy(true);
+    let result: ChangeTodosResult;
+    let outcome: StagedOutcome | null = null;
+    let noTarget = false;
+    try {
+      result = await changeTodos([action]);
+      if (result.error) return setMessage(result.error.message, true);
+      if (count > 0) {
+        // The reply names the new task whoever it is for; for the person's own, the list holds it as well.
+        const own = result.todos?.mine.find((t) => !before.has(t.key));
+        const target =
+          result.written ?? (own ? { id: own.id, scope: own.scope, version: own.version } : null);
+        if (target) {
+          outcome = await applyStagedFiles(
+            target,
+            staged,
+            { changeTodos, uploadTodoFile, uploadFile, discardUpload },
+            (text) => setMessage(text),
+          );
+        } else noTarget = true;
+      }
+    } finally {
+      setBusy(false);
+    }
+    const elsewhere = action.kind === 'add' && action.assignee && action.assignee !== me;
+    const who = elsewhere
+      ? firstName(todos.team.find((m) => m.slug === action.assignee)?.name ?? String(action.assignee))
+      : null;
+    const toAnyone = action.kind === 'add' && action.assignee === null;
+    const rest = who
+      ? ' Open it in Asked to add the rest.'
+      : toAnyone
+        ? ' Find it under Open to add the rest.'
+        : '';
+    if (count === 0) setMessage('Added.');
+    else if (noTarget) {
+      setMessage(
+        `The task was added, but its files and links were not.${who ? ' Open it in Asked to add them.' : ''}`,
+        true,
+      );
+    } else if (outcome?.failure) {
+      const { name, message } = outcome.failure;
+      const lead =
+        outcome.added > 0
+          ? `The task was added, with ${outcome.added} of ${outcome.total} files and links.`
+          : 'The task was added, but';
+      setMessage(`${lead} "${name}" couldn't be added: ${message}${rest}`, true);
+    } else setMessage(`Added${who ? ` for ${who}` : ''}, with ${stagedWords(staged)}.`);
     // A to-do added to a project changes that project's count (and its page's list, which follows the count).
     if (action.kind === 'add' && action.project) void refreshProjects();
+    // The person may have left the Add form while the files went up (closed it, opened another task): the
+    // status line has said what happened, and the panel they are in now is left alone.
+    if (panelNow.current.moves !== moves) return;
     // After adding one for yourself, the panel stays on it. With files available it opens in read view (the
     // details were written in the Add panel, and files are added from there); otherwise in edit mode so the
     // details can be written at once.
@@ -1219,6 +1319,23 @@ export function TodosDrawer() {
     }
     closePanelNow();
     setRefocus('');
+  };
+
+  /**
+   * A file or link was added or removed in the edit view: move the draft onto the version now in the brain, so
+   * the next Save isn't a false clash. Quiet when the draft was on the version the change was sent with; a
+   * different one means someone else changed it meanwhile, and the usual note says so.
+   */
+  const filesChanged = (sentVersion: string, list: TodoList | undefined, key: string) => {
+    // Read now, not when the change started: the person may have moved to another task while a file went up,
+    // and that task's draft must not take this one's text.
+    const now = panelNow.current;
+    if (now.mode !== 'edit' || now.key !== key || !list) return;
+    const fresh = [...list.mine, ...list.open].find((t) => t.key === key);
+    if (!fresh) return;
+    setDraft((d) =>
+      rebase(d, fresh, d.version !== sentVersion, todos.canAttach, {}, todos.canUpdate === true),
+    );
   };
 
   // The order previous and next walk through: what the drawer shows now, held rows left out.
@@ -2031,7 +2148,8 @@ export function TodosDrawer() {
           onTick={tick}
           onDone={finishPanel.done}
           onDelete={finishPanel.remove}
-          onAdd={(a) => void add(a)}
+          onAdd={(a, s) => void add(a, s)}
+          onFilesChanged={filesChanged}
           onCancelAdd={() => {
             // A typed title asks first (the shell holds the close); the focus goes back when the panel shuts.
             setMessage('');

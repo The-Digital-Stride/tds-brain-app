@@ -199,8 +199,8 @@ export interface TodoTimelineFields {
 export interface AskedTodoUpdateFields {
   /**
    * This person may add an update to this task they passed on: it is still waiting, changes are on, and the
-   * script lists TODO_UPDATES_CAPABILITY. Nothing else can be changed on it (overseer: update only; a URL
-   * in an update is already a link).
+   * script lists TODO_UPDATES_CAPABILITY. Nothing on it can be changed or removed; since plan
+   * 2026-12-07-task-files-anywhere files and links can be added too (AskedTodo.canAttach / canUpload / canLink).
    */
   canUpdate?: boolean;
 }
@@ -217,12 +217,15 @@ export interface TodoListUpdateFields {
 /*
  * - `update`: adds a note. Allowed on a task listed for this person (mine or open), AND on a task in their
  *   Asked list that is still waiting (TDS only; the same hidden-project rule as the Asked list). Needs canUpdate.
- * - `link` / `unlink`: adds or removes a web link, on mine/open only. Needs canLink.
+ * - `link` / `unlink`: adds or removes a web link, on mine/open. Needs canLink. Since plan
+ *   2026-12-07-task-files-anywhere `link` (never `unlink`) is also allowed on a waiting Asked task, as `update`
+ *   is, and so is `attach` (never `detach`).
  * - `assignee` takes an optional `note` and an optional `back: true` (a hand back; the server checks the new
  *   assignee is `handBackTarget` for this task, else `bad-request`). `tick` takes an optional `note`. A note
  *   is written in the same file write. Both need canUpdate (sent without it: `bad-request`). `assignee` with
  *   a note to the person who already has the task is `bad-request` (the script refuses: nothing was passed on).
- * Every other action is unchanged, and still refused (`not-found`) on an Asked task.
+ * Every other action is unchanged, and still refused (`not-found`) on an Asked task (`update`, `attach` and
+ *   `link` are the only three that reach one).
  * - `edit`: when canUpdate, the client sends the details without the `## Updates` and `## Handover history`
  *   sections too (`splitTodoSections`), so neither shows twice or can be retyped. A `details` holding an
  *   `## Updates` or `## Handover history` heading is `bad-request` with the app's words

@@ -36,7 +36,7 @@ import { createTodoHistory, type GitLogRunner, type GitRunner } from './todo-his
 import { createTodoSkillRunner, type TodoSkillOptions } from './todo-skill.ts';
 import { readTeamTodo } from './todo-team.ts';
 import { createTodoTimeline } from './todo-timeline.ts';
-import { canUpdateTodos, changeTodo, completeTodo, listTodos, readTeam, uploadTodoFile } from './todos.ts';
+import { askerAbilities, changeTodo, completeTodo, listTodos, readTeam, uploadTodoFile } from './todos.ts';
 import { readUsage } from './usage.ts';
 import { memberSlug } from './util.ts';
 import { watchBrain } from './watch.ts';
@@ -269,8 +269,9 @@ export function createBrainReaders(
     history: todoHistory,
     projects: () => projects.index(),
     assignCheck: (place: TaskPlace, assignee: string | null) => projects.assignCheck(place, assignee),
-    // Task updates: `update` (only) may reach a task this person passed on that is still waiting.
-    asked: (who: Identity) => askedTodos.list(root, who, now(), () => projects.index()),
+    // What may reach a task this person passed on that is still waiting: `update`, `attach`, `link` and an
+    // upload. Listed with the add rule on (`true`), so each row's `canUpdate` is the rule `askedReachable` needs.
+    asked: (who: Identity) => askedTodos.list(root, who, now(), () => projects.index(), true),
   };
   const changeProject: NonNullable<SearchableBrain['changeProject']> = async (action, identity) => {
     if (action.kind === 'update' || action.kind === 'update-remove') {
@@ -361,6 +362,7 @@ export function createBrainReaders(
           library.changed(path);
           projects.changed(path);
         },
+        asked: todoChangeDeps.asked,
       }),
     askedTodos: async (identity) =>
       askedTodos.list(
@@ -368,7 +370,12 @@ export function createBrainReaders(
         identity,
         now(),
         () => projects.index(),
-        await canUpdateTodos(root, identity, () => todoSkill.capabilities()),
+        await askerAbilities(
+          root,
+          identity,
+          () => todoSkill.capabilities(),
+          () => filesSkill.capabilities(),
+        ),
       ),
     doneTodos: (identity) =>
       listDoneTodos(root, identity, { log: doneLog, projects: () => projects.index() }),

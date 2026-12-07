@@ -8,7 +8,7 @@ benefit: A job is written down the moment you think of it, so it can't be forgot
 roles: all
 related: [todos, files-on-todos, passing-todos-on, personal-todos, change-todos-setting]
 since: 0.38.0
-reviewed: 2026-12-04
+reviewed: 2026-12-07
 ---
 
 ## What it does
@@ -25,7 +25,7 @@ You can add a task, give it a due date, change it later or delete it. A wide pan
 1. First switch on **Let the app change tasks** in Settings (**General** tab). Until then you can read tasks but not change them.
 2. Open the Tasks drawer and press **Add a task**. The panel opens.
 3. Type what needs doing and press **Add a task**. Every field shows at once. If you leave the rest blank, it goes to you with no date.
-4. After you add one for yourself, the panel stays on it. You can add files from there.
+4. Press **Add a file** or **Add a link** to choose files and links. They go on with the task. A task you add for yourself then stays open.
 5. On a project's **Tasks** tab, **Add a task** fills in the project. Tick **Urgent** so it always shows, whatever **Working on** says.
 6. To read a task, press its title. To change it, press **Edit**, then **Save**. In the details box you can add headings, bullet and numbered lists, tick lists, bold text and links.
 7. To tick off a step in a tick list, press its box while you read. It saves at once.

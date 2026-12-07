@@ -370,6 +370,20 @@ export interface TodoList extends TodoListUpdateFields {
    * destination changes the id). Lets a multi-step save address the next step to the new place.
    */
   moved?: { from: string; to: string };
+  /**
+   * Only in the reply to a change (plan 2026-12-07-task-files-anywhere, decision 6): the task that change wrote,
+   * as it is on disk now, when the browser can't count on reading it from `mine` / `open`: after `add` (the new
+   * task, whoever it is for) and after an asker's `update`, `attach` or `link` on a task they passed on. Lets
+   * the next step carry `expect`. Absent after every other change, and when the file could not be read back.
+   */
+  written?: TodoWritten;
+}
+
+/** A task a change wrote: its file name, where it lives and its fingerprint (TodoItem.version) afterwards. */
+export interface TodoWritten {
+  id: string;
+  scope: TodoScope;
+  version: string;
 }
 
 /**
@@ -453,8 +467,18 @@ export interface AskedTodo extends TodoTimelineFields, AskedTodoUpdateFields {
   done: TodoActor | null;
   /** The file's fingerprint, as TodoItem.version. */
   version: string;
-  /** As TodoItem.attachments (release 3). Shown read only. */
+  /** As TodoItem.attachments (release 3). The asker may add to them (`canAttach`), never remove one. */
   attachments: TodoAttachment[];
+  /**
+   * Plan 2026-12-07-task-files-anywhere (decision 4): this person may add to this task they passed on, under
+   * the very rule of `canUpdate` (still waiting, changes on, not in a project hidden from them) plus the
+   * person's own TodoList flag of the same name. `canAttach`: link a library file (`attach`). `canUpload`:
+   * upload a new one (ROUTES.todoUpload). `canLink`: add a web link (`link`). Add only: `detach` and `unlink`
+   * stay refused. Absent from an older server = false.
+   */
+  canAttach?: boolean;
+  canUpload?: boolean;
+  canLink?: boolean;
   /**
    * As TodoItem.client / project / projectMatch, so the drawer's filters apply to the Asked tab too.
    * Optional: an older server sends none, and the row then matches only "All".
@@ -690,7 +714,8 @@ export type TodoAction =
    * it. Only when TodoList.canAttach. `attach` checks the file is a real file the library lists (not a
    * link), under `clients/<client>/`, `templates/` or `personal/`; a path already linked is a no-op;
    * more than TODO_ATTACHMENTS_MAX is `bad-request`. `detach` of a path not linked is a no-op. Neither
-   * touches the file itself.
+   * touches the file itself. Since plan 2026-12-07-task-files-anywhere `attach` (never `detach`) is also
+   * allowed on a task in this person's Asked list that is still waiting, as `update` is.
    */
   | { kind: 'attach'; id: string; path: string; expect?: string; scope?: TodoScope }
   | { kind: 'detach'; id: string; path: string; expect?: string; scope?: TodoScope }
@@ -735,6 +760,8 @@ export type TodoChangeErrorCode = 'bad-request' | 'not-found' | 'not-allowed' | 
 /** What `BrainReaders.changeTodo` reports back: for a `move`, the to-do's key before and after. */
 export interface TodoChangeOutcome {
   moved?: { from: string; to: string };
+  /** As TodoList.written. */
+  written?: TodoWritten;
 }
 
 /** Thrown by `BrainReaders.changeTodo`. `message` is plain UK English, fit to show the user. */
@@ -1002,7 +1029,7 @@ export interface BrainReaders {
   uploadTodoFile(
     req: { stagedPath: string; name: string; id: string; scope: TodoScope; expect: string },
     identity: Identity,
-  ): Promise<{ path: string; personal: boolean }>;
+  ): Promise<{ path: string; personal: boolean; version?: string }>;
   /**
    * The record of one to-do, by TodoItem.key or AskedTodo.key. Throws TodoChangeError `bad-request` for
    * a key of the wrong shape and `not-found` when no such file exists. Never throws for git trouble:
@@ -2120,7 +2147,10 @@ export const TODO_UPLOAD_TYPES: readonly string[] = [
 export interface TodoUploadRequest {
   /** UploadInfo.id from ROUTES.uploads. */
   upload: string;
-  /** The to-do: TodoItem.id + scope, as changeTodo. */
+  /**
+   * The to-do: TodoItem.id + scope, as changeTodo. Since plan 2026-12-07-task-files-anywhere also a waiting
+   * task in this person's Asked list (TDS only; `expect` is then AskedTodo.version).
+   */
   id: string;
   scope?: TodoScope;
   /** TodoItem.version; required. */
@@ -2134,6 +2164,11 @@ export interface TodoUploadResponse {
   path: string;
   /** True when it went to `personal/` (only this Mac has it). */
   personal: boolean;
+  /**
+   * The task's fingerprint once the file was linked (TodoItem.version), for the next upload's `expect`: a task
+   * the person passed on is not in `list`. Absent when the file could not be read back.
+   */
+  version?: string;
 }
 
 /** A file shown on a sent message. */

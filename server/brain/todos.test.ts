@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   type TeamMember,
+  TODO_ATTACHMENTS_MAX,
   TODO_SCRIPT,
   TODO_URGENT_CAPABILITY,
   type TodoAction,
@@ -1913,6 +1914,25 @@ describe('task updates: what the server sends and lets through', () => {
       deps: object = {},
     ) => changeTodo(s.root, action, sam, s.runner, deps);
 
+    it('names the new task after an add, whoever it is for, and nothing when it cannot be read back', async () => {
+      const s = setup(filed());
+      const NEW = '20261207-new.md';
+      writeFileSync(join(s.root, 'todo', NEW), task(['assignee: alex-sample'], '# New\n'));
+      const version = createHash('sha256')
+        .update(readFileSync(join(s.root, 'todo', NEW)))
+        .digest('hex');
+      const add: TodoAction = { kind: 'add', title: 'New', due: null, assignee: OTHER };
+      s.run.mockResolvedValueOnce({ file: NEW } as never);
+      expect(await go(s, add)).toEqual({ written: { id: NEW, scope: 'tds', version } });
+      // The script named no file, a file that isn't there, or a name that is no task id: nothing is named.
+      for (const file of [null, 'gone.md', '../todo/' + NEW, 'notes.txt']) {
+        s.run.mockResolvedValueOnce({ file } as never);
+        expect(await go(s, add), String(file)).toEqual({});
+      }
+      // A change to a listed task names nothing: the list holds it.
+      expect(await go(s, { kind: 'due', id: ID, due: null })).toEqual({});
+    });
+
     it('runs update, link and unlink for a listed task', async () => {
       const s = setup(filed());
       await go(s, { kind: 'update', id: ID, text: '  Sent it.  ' });
@@ -2206,9 +2226,9 @@ describe('task updates: what the server sends and lets through', () => {
           { kind: 'assignee', id: ASKED, assignee: 'sam-example' },
           { kind: 'assignee', id: ASKED, assignee: 'sam-example', back: true, note: 'x' },
           { kind: 'delete', id: ASKED },
-          { kind: 'link', id: ASKED, url: 'https://example.com' },
+          // Add only (plan 2026-12-07-task-files-anywhere): a file or a link is never taken off.
           { kind: 'unlink', id: ASKED, url: 'https://example.com' },
-          { kind: 'attach', id: ASKED, path: 'clients/acme/files/a.pdf' },
+          { kind: 'detach', id: ASKED, path: 'templates/brief.md' },
           { kind: 'project', id: ASKED, client: null, project: null, stage: null },
         ];
         for (const a of actions) expect(await codeOf(go(s, a, deps)), a.kind).toBe('not-found');
@@ -2220,7 +2240,192 @@ describe('task updates: what the server sends and lets through', () => {
             go(s, { kind: 'update', id: ASKED, text: 'x', scope: 'personal', expect: 'a'.repeat(64) }, deps),
           ),
         ).toBe('not-found');
+        // A personal scope never reaches an Asked task, for a file or a link either.
+        for (const a of [
+          {
+            kind: 'attach',
+            id: ASKED,
+            path: 'templates/brief.md',
+            scope: 'personal',
+            expect: 'a'.repeat(64),
+          },
+          { kind: 'link', id: ASKED, url: 'https://example.com', scope: 'personal', expect: 'a'.repeat(64) },
+        ] as TodoAction[])
+          expect(await codeOf(go(s, a, deps)), a.kind).toBe('not-found');
         expect(s.run).not.toHaveBeenCalled();
+      });
+
+      describe('adding a file or a link (plan 2026-12-07-task-files-anywhere, decision 4)', () => {
+        const ALL = ['scope', 'updates-v1', 'links-v1', TODO_ATTACH_CAPABILITY];
+        const FILE = 'templates/brief.md';
+        async function withFile(extra: string[] = []) {
+          const made = await askedSetup(extra, ALL);
+          mkdirSync(join(made.s.root, 'templates'), { recursive: true });
+          writeFileSync(join(made.s.root, FILE), 'A brief.');
+          const version = createHash('sha256')
+            .update(readFileSync(join(made.s.root, 'todo', ASKED)))
+            .digest('hex');
+          return { ...made, version };
+        }
+
+        it('lets `attach` and `link` through while it waits, and names the task it wrote', async () => {
+          const { s, deps, version } = await withFile();
+          const written = { written: { id: ASKED, scope: 'tds', version } };
+          expect(
+            await go(s, { kind: 'link', id: ASKED, url: 'https://example.com/a', expect: version }, deps),
+          ).toEqual(written);
+          expect(await go(s, { kind: 'attach', id: ASKED, path: FILE, expect: version }, deps)).toEqual(
+            written,
+          );
+          // An update names it too, so a later step can carry the version.
+          expect(await go(s, { kind: 'update', id: ASKED, text: 'Sent.' }, deps)).toEqual(written);
+          expect(s.run.mock.calls.map((c) => (c[0] as { kind: string }).kind)).toEqual([
+            'link',
+            'attach',
+            'update',
+          ]);
+        });
+
+        it('checks the version and the file before the script, as for a task of their own', async () => {
+          const { s, deps } = await withFile();
+          const stale = 'f'.repeat(64);
+          expect(await codeOf(go(s, { kind: 'attach', id: ASKED, path: FILE, expect: stale }, deps))).toBe(
+            'changed',
+          );
+          expect(
+            await codeOf(go(s, { kind: 'link', id: ASKED, url: 'https://example.com', expect: stale }, deps)),
+          ).toBe('changed');
+          // Not a file the library lists: the very answer a task of their own gets.
+          expect(await codeOf(go(s, { kind: 'attach', id: ASKED, path: 'templates/none.md' }, deps))).toBe(
+            'bad-request',
+          );
+          expect(await codeOf(go(s, { kind: 'attach', id: ASKED, path: '../outside.md' }, deps))).toBe(
+            'bad-request',
+          );
+          expect(s.run).not.toHaveBeenCalled();
+        });
+
+        it('refuses a file once the task holds the most it can', async () => {
+          const { s, deps } = await withFile();
+          const lines: string[] = [];
+          for (let i = 0; i < TODO_ATTACHMENTS_MAX; i++) {
+            writeFileSync(join(s.root, 'templates', `f${i}.md`), 'x');
+            lines.push(`- [f${i}.md](../templates/f${i}.md)`);
+          }
+          writeFileSync(
+            join(s.root, 'todo', ASKED),
+            `${askedFile().trimEnd()}\n\n## Files\n\n${lines.join('\n')}\n`,
+          );
+          expect(await codeOf(go(s, { kind: 'attach', id: ASKED, path: FILE }, deps))).toBe('bad-request');
+          // One already on it is a no-op for the script to answer, not a refusal.
+          expect(
+            await codeOf(go(s, { kind: 'attach', id: ASKED, path: 'templates/f0.md' }, deps)),
+          ).toBeNull();
+          expect(s.run).toHaveBeenCalledTimes(1);
+        });
+
+        it('needs the capability, the Asked list and a task still waiting', async () => {
+          const { s, deps } = await withFile();
+          const attach: TodoAction = { kind: 'attach', id: ASKED, path: FILE };
+          const link: TodoAction = { kind: 'link', id: ASKED, url: 'https://example.com' };
+          // No Asked list wired: not reachable.
+          expect(await codeOf(go(s, attach))).toBe('not-found');
+          expect(await codeOf(go(s, link))).toBe('not-found');
+          // An older script: refused as for any task.
+          const old = await askedSetup([], ['scope', 'updates-v1']);
+          expect(await codeOf(go(old.s, attach, old.deps))).toBe('not-allowed');
+          expect(await codeOf(go(old.s, link, old.deps))).toBe('not-allowed');
+          // Finished: it is no longer waiting.
+          const done = setup({}, ALL);
+          mkdirSync(join(done.root, 'todo', 'done'), { recursive: true });
+          writeFileSync(join(done.root, 'todo', 'done', ASKED), askedFile(['status: done']));
+          const { createAskedTodos } = await import('./todo-asked.ts');
+          const asked = createAskedTodos(async () => ({ stdout: '', cut: false }));
+          const doneDeps = {
+            asked: (who: typeof sam) =>
+              asked.list(done.root, who, new Date('2026-11-27T12:00:00Z'), undefined, true),
+          };
+          expect(await codeOf(go(done, attach, doneDeps))).toBe('not-found');
+          expect(await codeOf(go(done, link, doneDeps))).toBe('not-found');
+          // Someone else's task this person never passed on.
+          writeFileSync(join(s.root, 'todo', 'theirs.md'), task(['assignee: alex-sample'], '# Theirs\n'));
+          expect(await codeOf(go(s, { ...attach, id: 'theirs.md' }, deps))).toBe('not-found');
+          expect(await codeOf(go(s, { ...link, id: 'theirs.md' }, deps))).toBe('not-found');
+          expect(s.run).not.toHaveBeenCalled();
+          expect(old.s.run).not.toHaveBeenCalled();
+          expect(done.run).not.toHaveBeenCalled();
+        });
+
+        it("stays refused in a project hidden from this person, and when the index can't be read", async () => {
+          const hidden: ProjectsIndex = {
+            cards: [],
+            byKey: () => null,
+            keysForPath: () => [],
+            resolve: (value) => (value === SECRET ? { how: 'restricted' } : { how: 'none' }),
+            hiddenPath: () => false,
+            hiddenKey: (key) => key === SECRET,
+            hiddenCount: 1,
+          };
+          const { s } = await withFile([`project: ${SECRET}`, 'client: acme-heating']);
+          const { createAskedTodos } = await import('./todo-asked.ts');
+          const asked = createAskedTodos(async () => ({ stdout: '', cut: false }));
+          const unreadable = async (): Promise<ProjectsIndex> => {
+            throw new Error('no index');
+          };
+          for (const projects of [async () => hidden, unreadable]) {
+            const deps = {
+              projects,
+              asked: (who: typeof sam) =>
+                asked.list(s.root, who, new Date('2026-11-27T12:00:00Z'), projects, true),
+            };
+            expect(await codeOf(go(s, { kind: 'attach', id: ASKED, path: FILE }, deps))).toBe('not-found');
+            expect(await codeOf(go(s, { kind: 'link', id: ASKED, url: 'https://example.com' }, deps))).toBe(
+              'not-found',
+            );
+          }
+          expect(s.run).not.toHaveBeenCalled();
+        });
+
+        it("stays refused when only the Asked list's own read of the index fails (the row is masked)", async () => {
+          const hidden: ProjectsIndex = {
+            cards: [],
+            byKey: () => null,
+            keysForPath: () => [],
+            resolve: (value) => (value === SECRET ? { how: 'restricted' } : { how: 'none' }),
+            hiddenPath: () => false,
+            hiddenKey: (key) => key === SECRET,
+            hiddenCount: 1,
+          };
+          const { s } = await withFile([`project: ${SECRET}`, 'client: acme-heating']);
+          const { createAskedTodos } = await import('./todo-asked.ts');
+          const asked = createAskedTodos(async () => ({ stdout: '', cut: false }));
+          const deps = {
+            // The change reads the index; the Asked list's read of it fails.
+            projects: async () => hidden,
+            asked: (who: typeof sam) =>
+              asked.list(
+                s.root,
+                who,
+                new Date('2026-11-27T12:00:00Z'),
+                async () => {
+                  throw new Error('no index');
+                },
+                true,
+              ),
+          };
+          for (const a of [
+            { kind: 'attach', id: ASKED, path: FILE },
+            { kind: 'link', id: ASKED, url: 'https://example.com' },
+            { kind: 'update', id: ASKED, text: 'x' },
+          ] as TodoAction[])
+            expect(await codeOf(go(s, a, deps)), a.kind).toBe('not-found');
+          // And a list read without the add rule on reaches nothing.
+          const plain = {
+            asked: (who: typeof sam) => asked.list(s.root, who, new Date('2026-11-27T12:00:00Z')),
+          };
+          expect(await codeOf(go(s, { kind: 'update', id: ASKED, text: 'x' }, plain))).toBe('not-found');
+          expect(s.run).not.toHaveBeenCalled();
+        });
       });
 
       it('is not reachable without the Asked list, without the capability, or once finished', async () => {

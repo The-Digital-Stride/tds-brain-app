@@ -15,7 +15,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   TODO_ATTACHMENTS_MAX,
   TODO_SCRIPT,
@@ -25,8 +25,9 @@ import {
 } from '../../shared/contract.ts';
 import { FILES_SCRIPT } from './files-skill.ts';
 import { createBrainReaders } from './index.ts';
+import type { ProjectsIndex } from './projects.ts';
 import { copyFixture, person } from './test-helpers.ts';
-import { cleanUploadName, uploadDestination } from './todos.ts';
+import { cleanUploadName, uploadDestination, uploadTodoFile } from './todos.ts';
 
 const sam = person('sam-example', 'scout');
 const made: string[] = [];
@@ -632,7 +633,8 @@ describe('uploadTodoFile (decision 3)', () => {
       },
       sam,
     );
-    expect(out).toEqual({ path: saved, personal: false });
+    // The fake script leaves the task as it was, so the version read back is the one sent.
+    expect(out).toEqual({ path: saved, personal: false, version: expectV });
     expect(calls()).toEqual([
       {
         script: 'files',
@@ -673,7 +675,11 @@ describe('uploadTodoFile (decision 3)', () => {
       },
       sam,
     );
-    expect(out).toEqual({ path: 'personal/files/brief.pdf', personal: true });
+    expect(out).toEqual({
+      path: 'personal/files/brief.pdf',
+      personal: true,
+      version: versionOf(root, `todo/${MINE}`),
+    });
     expect(calls()[0]?.body.path).toBe('personal/files/brief.pdf');
   });
 
@@ -756,6 +762,210 @@ describe('uploadTodoFile (decision 3)', () => {
     expect((await codeOf(s.brain.uploadTodoFile(base(s.root), sam)))?.code).toBe('bad-request');
     expect(noFiles.calls()).toEqual([]);
     expect(s.calls()).toEqual([]);
+  });
+});
+
+describe('files on a task this person passed on (plan 2026-12-07-task-files-anywhere, decision 4)', () => {
+  const ASKED = '20261122-asked.md';
+  const askedText = (extra: string[] = []) =>
+    `---\n${[
+      'assignee: alex-sample',
+      'assigned_to: alex-sample',
+      'assigned_at: 2026-11-26T09:00:00+00:00',
+      'assigned_by: sam-example',
+      ...extra,
+    ].join('\n')}\n---\n# Asked\n`;
+  function staged(name = 'logo.png'): string {
+    const dir = tempDir('tba-staged-');
+    writeFileSync(join(dir, name), 'png bytes');
+    return join(dir, name);
+  }
+  function asked(extra: string[] = [], opts: Setup = {}) {
+    const s = setup({ todoCaps: ['handover', 'scope', 'attach', 'links-v1', 'updates-v1'], ...opts });
+    writeTodo(s.root, `todo/${ASKED}`, askedText(extra));
+    return { ...s, version: versionOf(s.root, `todo/${ASKED}`) };
+  }
+
+  it('links a library file and a web link through the script, and names the task', async () => {
+    const { root, brain, calls, version } = asked();
+    put(root, 'templates/brief.md');
+    const who = { via: 'TDS Cortex', by: 'sam-example', by_name: 'sam-example' };
+    expect(
+      await brain.changeTodo({ kind: 'attach', id: ASKED, path: 'templates/brief.md', expect: version }, sam),
+    ).toEqual({ written: { id: ASKED, scope: 'tds', version } });
+    expect(
+      await brain.changeTodo({ kind: 'link', id: ASKED, url: 'https://example.com/a', name: 'Spec' }, sam),
+    ).toEqual({ written: { id: ASKED, scope: 'tds', version } });
+    expect(calls()).toEqual([
+      {
+        script: 'todo',
+        command: 'attach',
+        body: { file: ASKED, path: 'templates/brief.md', expect: version, ...who },
+      },
+      {
+        script: 'todo',
+        command: 'link',
+        body: { file: ASKED, url: 'https://example.com/a', name: 'Spec', ...who },
+      },
+    ]);
+  });
+
+  it('never takes a file or a link off it, and never reaches a task they did not pass on', async () => {
+    const { root, brain, calls } = asked();
+    put(root, 'templates/brief.md');
+    const refused: TodoAction[] = [
+      { kind: 'detach', id: ASKED, path: 'templates/brief.md' },
+      { kind: 'unlink', id: ASKED, url: 'https://example.com/a' },
+      { kind: 'attach', id: '20261102-alex-task.md', path: 'templates/brief.md' },
+      { kind: 'link', id: '20261102-alex-task.md', url: 'https://example.com/a' },
+    ];
+    for (const a of refused)
+      expect((await codeOf(brain.changeTodo(a, sam)))?.code, `${a.kind} ${'id' in a ? a.id : ''}`).toBe(
+        'not-found',
+      );
+    expect(calls()).toEqual([]);
+  });
+
+  it("uploads to the task's client folder, links it and replies with the version", async () => {
+    const saved = 'clients/acme-heating/images/logo.png';
+    const { brain, calls, version } = asked(['client: acme-heating'], {
+      filesReplies: { add: { out: JSON.stringify({ ok: true, action: 'add', path: saved }) } },
+    });
+    const source = staged();
+    const out = await brain.uploadTodoFile(
+      { stagedPath: source, name: 'logo.png', id: ASKED, scope: 'tds', expect: version },
+      sam,
+    );
+    expect(out).toEqual({ path: saved, personal: false, version });
+    expect(calls().map((c) => [c.script, c.command, c.body.path, c.body.file])).toEqual([
+      ['files', 'add', saved, undefined],
+      ['todo', 'attach', saved, ASKED],
+    ]);
+    expect(calls()[1]?.body.expect).toBe(version);
+  });
+
+  it('files an upload under personal files when the task names no client in the brain', async () => {
+    const { brain, calls, version } = asked([], {
+      filesReplies: { add: { out: JSON.stringify({ ok: true, path: 'personal/files/brief.pdf' }) } },
+    });
+    const out = await brain.uploadTodoFile(
+      { stagedPath: staged('brief.pdf'), name: 'brief.pdf', id: ASKED, scope: 'tds', expect: version },
+      sam,
+    );
+    expect(out).toMatchObject({ path: 'personal/files/brief.pdf', personal: true });
+    expect(calls()[0]?.body.path).toBe('personal/files/brief.pdf');
+  });
+
+  it('refuses an upload before anything runs: a stale version, a personal scope, a finished or full task', async () => {
+    const s = asked();
+    const base = (over: Record<string, unknown> = {}) => ({
+      stagedPath: staged('brief.pdf'),
+      name: 'brief.pdf',
+      id: ASKED,
+      scope: 'tds' as const,
+      expect: s.version,
+      ...over,
+    });
+    expect((await codeOf(s.brain.uploadTodoFile(base({ expect: 'a'.repeat(64) }), sam)))?.code).toBe(
+      'changed',
+    );
+    expect((await codeOf(s.brain.uploadTodoFile(base({ scope: 'personal' }) as never, sam)))?.code).toBe(
+      'not-found',
+    );
+    const lines: string[] = [];
+    for (let i = 0; i < TODO_ATTACHMENTS_MAX; i++) lines.push(`- [f${i}.md](../templates/f${i}.md)`);
+    writeTodo(s.root, `todo/${ASKED}`, `${askedText().trimEnd()}\n\n## Files\n\n${lines.join('\n')}\n`);
+    expect(
+      (await codeOf(s.brain.uploadTodoFile(base({ expect: versionOf(s.root, `todo/${ASKED}`) }), sam)))?.code,
+    ).toBe('bad-request');
+    // Finished: it is in todo/done/, so it is no longer waiting.
+    const done = setup();
+    writeTodo(done.root, `todo/done/${ASKED}`, askedText(['status: done']));
+    expect(
+      (
+        await codeOf(
+          done.brain.uploadTodoFile(base({ expect: versionOf(done.root, `todo/done/${ASKED}`) }), sam),
+        )
+      )?.code,
+    ).toBe('not-found');
+    expect(s.calls()).toEqual([]);
+    expect(done.calls()).toEqual([]);
+  });
+
+  it("refuses an upload to a task in a project hidden from this person, and when the index can't be read", async () => {
+    const SECRET = 'acme-heating/secret-plan';
+    const s = asked([`project: ${SECRET}`, 'client: acme-heating']);
+    const { createAskedTodos } = await import('./todo-asked.ts');
+    const askedList = createAskedTodos(async () => ({ stdout: '', cut: false }));
+    const index = (restricted: boolean): ProjectsIndex => ({
+      cards: [],
+      byKey: () => null,
+      keysForPath: () => [],
+      resolve: (value) => (restricted && value === SECRET ? { how: 'restricted' } : { how: 'none' }),
+      hiddenPath: () => false,
+      hiddenKey: (key) => restricted && key === SECRET,
+      hiddenCount: restricted ? 1 : 0,
+    });
+    const unreadable = async (): Promise<ProjectsIndex> => {
+      throw new Error('no index');
+    };
+    const add = vi.fn(async () => 'clients/acme-heating/files/brief.pdf');
+    const run = vi.fn(async () => ({ file: null }));
+    const go = (projects: () => Promise<ProjectsIndex>, askedProjects = projects) =>
+      uploadTodoFile(
+        s.root,
+        { stagedPath: staged('brief.pdf'), name: 'brief.pdf', id: ASKED, scope: 'tds', expect: s.version },
+        sam,
+        { run, capabilities: async () => ['handover', 'scope', 'attach', 'links-v1', 'updates-v1'] } as never,
+        {
+          clients: async () => CLIENTS as never,
+          files: { add, capabilities: async () => ['files-add-v1'] } as never,
+          projects,
+          asked: (who) => askedList.list(s.root, who, new Date('2026-11-27T12:00:00Z'), askedProjects, true),
+        },
+      );
+    expect((await codeOf(go(async () => index(true))))?.code).toBe('not-found');
+    expect((await codeOf(go(unreadable)))?.code).toBe('not-found');
+    // Only the Asked list's own read of the index fails: its row is masked, so the upload is still refused.
+    expect((await codeOf(go(async () => index(false), unreadable)))?.code).toBe('not-found');
+    expect(add).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+    // The same upload goes through once the index reads and hides nothing: the refusals above are the rule's.
+    expect(await codeOf(go(async () => index(false)))).toBeNull();
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks what can be added on the Asked list, and only on a waiting row', async () => {
+    const { root, brain } = asked();
+    writeTodo(
+      root,
+      'todo/done/20261101-finished.md',
+      askedText(['completed_by: alex-sample', `completed_at: ${new Date().toISOString()}`]),
+    );
+    const list = await brain.askedTodos(sam);
+    expect(list.waiting.find((t) => t.id === ASKED)).toMatchObject({
+      canUpdate: true,
+      canAttach: true,
+      canUpload: true,
+      canLink: true,
+    });
+    const finished = list.done.find((t) => t.id === '20261101-finished.md');
+    expect(finished).toBeDefined();
+    expect(finished).not.toHaveProperty('canAttach');
+    expect(finished).not.toHaveProperty('canUpload');
+    expect(finished).not.toHaveProperty('canLink');
+    // An older todo script, or no files skill for this person: each flag follows its own capability.
+    const older = asked([], { todoCaps: ['handover', 'scope', 'updates-v1'] });
+    const olderRow = (await older.brain.askedTodos(sam)).waiting.find((t) => t.id === ASKED);
+    expect(olderRow?.canUpdate).toBe(true);
+    expect(olderRow).not.toHaveProperty('canAttach');
+    expect(olderRow).not.toHaveProperty('canUpload');
+    expect(olderRow).not.toHaveProperty('canLink');
+    const noFiles = asked([], { filesCaps: ['files-delete-v1'] });
+    const noFilesRow = (await noFiles.brain.askedTodos(sam)).waiting.find((t) => t.id === ASKED);
+    expect(noFilesRow).toMatchObject({ canAttach: true, canLink: true });
+    expect(noFilesRow).not.toHaveProperty('canUpload');
   });
 });
 

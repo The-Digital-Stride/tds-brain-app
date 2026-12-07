@@ -24,6 +24,7 @@ import {
   type TodoList,
   type TodoScope,
   type TodoSkillAccess,
+  type TodoWritten,
 } from '../../shared/contract.ts';
 import { FilesChangeError, PROTECTED_CLIENT_FILES, PROTECTED_NAMES } from '../../shared/files-contract.ts';
 import { outsideProjectNote } from '../../shared/project-visibility.ts';
@@ -768,6 +769,19 @@ function validAction(a: TodoAction | TodoTickAction, canAddOpen: boolean): boole
 export interface TodoChangeResult {
   /** Set after a `move`: the to-do's key before and after (a name clash renames it). */
   moved?: { from: string; to: string };
+  /** As TodoList.written: the new task after `add`, or the Asked task an asker's change wrote. */
+  written?: TodoWritten;
+}
+
+/**
+ * The task a change just wrote, as its file is now (plan 2026-12-07-task-files-anywhere, decision 6): the
+ * same bytes and hash as the list's `version`. Empty when the file can't be read back (ticked or renamed
+ * since), so the reply simply names nothing. `id` must already have passed `okId`.
+ */
+async function writtenNow(root: string, scope: TodoScope, id: string): Promise<TodoChangeResult> {
+  const bytes = await readBytes(join(root, scope === 'personal' ? TODO_PERSONAL_DIR : 'todo', id));
+  if (bytes === null) return {};
+  return { written: { id, scope, version: createHash('sha256').update(bytes).digest('hex') } };
 }
 
 const keyOf = (scope: TodoScope, id: string) => (scope === 'personal' ? `personal/${id}` : id);
@@ -780,8 +794,9 @@ export interface TodoChangeDeps extends Pick<TodoListDeps, 'history' | 'projects
    */
   assignCheck?: (place: TaskPlace, assignee: string | null) => Promise<AssignAnswer>;
   /**
-   * Task updates (decision 8): this person's Asked list, so `update` (and nothing else) can reach a task
-   * they passed on that is still waiting. Missing (tests, older wiring): no such task is reachable.
+   * Task updates (decision 8): this person's Asked list, so `update` can reach a task they passed on that
+   * is still waiting; since plan 2026-12-07-task-files-anywhere (decision 4) `attach` and `link` too, and
+   * nothing else. Missing (tests, older wiring): no such task is reachable.
    */
   asked?: (who: Identity) => Promise<{ waiting: AskedTodo[] }>;
 }
@@ -935,19 +950,17 @@ export async function changeTodo(
     const scope: TodoScope = action.scope ?? 'tds';
     const listed = [...list.mine, ...list.open].find((t) => t.id === action.id && t.scope === scope);
     if (!listed) {
-      // Decision 8: the asker may add an update to a task they passed on while it waits, and nothing else.
-      if (action.kind !== 'update' || scope !== 'tds') throw todoChangeError('not-found');
-      const asked = await askedWaiting(deps.asked, identity, action.id);
-      // THE task rule: a hidden project's task (or any project one while the index can't be read) stays refused.
-      if (
-        !asked ||
-        asked.projectMatch?.how === 'restricted' ||
-        (index === 'unread' && asked.project !== null)
-      )
-        throw todoChangeError('not-found');
+      // Decision 8 (task updates) and decision 4 (plan 2026-12-07-task-files-anywhere): the asker may add an
+      // update, a library file or a link to a task they passed on while it waits. Add only: nothing on it
+      // can be changed or removed (`detach`, `unlink` and every other kind stay not-found).
+      const adds = action.kind === 'update' || action.kind === 'attach' || action.kind === 'link';
+      if (!adds || scope !== 'tds') throw todoChangeError('not-found');
+      const asked = await askedReachable(deps.asked, identity, action.id, index);
+      if (!asked) throw todoChangeError('not-found');
       if (action.expect !== undefined && asked.version !== action.expect) throw todoChangeError('changed');
+      if (action.kind === 'attach') await checkAttach(root, asked, action.path, index);
       await runner.run(action, { name: identity.name, slug: identity.slug });
-      return {};
+      return writtenNow(root, 'tds', action.id);
     }
     // The task as its file says: a served task in a hidden project has its label masked.
     onDisk = files.get(listed.key) ?? listed;
@@ -1004,6 +1017,12 @@ export async function changeTodo(
     { name: identity.name, slug: identity.slug },
     { keepFiles: action.kind === 'edit' && list.canAttach },
   );
+  // The new task, whoever it is for: one added for someone else is in neither `mine` nor `open`.
+  if (action.kind === 'add') {
+    return result.file !== null && okId(result.file)
+      ? writtenNow(root, action.scope ?? 'tds', result.file)
+      : {};
+  }
   if (action.kind !== 'move') return {};
   const file = result.file !== null && okId(result.file) ? result.file : action.id;
   return { moved: { from: keyOf(action.scope, action.id), to: keyOf(action.to, file) } };
@@ -1048,19 +1067,56 @@ async function askedWaiting(
 }
 
 /**
- * Whether this person may add updates to tasks: changes are on and the script lists `updates-v1`. For the
- * Asked list's `canUpdate` (decision 8). A probe that fails answers false.
+ * This person's waiting Asked task they may add to (an update, a file, a link), or null. THE task rule: a
+ * hidden project's task, or any project one while the index can't be read, is answered as one that isn't
+ * there. One rule for `changeTodo` and `uploadTodoFile`; the Asked list's `canUpdate` flag follows it too.
  */
-export async function canUpdateTodos(
+async function askedReachable(
+  asked: TodoChangeDeps['asked'],
+  identity: Identity,
+  id: string,
+  index: TaskIndex,
+): Promise<AskedTodo | null> {
+  const task = await askedWaiting(asked, identity, id);
+  // The row's own flag first (overseer, 2026-12-07): the Asked list reads the index itself, and when only
+  // that read fails the row is masked and carries no project to judge here. `deps.asked` must therefore
+  // list with the add rule on, so `canUpdate` says "waiting, shown, index read".
+  if (task?.canUpdate !== true) return null;
+  if (task.projectMatch?.how === 'restricted' || (index === 'unread' && task.project !== null)) return null;
+  return task;
+}
+
+/** What this person may add to a waiting task they passed on (the Asked list's flags). */
+export interface AskerCan {
+  update?: boolean;
+  attach?: boolean;
+  upload?: boolean;
+  link?: boolean;
+}
+
+/**
+ * What this person may add to tasks they passed on: nothing unless changes are on; then each by the script's
+ * capability, as TodoList.canUpdate / canAttach / canLink / canUpload say for their own tasks. A probe that
+ * fails answers nothing.
+ */
+export async function askerAbilities(
   root: string,
   identity: Identity,
   capabilities: () => Promise<readonly string[]>,
-): Promise<boolean> {
+  filesCapabilities?: () => Promise<readonly string[]>,
+): Promise<AskerCan> {
   try {
-    if ((await changeAccess(root, identity)).changes !== 'on') return false;
-    return (await capabilities()).includes(TODO_UPDATES_CAPABILITY);
+    if ((await changeAccess(root, identity)).changes !== 'on') return {};
+    const features = await capabilities();
+    const attach = features.includes(TODO_ATTACH_CAPABILITY);
+    return {
+      update: features.includes(TODO_UPDATES_CAPABILITY),
+      attach,
+      link: features.includes(TODO_LINKS_CAPABILITY),
+      upload: attach && (await canUseFilesAdd(root, identity, filesCapabilities)),
+    };
   } catch {
-    return false;
+    return {};
   }
 }
 
@@ -1075,7 +1131,12 @@ export function savedNotLinkedMessage(path: string): string {
  * answer a missing file gets, so a guessed path never confirms that a hidden file exists. With an
  * unreadable index every project folder's file, and every call note naming a project, is refused (decision 4).
  */
-async function checkAttach(root: string, listed: TodoItem, path: string, index: TaskIndex): Promise<void> {
+async function checkAttach(
+  root: string,
+  listed: Pick<TodoItem, 'attachments'>,
+  path: string,
+  index: TaskIndex,
+): Promise<void> {
   const linked = listed.attachments.some((a) => a.path === path);
   if (!linked && listed.attachments.length >= TODO_ATTACHMENTS_MAX)
     throw new TodoChangeError('bad-request', TODO_FILES_MESSAGES.full);
@@ -1168,6 +1229,11 @@ export interface TodoUploadDeps {
   files: Pick<FilesSkillRunner, 'add' | 'capabilities'>;
   /** Called with the saved path once the file is in the library, so its listing can refresh. */
   onSaved?: (path: string) => void;
+  /**
+   * This person's Asked list (plan 2026-12-07-task-files-anywhere, decision 4), so an upload can reach a task
+   * they passed on that is still waiting, as `attach` does. Missing: no such task is reachable.
+   */
+  asked?: TodoChangeDeps['asked'];
 }
 
 /** The files skill's refusal of an add, in the app's words. */
@@ -1188,6 +1254,8 @@ function saveError(err: unknown): TodoChangeError {
  * `not-allowed` unless canUpload (and canUsePersonal for a personal to-do), `bad-request` for bad
  * values or a type not in TODO_UPLOAD_TYPES or a full to-do, `not-found` and `changed` as changeTodo.
  * When `attach` fails after `add` worked, the error keeps attach's code and says where the file is.
+ * The task is one listed for this person, or (TDS only) a waiting one they passed on, as `attach` allows.
+ * `version` is the task's fingerprint once linked, when its file could be read back.
  */
 export async function uploadTodoFile(
   root: string,
@@ -1195,8 +1263,8 @@ export async function uploadTodoFile(
   identity: Identity,
   runner: TodoSkillRunner,
   deps: TodoUploadDeps,
-): Promise<{ path: string; personal: boolean }> {
-  const list = await listTodos(root, identity, {
+): Promise<{ path: string; personal: boolean; version?: string }> {
+  const { list, index } = await buildTodoList(root, identity, {
     history: deps.history,
     capabilities: () => runner.capabilities(),
     filesCapabilities: () => deps.files.capabilities(),
@@ -1218,7 +1286,19 @@ export async function uploadTodoFile(
   if (req.scope === 'personal' && !list.canUsePersonal) throw todoChangeError('not-allowed');
   if (!TODO_UPLOAD_TYPES.includes(extOf(req.name)))
     throw new TodoChangeError('bad-request', TODO_FILES_MESSAGES.badType);
-  const listed = [...list.mine, ...list.open].find((t) => t.id === req.id && t.scope === req.scope);
+  const own = [...list.mine, ...list.open].find((t) => t.id === req.id && t.scope === req.scope);
+  // Not theirs or open: a task they passed on that still waits takes a file too (add only, TDS only).
+  const asked = own || req.scope !== 'tds' ? null : await askedReachable(deps.asked, identity, req.id, index);
+  const listed: Pick<TodoItem, 'version' | 'attachments' | 'scope' | 'client'> | null =
+    own ??
+    (asked
+      ? {
+          version: asked.version,
+          attachments: asked.attachments,
+          scope: 'tds',
+          client: asked.client ?? null,
+        }
+      : null);
   if (!listed) throw todoChangeError('not-found');
   if (listed.version !== req.expect) throw todoChangeError('changed');
   if (listed.attachments.length >= TODO_ATTACHMENTS_MAX)
@@ -1253,7 +1333,12 @@ export async function uploadTodoFile(
     const code = err instanceof TodoChangeError ? err.code : 'internal';
     throw new TodoChangeError(code, savedNotLinkedMessage(saved));
   }
-  return { path: saved, personal: saved.startsWith('personal/') };
+  const { written } = await writtenNow(root, req.scope, req.id);
+  return {
+    path: saved,
+    personal: saved.startsWith('personal/'),
+    ...(written ? { version: written.version } : {}),
+  };
 }
 
 /** What the app writes as the place a to-do was ticked. */

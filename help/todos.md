@@ -8,7 +8,7 @@ benefit: Nothing slips through the cracks, and everyone can see who's doing what
 roles: all
 related: [home, talking-to-claude, skills, asked-of-others, task-updates, task-notices]
 since: 0.36.0
-reviewed: 2026-12-04
+reviewed: 2026-12-07
 ---
 
 ## What it does
@@ -27,11 +27,11 @@ The Tasks drawer shows your tasks and the team's open ones. They live in the Bra
 
 1. Open the Tasks drawer from the rail.
 2. To make changes, first switch on **Let the app change tasks** in Settings (**General** tab). Until then you can only read the list.
-3. **Mine** shows what is yours. **Open** shows jobs nobody has taken. **Asked** shows what you passed on to others (see Asked of others).
+3. **Mine** shows what is yours. **Open** shows jobs nobody has taken. **Asked** shows what you passed on (see Asked of others).
 4. To see one client's or project's tasks, set **Working on**, or pick a client in **Client**. A line says "{name} only" with **Clear**. The rail's number counts the same tasks. A line under **Mine** says how many are elsewhere, with **Show all**.
-5. A task marked **Urgent** sits in an **Urgent** group at the top of **Mine** and **Open**. It shows even when **Working on** would hide it.
-6. Only **Urgent** and **Today** start open. Press a heading to open or close it, or press **Open all sections** at the top of the drawer. Your choice stays until **Working on** changes.
-7. Press a task's title to read it in a wide panel. **Mark as done**, **Start a chat** and **Start timer** are on the left. **Edit** and **More actions** are on the right. **More actions** holds **Log time**, **Hand back to** and **Delete**.
+5. A task marked **Urgent** sits in an **Urgent** group at the top of **Mine** and **Open**. It shows even when **Working on** would hide it. Press the flag on a row to mark or unmark it.
+6. Only **Urgent** and **Today** start open. Press a heading to open or close it, or press **Open all sections** at the top. Your choice stays until **Working on** changes.
+7. Press a task's title to read it. **Edit** is at the top. **Start a chat**, **Mark as done**, **Log time** and **Start timer** are at the bottom. **More actions** holds **Hand back to** and **Delete**.
 8. To add one, press the **+** button (1), type it and press Enter.
 9. To hand a task over, press **Edit** and change who it's assigned to.
 10. **Done** lists finished tasks, newest first. You can search and read them, not change them.

@@ -292,6 +292,18 @@ export default function TodoPanel(props: TodoPanelProps) {
           <h2 id={headId} ref={heading} tabIndex={-1}>
             {title}
           </h2>
+          {/* Edit leads the header band's actions (Actions rules 8 and 10): the first thing after the title. */}
+          {mode === 'read' && canEditThis && todo !== null ? (
+            <button
+              type="button"
+              className="btn todo-head-edit"
+              ref={editButton}
+              onClick={() => props.onEdit(todo)}
+            >
+              <Icon name="edit" size={14} />
+              Edit
+            </button>
+          ) : null}
           {todo !== null && mode !== 'add' ? (
             <StarButton
               id={todo.key}
@@ -400,7 +412,6 @@ export default function TodoPanel(props: TodoPanelProps) {
             todo={todo}
             faithful={faithful}
             tooLong={tooLong}
-            editButton={editButton}
             drafts={drafts}
             deleteAfterAsk={deleteAfterAsk}
             onLogDirty={setLogDirty}
@@ -568,7 +579,6 @@ function ReadView({
   todo,
   faithful,
   tooLong,
-  editButton,
   drafts,
   deleteAfterAsk,
   onLogDirty,
@@ -581,12 +591,11 @@ function ReadView({
   todo: TodoItem;
   faithful: boolean;
   tooLong: boolean;
-  editButton: React.RefObject<HTMLButtonElement | null>;
   drafts: DraftProps;
 }) {
   const chat = useChat(todo);
   const uid = useId();
-  // The More button: focus comes back to it after Hand back's form or the Log time form closes.
+  // The More button: focus comes back to it after Hand back's form closes.
   const moreButton = useRef<HTMLButtonElement>(null);
   const links = todo.links ?? [];
   const canChangeLinks = p.canEdit && p.canLink === true;
@@ -618,7 +627,7 @@ function ReadView({
   const backOpen = target !== null && drafts.backOpen;
   const { dispatch: shellDispatch } = useShell();
   const typedUpdate = drafts.updateText.trim();
-  const timer = useTodoTime(todo, onLogDirty, moreButton);
+  const timer = useTodoTime(todo, onLogDirty);
   const canTickDetails = p.canEdit && faithful && !tooLong;
   const note = tooLong ? LONG_NOTE : faithful ? null : UNFAITHFUL_NOTE;
   // A tick shows at once, while it saves, and only while the details it was made on are still the ones shown.
@@ -637,7 +646,6 @@ function ReadView({
     : undefined;
   // Less-used actions. Delete is neutral, not red: it has an Undo (rule 5).
   const moreItems: MenuItem[] = [
-    ...(timer.logItem ? [timer.logItem] : []),
     ...(target
       ? [
           {
@@ -757,27 +765,23 @@ function ReadView({
               Mark as done
             </button>
           ) : null}
-          {timer.startButton}
         </div>
-        <div className="todo-foot-group">
-          {p.canEdit ? (
-            <button type="button" className="btn" ref={editButton} onClick={() => p.onEdit(todo)}>
-              <Icon name="edit" size={14} />
-              Edit
-            </button>
-          ) : null}
-          {moreItems.length > 0 ? (
-            <Menu
-              label="More actions"
-              icon="more"
-              className="btn todo-more"
-              side="top"
-              align="end"
-              items={moreItems}
-              triggerRef={moreButton}
-            />
-          ) : null}
-        </div>
+        {timer.buttons || moreItems.length > 0 ? (
+          <div className="todo-foot-group">
+            {timer.buttons}
+            {moreItems.length > 0 ? (
+              <Menu
+                label="More actions"
+                icon="more"
+                className="btn todo-more"
+                side="top"
+                align="end"
+                items={moreItems}
+                triggerRef={moreButton}
+              />
+            ) : null}
+          </div>
+        ) : null}
       </footer>
     </>
   );

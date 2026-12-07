@@ -272,8 +272,9 @@
     padding: 0;
   }
 
-  /* The footer: what can be done on the left, Edit or Save and Cancel on the right. Scoped to the panel: the drawer's
-   task rows use .todo-foot too (drawers.css), and this file loads later, so a bare rule laid this padding on them. */
+  /* The footer: what can be done on the left; Log time, Start timer and More on the right (Edit is in the header
+   band). Scoped to the panel: the drawer's task rows use .todo-foot too (drawers.css), and this file loads later, so
+   a bare rule laid this padding on them. */
   .todo-panel .todo-foot {
     flex: none;
     display: flex;
@@ -283,7 +284,7 @@
     gap: var(--sp-8) var(--sp-12);
     padding: var(--sp-10) 18px 14px;
   }
-  /* More: icon only, the same bordered 32px button as Edit beside it. */
+  /* More: icon only, the same bordered 32px button as the ones beside it. */
   .btn.todo-more {
     width: 32px;
     padding: 0;
@@ -294,9 +295,21 @@
     align-items: center;
     gap: var(--sp-8);
   }
-  /* Edit stays on the right when the buttons wrap onto a second line. */
+  /* The right group stays on the right when the buttons wrap onto a second line. */
   .todo-foot-group + .todo-foot-group {
     margin-left: auto;
+  }
+  /* Log time and Start timer read as one pair: closer to each other than to the buttons around them. */
+  .todo-foot-time {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--sp-4);
+  }
+  /* Edit, first after the title in the header band. It keeps its width and its words on one line. */
+  .todo-head-edit {
+    flex: none;
+    margin-right: var(--sp-4);
   }
   .todo-foot-note {
     flex-basis: 100%;

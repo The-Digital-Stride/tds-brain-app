@@ -98,20 +98,20 @@
     color: var(--navy);
   }
   /* The skill star and the chat and to-do stars show on the row under the pointer or the keyboard; one that is on
-   stays. A task row's Edit shows the same way; the chat button stays visible. Touch screens (no hover) always show
-   them. */
+   stays. A task row's Urgent flag shows the same way, on or off (the row's Urgent badge already says it is on); the
+   chat button stays visible. Touch screens (no hover) always show them. */
   @media (hover: hover) {
     .skill-row .icon-btn[aria-pressed="false"],
     .line .star-btn[aria-pressed="false"],
     .todo .star-btn[aria-pressed="false"],
-    .todo .todo-edit {
+    .todo .todo-flag {
       opacity: 0;
       transition: opacity var(--t-fast);
     }
     .skill-row:is(:hover, :focus-within) .icon-btn[aria-pressed="false"],
     .line:is(:hover, :focus-within) .star-btn[aria-pressed="false"],
     .todo:is(:hover, :focus-within) .star-btn[aria-pressed="false"],
-    .todo:is(:hover, :focus-within) .todo-edit {
+    .todo:is(:hover, :focus-within) .todo-flag {
       opacity: 1;
     }
   }
@@ -119,11 +119,18 @@
   .star-btn[aria-pressed="true"] .icon-pin {
     fill: currentColor;
   }
+  /* An urgent task's flag is filled and red: the fill says it, not the colour alone. */
+  .todo-flag[aria-pressed="true"] {
+    color: var(--danger);
+  }
+  .todo-flag[aria-pressed="true"] .icon-flag {
+    fill: currentColor;
+  }
   @media (prefers-reduced-motion: reduce) {
     .skill-row .icon-btn,
     .line .star-btn,
     .todo .star-btn,
-    .todo .todo-edit {
+    .todo .todo-flag {
       transition: none;
     }
   }

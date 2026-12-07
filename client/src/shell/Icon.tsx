@@ -141,6 +141,13 @@ const PATHS: Record<IconName, ReactNode> = {
       <circle className="icon-target-dot" cx="10" cy="10" r="2.5" />
     </>
   ),
+  // A flag on a pole: Urgent. A task that is urgent has its flag filled (drawers.css).
+  flag: (
+    <>
+      <path d="M5 17V3" />
+      <path className="icon-flag" d="M5 4h10l-2.5 3.5L15 11H5z" />
+    </>
+  ),
   // Arrows meeting in the middle: collapse every group. Unfold is its opposite.
   fold: <path d="M6 3.5 10 7.5l4-4M6 16.5l4-4 4 4" />,
   unfold: <path d="M6 7.5 10 3.5l4 4M6 12.5l4 4 4-4" />,

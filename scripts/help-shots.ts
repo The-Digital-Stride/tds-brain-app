@@ -692,9 +692,11 @@ const SCENES: Record<string, Scene> = {
   async 'todo-edit'(page) {
     await enableTodoChanges(page);
     await openDrawer(page, 'Tasks');
-    // Most task sections start closed; open them so the first row's Edit shows.
+    // Most task sections start closed; open them so the first row shows.
     await page.getByRole('button', { name: 'Open all sections' }).click();
-    await page.locator('#drawer button[aria-label^="Edit "]').first().click();
+    // A row's title opens the task; Edit is in the panel's header band.
+    await page.locator('#drawer .todo-open').first().click();
+    await page.locator('.todo-panel .todo-head-edit').click();
     // Editing happens in the task panel, beside the drawer.
     await page.locator('.todo-panel form[aria-label^="Edit "]').waitFor();
     await sleep(300);

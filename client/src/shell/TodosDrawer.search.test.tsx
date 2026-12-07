@@ -120,7 +120,9 @@ const openRead = async (title = 'Renew contract') => {
   await screen.findByRole('dialog');
 };
 const openEdit = async (title = 'Renew contract') => {
-  fireEvent.click(screen.getByRole('button', { name: `Edit "${title}"` }));
+  // The row has no Edit button (2026-12-07): the title opens the task, and Edit is in the panel's header band.
+  fireEvent.click(screen.getByRole('button', { name: title }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
   await screen.findByRole('form', { name: /^Edit/ });
 };
 
@@ -780,10 +782,15 @@ describe('personal tasks', () => {
     );
   });
 
-  it('offers no edit on a personal task while personal changes are off', () => {
-    setStore([personal('p.md', 'Secret plan')], { canUsePersonal: false });
+  it('offers no Urgent button on a personal task while personal changes are off', () => {
+    setStore([personal('p.md', 'Secret plan')], { canUsePersonal: true, canUrgent: true });
     render(<TodosDrawer />);
-    expect(screen.queryByRole('button', { name: 'Edit "Secret plan"' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Urgent: Secret plan' })).toBeTruthy();
+    cleanup();
+    fakeShell.reset();
+    setStore([personal('p.md', 'Secret plan')], { canUsePersonal: false, canUrgent: true });
+    render(<TodosDrawer />);
+    expect(screen.queryByRole('button', { name: 'Urgent: Secret plan' })).toBeNull();
     expect(screen.getByText('Secret plan', { exact: false })).toBeTruthy();
   });
 

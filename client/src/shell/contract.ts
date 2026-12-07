@@ -365,6 +365,7 @@ export type KeyAction = (e: KeyLike, ctx: KeyContext) => ShellAction | null;
 // ── Icons ──────────────────────────────────────────────────────────────────────────────────────
 
 export type IconName =
+  | 'flag'
   | 'target'
   | 'fold'
   | 'unfold'

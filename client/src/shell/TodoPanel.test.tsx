@@ -350,14 +350,16 @@ describe('editing and saving', () => {
     expect(api.state.todoPanel).toMatchObject({ key: 'a.md', mode: 'read' });
   });
 
-  it('Delete is a neutral menu row (it has an Undo), and the header runs star, previous, next, close', async () => {
+  it('Delete is a neutral menu row (it has an Undo), and the header runs Edit, star, previous, next, close', async () => {
     mount();
     const panel = await open('Second');
     fireEvent.click(within(panel).getByRole('button', { name: 'More actions' }));
     expect(within(panel).getByRole('menuitem', { name: 'Delete' }).getAttribute('data-variant')).toBeNull();
     const head = panel.querySelector('.todo-head') as HTMLElement;
-    const labels = [...head.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'));
-    expect(labels).toEqual(['Pin: Second', 'Previous task', 'Next task', 'Close task']);
+    const labels = [...head.querySelectorAll('button')].map(
+      (b) => b.getAttribute('aria-label') ?? b.textContent?.trim(),
+    );
+    expect(labels).toEqual(['Edit', 'Pin: Second', 'Previous task', 'Next task', 'Close task']);
   });
 
   it('the header star toggles the task as a favourite', async () => {
@@ -1959,18 +1961,30 @@ describe('Log time and Start timer in the panel', () => {
     time.reset();
   });
 
-  it('puts Start timer in the left group, and Log time in More, where Cancel brings focus back', async () => {
+  it('puts Log time and Start timer side by side in the right group, and Cancel brings focus back to Log time', async () => {
     mount();
     const panel = await open('First');
     const groups = panel.querySelectorAll('.todo-foot-group');
-    expect(within(groups[0] as HTMLElement).getByRole('button', { name: /Start timer/ })).toBeTruthy();
-    expect(within(groups[1] as HTMLElement).queryByRole('button', { name: /Start timer/ })).toBeNull();
-    more('Log time');
+    expect(
+      within(groups[0] as HTMLElement).queryByRole('button', { name: /Start timer|Log time/ }),
+    ).toBeNull();
+    const pair = within(groups[1] as HTMLElement).getByRole('group', { name: 'Time' });
+    expect([...pair.querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([
+      'Log time',
+      'Start timer',
+    ]);
+    // Log time is a button of its own now, not a row of the More menu.
+    fireEvent.click(within(panel).getByRole('button', { name: 'More actions' }));
+    expect(screen.queryByRole('menuitem', { name: 'Log time' })).toBeNull();
+    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+    const log = within(pair).getByRole('button', { name: 'Log time' });
+    expect(log.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(log);
     const form = await screen.findByRole('form', { name: /Log time/ });
+    expect(log.getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(within(form).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More actions' })),
-    );
+    await waitFor(() => expect(document.activeElement).toBe(log));
+    expect(log.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('starts the next task with the Log time form closed, even after coming back', async () => {
@@ -1978,7 +1992,7 @@ describe('Log time and Start timer in the panel', () => {
     const order = rowKeys();
     const titleOf = (k: string | null | undefined) => three().find((t) => t.key === k)?.title ?? '';
     await open(titleOf(order[0]));
-    more('Log time');
+    fireEvent.click(screen.getByRole('button', { name: 'Log time' }));
     await screen.findByRole('form', { name: /Log time/ });
     fireEvent.click(screen.getByRole('button', { name: 'Next task' }));
     expect(heading()).toBe(titleOf(order[1]));
@@ -2012,7 +2026,7 @@ describe('the action row and More menu', () => {
     expect(within(facts).queryByText('Handed over')).toBeNull();
   });
 
-  it('draws More as a bordered button like Edit', async () => {
+  it('draws More as a bordered button like the ones beside it', async () => {
     mount();
     const panel = await open('First');
     expect(within(panel).getByRole('button', { name: 'More actions' }).className).toContain('btn');
@@ -2026,17 +2040,14 @@ describe('the action row and More menu', () => {
   const names = (el: Element) =>
     [...el.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent);
 
-  it('has Start a chat, Mark as done, then Edit and More actions in the foot, and no Delete or Hand back there', async () => {
+  it('has Start a chat, Mark as done, then More actions in the foot, Edit in the header band, and no Delete or Hand back there', async () => {
     withUpdates([todo('a.md', 'First', { createdBy: 'ben-mcadam' })]);
     mount();
     const panel = await open('First');
     const foot = panel.querySelector('.todo-foot') as HTMLElement;
-    expect(names(foot).map((n) => n?.trim())).toEqual([
-      'Start a chat',
-      'Mark as done',
-      'Edit',
-      'More actions',
-    ]);
+    expect(names(foot).map((n) => n?.trim())).toEqual(['Start a chat', 'Mark as done', 'More actions']);
+    const head = panel.querySelector('.todo-head') as HTMLElement;
+    expect(names(head)[0]?.trim()).toBe('Edit');
     expect(within(foot).queryByRole('button', { name: 'Delete' })).toBeNull();
     expect(within(foot).queryByRole('button', { name: /Hand back/ })).toBeNull();
   });

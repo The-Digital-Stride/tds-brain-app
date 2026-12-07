@@ -233,10 +233,43 @@ describe('the rest of Mine, outside Working on', () => {
     render(<TodosDrawer />);
     expect(await screen.findByText('1 more of yours elsewhere, 1 with updates')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Show all tasks' }));
-    expect(tabs()[0]).toBe('Mine, 2');
+    // The tab says the news too (hidden words after its red dot).
+    expect(tabs()[0]).toBe('Mine, 2, 1 new or updated');
     act(() => projectChoice.set('bolt/seo'));
-    expect(tabs()[0]).toBe('Mine, 1');
+    expect(tabs()[0]).toBe('Mine, 1, 1 new or updated');
     expect(screen.getByText('1 more of yours elsewhere')).toBeTruthy();
+  });
+
+  it('Show on the news line lets go of Working on when it hides the task, and puts the keyboard on it', async () => {
+    setStore(
+      [
+        todo('m1.md', 'Fix the header', { client: 'acme', project: 'acme/site', ...inProject('acme/site') }),
+        todo('m2.md', 'Write the brief', {
+          client: 'bolt',
+          project: 'bolt/seo',
+          ...inProject('bolt/seo'),
+          handover: {
+            by: 'ben-mcadam',
+            byName: 'Ben McAdam',
+            at: new Date().toISOString(),
+            from: null,
+            via: null,
+            source: 'stamp',
+          },
+        }),
+      ],
+      [],
+    );
+    projectChoice.set('acme/site');
+    render(<TodosDrawer />);
+    expect(await screen.findByText('1 new or updated in Mine')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Write the brief' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show the new or updated task in Mine' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Write the brief' })),
+    );
+    // The way back is the usual one.
+    expect(screen.getByRole('button', { name: 'Back to Acme · Website' })).toBeTruthy();
   });
 
   it('Back on a tab with no Show all line puts the keyboard on Clear', async () => {

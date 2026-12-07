@@ -95,6 +95,17 @@ export function resetTodoFolds(): void {
   keptFolds = { key: '', byScope: {} };
 }
 
+/** Opens sections of Mine, with or without a filter on ("Show" on the news line). */
+function openMineFolds(ids: string[]): void {
+  const byScope = { ...keptFolds.byScope };
+  for (const scope of ['mine-true', 'mine-false']) {
+    const next = { ...(byScope[scope] ?? {}) };
+    for (const id of ids) next[id] = true;
+    byScope[scope] = next;
+  }
+  keptFolds = { ...keptFolds, byScope, said: '' };
+}
+
 /** What a row needs to open the panel: set by the drawer for every to-do (reading needs no permission). */
 interface RowControls {
   /** May edit (changes are on). The title opens the task in the panel either way; Edit is in the panel. */
@@ -597,6 +608,36 @@ export function TodosDrawer() {
   };
   // Redraws after a section is opened or closed (the choices live in `keptFolds`, outside the drawer).
   const [, redrawFolds] = useReducer((n: number) => n + 1, 0);
+  // "Show" on the news line: the sections that hold the news open, then the first of those rows takes the
+  // keyboard. `n` counts presses, so a second press does it again.
+  const [jump, setJump] = useState<{ key: string; folds: string[]; n: number } | null>(null);
+  const [askedShow, setAskedShow] = useState(0);
+  const jumpTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (!jump) return;
+    if (jump.folds.length > 0) {
+      openMineFolds(jump.folds);
+      redrawFolds();
+    }
+    // The sections open on the next draw, so the row is found by the effect below, once it is on screen. If it
+    // never comes (the list changed under the press), the wish is dropped rather than moving the keyboard later.
+    jumpTo.current = jump.key;
+    const drop = setTimeout(() => {
+      jumpTo.current = null;
+    }, 1000);
+    return () => clearTimeout(drop);
+  }, [jump]);
+  // After every draw while a Show is waiting: the row takes the keyboard as soon as its section is open. (A frame
+  // callback ran before the redraw in a real browser, so the row was still hidden and nothing moved.)
+  useEffect(() => {
+    const key = jumpTo.current;
+    if (!key) return;
+    const row = scrollRef.current?.querySelector<HTMLElement>(`[data-panel-for="${CSS.escape(key)}"]`);
+    if (!row || row.closest('[hidden]')) return;
+    jumpTo.current = null;
+    row.scrollIntoView?.({ block: 'center' });
+    row.focus({ preventScroll: true });
+  });
   const { state: shell, dispatch: shellDispatch, modes } = useShell();
   const panel = shell.todoPanel ?? null;
   // Where the panel is now, and how often it has moved, for work that finishes later (files going up): that
@@ -899,6 +940,24 @@ export function TodosDrawer() {
     new Date(),
   );
   const unseenIds = new Set([...unseenNow.held, ...unseenNow.asked].map((c) => c.todo.id));
+  // What the rail's red number counts, by where it is: "New to you" and the held tasks with a change (Mine), and
+  // the asked ones with a change. Saved markers only, as the rail reads them, so the two always agree.
+  const railChanged = changedTodos(
+    todos,
+    askedState === 'loaded' ? asked : null,
+    viewer,
+    { todoSeen: savedSeen, todoLooked: lookedSaved },
+    new Date(),
+  );
+  const mineNews = [
+    ...newToYou(todos.mine, me, savedSeen, new Date()),
+    ...railChanged.held.map((h) => h.todo),
+  ];
+  const askedNews = railChanged.asked.map((a) => a.todo);
+  const newsTotal = mineNews.length + askedNews.length;
+  // Where "Show" goes: the tab the person is on when it holds some, else Mine, else Asked.
+  const newsGoesTo: 'mine' | 'asked' =
+    tab === 'asked' && askedNews.length > 0 ? 'asked' : mineNews.length > 0 ? 'mine' : 'asked';
   const panelUnseen =
     panelSubject && panelMark?.id === panelSubjectId
       ? (todoChange(panelSubject, viewer, panelMark.mark, new Date())?.entries ?? [])
@@ -1682,6 +1741,39 @@ export function TodosDrawer() {
     )
   ) : null;
 
+  /** "Show" on the news line: goes to the tab that holds the news and puts the keyboard on the first of those rows. */
+  const showNews = () => {
+    const to = newsGoesTo;
+    const list: { key: string }[] = to === 'mine' ? mineNews : askedNews;
+    const visible = new Set(
+      (to === 'mine'
+        ? filterOpen(todos.mine, activeFor('mine', todos.mine), false)
+        : [...(askedShown?.waiting ?? []), ...(askedShown?.done ?? [])]
+      ).map((t) => t.key),
+    );
+    let target = list.find((t) => visible.has(t.key));
+    if (!target) {
+      // Working on or a filter hides every one of them: let go of both, as Show all and Clear filters do.
+      target = list[0];
+      setFilter(EMPTY_FILTER);
+      if (narrow) setShowAllTasks(true);
+    }
+    if (!target) return;
+    if (to !== tab) setTab(to);
+    if (to === 'asked') setAskedShow((n) => n + 1);
+    // A new or updated task that is urgent or pinned sits in that section instead.
+    const folds =
+      to === 'mine'
+        ? [
+            'new',
+            'updated',
+            ...(mineNews.some(isUrgent) ? ['urgent'] : []),
+            ...(mineNews.some((t) => favs.includes(t.key)) ? ['favourites'] : []),
+          ]
+        : [];
+    setJump({ key: target.key, folds, n: (jump?.n ?? 0) + 1 });
+  };
+
   return (
     <div className="drawer-split">
       <div className="drawer-tools todo-tabs">
@@ -1690,12 +1782,12 @@ export function TodosDrawer() {
           value={tab}
           onChange={setTab}
           options={[
-            { value: 'mine', label: `Mine, ${counts.mine}` },
+            { value: 'mine', label: `Mine, ${counts.mine}`, news: mineNews.length },
             { value: 'open', label: `Open, ${counts.open}` },
             {
               value: 'asked',
               label: counts.asked !== null ? `Asked, ${counts.asked}` : 'Asked',
-              dot: changed.asked.length > 0,
+              news: askedNews.length,
             },
             { value: 'done', label: 'Done' },
           ]}
@@ -1820,6 +1912,28 @@ export function TodosDrawer() {
           ) : null}
         </div>
       ) : null}
+      {newsTotal > 0 ? (
+        // The rail's red number, in words, and the way to the tasks it counts (Ian, 2026-12-07: the number alone
+        // did not say which tasks, or where they were).
+        <div className="drawer-tools todo-news">
+          <WorkingOnLine
+            text={`${newsTotal} new or updated${
+              mineNews.length > 0 && askedNews.length > 0
+                ? `: ${mineNews.length} in Mine, ${askedNews.length} in Asked`
+                : mineNews.length > 0
+                  ? ' in Mine'
+                  : ' in Asked'
+            }`}
+            action={{
+              label: 'Show',
+              // It says where it goes: with news on both tabs, Show stays on the tab the person is on.
+              name: `Show the new or updated ${newsGoesTo === 'mine' ? (mineNews.length === 1 ? 'task in Mine' : 'tasks in Mine') : askedNews.length === 1 ? 'task in Asked' : 'tasks in Asked'}`,
+              id: 'todo-news-show',
+              onClick: showNews,
+            }}
+          />
+        </div>
+      ) : null}
       {todos.changes === 'switched-off' && tab !== 'done' ? (
         <p className="todo-note todo-off">
           Adding and editing tasks is switched off. Turn on 'Let the app change tasks' in{' '}
@@ -1886,6 +2000,7 @@ export function TodosDrawer() {
               onProject={openProject}
               outside={outsideOf}
               updated={askedLines}
+              showUpdated={askedShow}
               onMarkSeen={() => {
                 markTodosLooked(askedLines.map(({ todo }): ChangeSubject => ({ kind: 'asked', todo })));
                 setVisitLooked(new Map());

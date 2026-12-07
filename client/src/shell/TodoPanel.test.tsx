@@ -1813,8 +1813,10 @@ describe('task change notices', () => {
       mount();
       const tab = screen.getByRole('radio', { name: /^Asked, 2/ });
       expect(tab.querySelector('.seg-dot')).toBeTruthy();
-      expect(within(tab).getByText('with updates', { exact: false }).className).toContain('visually-hidden');
-      expect(tab.textContent).toBe('Asked, 2, with updates');
+      expect(within(tab).getByText('new or updated', { exact: false }).className).toContain(
+        'visually-hidden',
+      );
+      expect(tab.textContent).toBe('Asked, 2, 1 new or updated');
     });
 
     it('has no dot when nothing has changed', () => {
@@ -1855,6 +1857,77 @@ describe('task change notices', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Book the venue' }));
       const panel = await dialog();
       expect(within(panel).getByText(/^Handed back to Ben McAdam, \d+ Nov$/)).toBeTruthy();
+    });
+  });
+
+  describe('the news line under the tabs (what the red number on the rail counts)', () => {
+    const one = () => todo('a.md', 'First', { updates: [entry('One.', 30)] });
+    const askedOne = (): AskedTodoList => ({
+      waiting: [askedTask('x.md', 'Send the quote'), asked('y.md', 'Book the venue')],
+      done: [],
+      historyRead: true,
+    });
+    const line = () => document.querySelector('.todo-news')?.textContent ?? null;
+    const show = () => fireEvent.click(screen.getByRole('button', { name: /^Show the new or updated/ }));
+    const focused = (title: string) =>
+      waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: title })));
+
+    it('says nothing when nothing is new or updated', () => {
+      withNotices(
+        [todo('c.md', 'Third')],
+        {},
+        { waiting: [asked('y.md', 'Book the venue')], done: [], historyRead: true },
+      );
+      mount();
+      expect(line()).toBeNull();
+      expect(screen.getByRole('radio', { name: /^Mine/ }).querySelector('.seg-dot')).toBeNull();
+    });
+
+    it('says how many and where, and marks both tabs', () => {
+      withNotices([one(), todo('c.md', 'Third')], {}, askedOne());
+      mount();
+      expect(line()).toBe('2 new or updated: 1 in Mine, 1 in Asked·Show');
+      const mine = screen.getByRole('radio', { name: /^Mine/ });
+      expect(mine.querySelector('.seg-dot')).toBeTruthy();
+      expect(mine.textContent).toBe('Mine, 2, 1 new or updated');
+      expect(screen.getByRole('radio', { name: /^Asked/ }).textContent).toBe('Asked, 2, 1 new or updated');
+      // Show says where it goes: the tab the person is on when it holds some.
+      expect(screen.getByRole('button', { name: 'Show the new or updated task in Mine' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('radio', { name: /^Asked/ }));
+      expect(screen.getByRole('button', { name: 'Show the new or updated task in Asked' })).toBeTruthy();
+    });
+
+    it('Show opens the closed Updated section of Mine and puts the keyboard on the task', async () => {
+      withNotices([one(), todo('c.md', 'Third')]);
+      mount();
+      expect(line()).toBe('1 new or updated in Mine·Show');
+      // Updated starts closed: the task is not on screen until Show.
+      expect(screen.queryByRole('button', { name: 'First' })).toBeNull();
+      show();
+      await focused('First');
+    });
+
+    it('Show goes to Asked when that is where the news is, opening Updated if it was closed', async () => {
+      withNotices([todo('c.md', 'Third')], {}, askedOne());
+      mount();
+      expect(line()).toBe('1 new or updated in Asked·Show');
+      show();
+      expect(screen.getByRole('radio', { name: /^Asked/ }).getAttribute('aria-checked')).toBe('true');
+      await focused('Send the quote');
+      // Closed by hand, then Show again: it opens.
+      fireEvent.click(screen.getByRole('button', { name: /^Updated\s*\d/ }));
+      expect(screen.queryByRole('button', { name: 'Send the quote' })).toBeNull();
+      show();
+      await focused('Send the quote');
+    });
+
+    it('counts what the saved markers say, so a task already looked at is not in it', () => {
+      const t = one();
+      withNotices([t, todo('c.md', 'Third')], {
+        [t.id]: lookedMark({ kind: 'held', todo: t }, me, new Date()),
+      });
+      mount();
+      expect(line()).toBeNull();
     });
   });
 

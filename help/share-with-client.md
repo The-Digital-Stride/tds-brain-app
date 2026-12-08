@@ -26,7 +26,7 @@ Email a client a private link to an HTML page or PDF. Cortex shows if they opene
 2. In Files, open a client's HTML page or PDF. Press **Share with client** in its details or the file viewer. An already-shared file shows **Add someone** instead.
 3. Tick people (1) from the client's contacts. For another address, type it and press **Add address**, then tick **This is the right person at** the client.
 4. Change the title the client sees and add a message. Choose how long the link works and whether they can answer.
-5. Press **Send** (2). A ring and a line show Cortex working, for up to a minute.
+5. Press **Send** (2). A ring and a line show Cortex working (up to a minute).
 
 ![The Share with client sheet filled in for a Northwind proposal, with a contact ticked, a message typed and the Send button ready.](images/share-sheet.webp)
 

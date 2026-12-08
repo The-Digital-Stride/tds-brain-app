@@ -104,6 +104,13 @@ describe('Toolbox address', () => {
       },
     } as TimeStatus;
 
+    it('points someone without My day to Share with client instead', async () => {
+      api.timeStatus.mockResolvedValue(status('https://toolbox.example', 'settings'));
+      render(<ToolboxAddress myDay={false} />);
+      await screen.findByText('Not connected. To connect, press Share with client on a file in Files.');
+      expect(screen.queryByText('Not connected. Connect from My day.')).toBeNull();
+    });
+
     it('says it is not connected, and points to My day, with no Disconnect', async () => {
       api.timeStatus.mockResolvedValue(status('https://toolbox.example', 'settings'));
       render(<ToolboxAddress />);

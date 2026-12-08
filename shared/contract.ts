@@ -38,6 +38,7 @@ import type {
   TodoProjectAction,
   TodoProjectMatch,
 } from './projects-contract.ts';
+import type { CortexShareErrorCode } from './share-contract.ts';
 import type { TodoLooked } from './todo-changes.ts';
 import type {
   AskedTodoUpdateFields,
@@ -2270,7 +2271,9 @@ export type ApiErrorCode =
   | 'already-open' // that past chat is already live
   | 'engine-missing' // Claude Code is not installed or not signed in
   | 'brain-missing'
-  | 'internal';
+  | 'internal'
+  // Share with client (plan 2026-12-07-share-with-clients): the share routes' own refusals.
+  | CortexShareErrorCode;
 
 export interface ApiError {
   error: {

@@ -340,6 +340,21 @@ describe('TimeService: review follow-ups', () => {
     expect((await time.status()).connection.state).toBe('lost');
   });
 
+  it('sharing uses the same connection: its 401 ends it as revoked, a missing Keychain item as refused', async () => {
+    // Share with client (plan 2026-12-07-share-with-clients, decision 8) reports a lost connection through
+    // `toolbox.markLost`; My day must then show the same state and the right reason.
+    const revoked = service();
+    expect(revoked.toolbox.state().state).toBe('connected');
+    expect(revoked.toolbox.connectedOrigin()).toBe(ORIGIN);
+    await revoked.toolbox.markLost('unauthorised');
+    expect((await revoked.status()).connection).toMatchObject({ state: 'lost', reason: 'revoked' });
+    expect(revoked.toolbox.connectedOrigin()).toBeNull();
+
+    const refused = service();
+    await refused.toolbox.markLost('missing-token');
+    expect((await refused.status()).connection).toMatchObject({ state: 'lost', reason: 'refused' });
+  });
+
   it('never offers a saved job list from a different Toolbox', async () => {
     const first = service({ fetch: fakeToolbox({}).fetchFn });
     expect((await first.workItems(true)).items).toHaveLength(1);

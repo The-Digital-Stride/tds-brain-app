@@ -5,10 +5,12 @@ import { myDay } from '../apps/my-day/store.ts';
 import { Confirm } from '../shell/Confirm.tsx';
 
 /**
- * Settings, General: where TDS Toolbox is (plan 2026-11-28-time-my-day, decision 2). Owners and scouts only; the
- * caller decides that. Changing the address disconnects from the old one.
+ * Settings, General: where TDS Toolbox is (plan 2026-11-28-time-my-day, decision 2). The caller decides who sees
+ * it: the whole team since Share with client (plan 2026-12-07-share-with-clients, decision 9). `myDay` is false
+ * for people without My day, so the words point them to Share with client instead. Changing the address
+ * disconnects from the old one.
  */
-export function ToolboxAddress() {
+export function ToolboxAddress({ myDay: hasMyDay = true }: { myDay?: boolean } = {}) {
   const [status, setStatus] = useState<TimeStatus | null>(null);
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -91,7 +93,12 @@ export function ToolboxAddress() {
       const next = await api.timeAddress(value.trim() === '' ? null : value.trim());
       setStatus(next);
       setValue(next.address.url ?? '');
-      setMessage({ tone: 'ok', text: 'Saved. Connect to Toolbox again from My day.' });
+      setMessage({
+        tone: 'ok',
+        text: hasMyDay
+          ? 'Saved. Connect to Toolbox again from My day.'
+          : 'Saved. To connect again, press Share with client on a file in Files.',
+      });
     } catch (err) {
       setMessage({
         tone: 'error',
@@ -112,7 +119,9 @@ export function ToolboxAddress() {
           <p className="setting-help" id="toolbox-address-help">
             {fromEnv
               ? 'This address is set by TDS_TOOLBOX_URL on this Mac, so it cannot be changed here.'
-              : 'Where TDS Toolbox is, for example https://toolbox.example.com. Changing it disconnects My day.'}
+              : hasMyDay
+                ? 'Where TDS Toolbox is, for example https://toolbox.example.com. Changing it disconnects My day.'
+                : 'Where TDS Toolbox is, for example https://toolbox.example.com. Changing it disconnects you from Toolbox.'}
           </p>
           {/* The status region is always here and is filled afterwards, so "Saved" is announced. */}
           <div role="status">
@@ -154,7 +163,11 @@ export function ToolboxAddress() {
             Toolbox connection
           </p>
           <p className="setting-help">
-            {connected ? 'Connected to Toolbox.' : 'Not connected. Connect from My day.'}
+            {connected
+              ? 'Connected to Toolbox.'
+              : hasMyDay
+                ? 'Not connected. Connect from My day.'
+                : 'Not connected. To connect, press Share with client on a file in Files.'}
           </p>
           {problem ? (
             <p className="error" role="alert">

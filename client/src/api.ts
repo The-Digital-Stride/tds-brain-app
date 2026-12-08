@@ -122,6 +122,15 @@ import type {
   TidyList,
 } from '../../shared/projects-contract.ts';
 import {
+  CORTEX_SHARE_ROUTES,
+  type CortexShareForFile,
+  type CortexShareForScope,
+  type CortexShareSendRequest,
+  type CortexShareState,
+  type ShareLinkUrlAnswer,
+  type ShareRecipientInput,
+} from '../../shared/share-contract.ts';
+import {
   type AddEntryRequest,
   type ConfirmAnswer,
   type ConnectAnswer,
@@ -479,6 +488,33 @@ export const api = {
       CORTEX_TIME_ROUTES.install,
       {} satisfies CortexTimeInstallRequest,
     ),
+  // Share with client (plan 2026-12-07-share-with-clients). Cortex's own server holds the Toolbox token; the browser
+  // only ever talks to these routes. Every changing call is a JSON POST, so the server's request check accepts it.
+  shareState: () => request<CortexShareState>('GET', CORTEX_SHARE_ROUTES.state),
+  shareForFile: (item: string) =>
+    request<CortexShareForFile>('GET', `${CORTEX_SHARE_ROUTES.forFile}?item=${encodeURIComponent(item)}`),
+  shareForScope: (scope: string) =>
+    request<CortexShareForScope>('GET', `${CORTEX_SHARE_ROUTES.forScope}?scope=${encodeURIComponent(scope)}`),
+  shareSend: (req: CortexShareSendRequest) =>
+    request<CortexShareForFile>('POST', CORTEX_SHARE_ROUTES.send, req),
+  shareUpdate: (req: { item: string; documentId: string; notify: boolean }) =>
+    request<CortexShareForFile>('POST', CORTEX_SHARE_ROUTES.update, req),
+  shareAddRecipients: (req: {
+    item: string;
+    documentId: string;
+    recipients: ShareRecipientInput[];
+    confirmedOffList: boolean;
+    message?: string;
+  }) => request<CortexShareForFile>('POST', CORTEX_SHARE_ROUTES.addRecipients, req),
+  shareStop: (req: { item: string; documentId: string }) =>
+    request<CortexShareForFile>('POST', CORTEX_SHARE_ROUTES.stop, req),
+  shareLinkOff: (req: { item: string; linkId: string }) =>
+    request<CortexShareForFile>('POST', CORTEX_SHARE_ROUTES.linkOff, req),
+  shareResend: (req: { item: string; linkId: string }) =>
+    request<CortexShareForFile>('POST', CORTEX_SHARE_ROUTES.resend, req),
+  /** The secret link, asked for only when someone presses Copy link. */
+  shareLinkUrl: (req: { linkId: string }) =>
+    request<ShareLinkUrlAnswer>('POST', CORTEX_SHARE_ROUTES.linkUrl, req),
   timeStatus: () => request<TimeStatus>('GET', TIME_ROUTES.status),
   timeConnect: () => request<ConnectAnswer>('POST', TIME_ROUTES.connect),
   timeDisconnect: () => request<TimeStatus>('POST', TIME_ROUTES.disconnect),

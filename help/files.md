@@ -6,7 +6,7 @@ order: 1
 summary: Browse the Brain's images, documents and links by client, in one place.
 benefit: Find the right file fast, whatever kind it is, without digging through folders.
 roles: all
-related: [files-on-todos, projects, deleting-files, viewing-a-file, talking-to-claude, home]
+related: [files-on-todos, projects, deleting-files, viewing-a-file, share-with-client, talking-to-claude, home]
 since: 0.36.0
 reviewed: 2026-12-05
 ---

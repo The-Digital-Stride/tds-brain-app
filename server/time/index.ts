@@ -20,6 +20,7 @@ import {
   type ChatInput,
   type ChatPlace,
   type ConfirmAnswer,
+  type ConnectionState,
   type DayDraft,
   type DayResult,
   type DaySubmission,
@@ -141,6 +142,21 @@ export interface TimeServiceDeps {
 /** A connected status checks Toolbox at most this often, so a revoked or expired connection is noticed. */
 export const CONNECTION_CHECK_MS = 5 * 60_000;
 
+/**
+ * The Toolbox connection, for Share with client (plan 2026-12-07-share-with-clients, decision 9): one Connect for
+ * both, so sharing uses this connection's origin, Keychain token and lost handling rather than a second copy.
+ */
+export interface ToolboxAccess {
+  state(): ConnectionState;
+  /** The address in use, when a live (unexpired) connection for it is on file. */
+  connectedOrigin(): string | null;
+  tokens: TokenStore;
+  /** A 401 or a missing Keychain item: the same clean-up My day's own calls do. */
+  markLost(cause: 'unauthorised' | 'missing-token'): Promise<void>;
+}
+
+export type TimeServiceWithToolbox = TimeService & { toolbox: ToolboxAccess };
+
 function serviceError(code: TimeServiceError['code'], message: string): TimeServiceError {
   return { code, message };
 }
@@ -148,7 +164,7 @@ function serviceError(code: TimeServiceError['code'], message: string): TimeServ
 const isPersonalProject = (place: ChatPlace | null): boolean =>
   !!place?.project && place.project.startsWith('personal/');
 
-export function createTimeService(deps: TimeServiceDeps): TimeService {
+export function createTimeService(deps: TimeServiceDeps): TimeServiceWithToolbox {
   const now = deps.now ?? (() => new Date());
   const newId = deps.newId ?? randomUUID;
   const log = deps.log ?? (() => {});
@@ -156,6 +172,9 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
   const days = createDayStore(deps.dataDir, { now, log });
   const links = createLinksStore(deps.dataDir, { now, log });
   const readTranscripts = deps.readTranscripts ?? createTranscriptReader({ env: deps.env, log });
+
+  const markLost = (cause: 'unauthorised' | 'missing-token') =>
+    connection.markLost(cause === 'missing-token' ? 'refused' : undefined);
 
   // The three connection parts need each other; closures break the circle (Builder A's wiring).
   // biome-ignore lint/style/useConst: assigned once below, referenced by closures created first.
@@ -178,7 +197,7 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
     ...(deps.fetch ? { fetch: deps.fetch } : {}),
     tokens,
     origin: () => connection.connectedOrigin(),
-    onUnauthorised: (cause) => connection.markLost(cause === 'missing-token' ? 'refused' : undefined),
+    onUnauthorised: (cause) => markLost(cause),
     log,
   });
   flow = createConnectFlow({
@@ -897,5 +916,11 @@ export function createTimeService(deps: TimeServiceDeps): TimeService {
       return { suggestion };
     },
   };
-  return service;
+  const toolbox: ToolboxAccess = {
+    state: () => connection.state(),
+    connectedOrigin: () => connection.connectedOrigin(),
+    tokens,
+    markLost,
+  };
+  return Object.assign(service, { toolbox });
 }

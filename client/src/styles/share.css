@@ -1,0 +1,154 @@
+@layer features {
+  /*
+ * Share with client (plan 2026-12-07-share-with-clients, section H): the sheet, the "Shared with client" section in
+ * a file's details, and the button in the file viewer's header. It only lays out the shared pieces (.card, .form-field, .notice,
+ * .btn, .tick, Fold); nothing here is a new look. Imported by the components that use it, so it loads with the viewer.
+ */
+  .share-sheet {
+    display: grid;
+    gap: var(--sp-12);
+    align-content: start;
+    padding: var(--sp-16);
+    max-width: 560px;
+  }
+  /* A legend sits outside the grid gap. */
+  .share-sheet legend {
+    margin-bottom: var(--sp-6);
+    padding: 0;
+  }
+  .share-title {
+    margin: 0;
+    font-size: var(--fs-body);
+    font-weight: 600;
+  }
+  .share-title:focus-visible {
+    outline-offset: var(--sp-2);
+  }
+  .share-who-set {
+    display: grid;
+    gap: var(--sp-8);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .share-tick {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--sp-8);
+    font-size: var(--fs-control);
+    overflow-wrap: anywhere;
+  }
+  .share-tick > .tick {
+    flex: none;
+    margin-top: var(--sp-2);
+  }
+  .share-tick > .icon-btn {
+    margin-left: auto;
+  }
+  .share-add {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    display: grid;
+    gap: var(--sp-8);
+    justify-items: start;
+  }
+  .share-add .form-field {
+    width: 100%;
+  }
+  .share-summary {
+    margin: 0;
+  }
+  .share-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-6);
+  }
+  .share-state,
+  .share-sent {
+    display: grid;
+    gap: var(--sp-12);
+  }
+  .share-state p {
+    margin: 0;
+  }
+  .share-people {
+    display: grid;
+    gap: var(--sp-8);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .share-person {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--sp-6) var(--sp-8);
+    min-width: 0;
+  }
+  .share-who {
+    display: grid;
+    gap: var(--sp-2);
+    min-width: 0;
+    flex: 1 1 160px;
+    overflow-wrap: anywhere;
+  }
+  .share-name {
+    font-size: var(--fs-control);
+    font-weight: 600;
+  }
+  .share-person[data-state="off"] .share-name {
+    color: var(--iron);
+  }
+  .share-answer {
+    font-size: var(--fs-small);
+    font-weight: 600;
+  }
+  /* Green only for an approval; asking for changes is amber text, not a pass. */
+  .share-answer[data-current="true"][data-decision="approved"] {
+    color: var(--ok);
+  }
+  .share-answer[data-current="true"][data-decision="changes"] {
+    color: var(--amber-text);
+  }
+  /* The client's own words: plain text, kept as typed (line breaks too). */
+  .share-comment {
+    font-size: var(--fs-small);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--ink-soft);
+  }
+  .share-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-6);
+  }
+  .share-person > .confirm {
+    flex-basis: 100%;
+  }
+  .share-section {
+    padding: 0 var(--sp-4);
+  }
+  .share-section:focus-visible {
+    outline-offset: var(--sp-2);
+  }
+  .share-doc {
+    display: grid;
+    gap: var(--sp-8);
+    padding-bottom: var(--sp-12);
+  }
+  .share-doc .hint {
+    margin: 0;
+  }
+  .share-changed {
+    display: grid;
+    gap: var(--sp-8);
+    justify-items: start;
+  }
+  .share-changed p {
+    margin: 0;
+  }
+}

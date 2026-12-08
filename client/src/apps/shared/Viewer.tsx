@@ -5,6 +5,8 @@ import { Markdown } from '../../markdown.tsx';
 import { StateNote } from '../../shell/StateNote.tsx';
 import { useFrameGuard } from '../../shell/useFrameGuard.ts';
 import { useStore } from '../../store.tsx';
+import { ShareSheet } from '../share/ShareSheet.tsx';
+import { shareStore, useShareSheet } from '../share/store.ts';
 import { useLoaded } from './data.ts';
 import { usePageLinks } from './usePageLinks.ts';
 
@@ -83,6 +85,8 @@ export function FileStage({ item, version }: { item: LibraryItem; version?: stri
   const pageFrame = useRef<HTMLIFrameElement>(null);
   usePageLinks(pageFrame);
   const stopped = guard.stopped || violatedId === frameId;
+  // "Share with client" is a button in the viewer's header (ViewerShareButton); its sheet takes the stage's place while open.
+  const sheet = useShareSheet('viewer', item.id);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the file's id and version clear the line.
   useEffect(() => {
     setBlocked(false);
@@ -97,6 +101,19 @@ export function FileStage({ item, version }: { item: LibraryItem; version?: stri
     return () => document.removeEventListener('securitypolicyviolation', onViolation);
   }, [item.id, item.modified, item.view]);
 
+  if (sheet) {
+    return (
+      <div className="tray lib-stage">
+        <ShareSheet
+          item={item}
+          mode={sheet.mode}
+          place="viewer"
+          {...(sheet.documentId ? { documentId: sheet.documentId } : {})}
+          onClose={() => shareStore.closeSheet()}
+        />
+      </div>
+    );
+  }
   return (
     <>
       <div className="tray lib-stage">

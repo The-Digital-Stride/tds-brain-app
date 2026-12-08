@@ -4,6 +4,11 @@ import { useShell } from '../../shell/ShellProvider.tsx';
 import { useStore } from '../../store.tsx';
 import { ImageDetails } from '../images/ImagesPanel.tsx';
 import { linkSourceWords } from '../links/words.ts';
+import { ShareButton } from '../share/ShareButton.tsx';
+import { SharedSection } from '../share/SharedSection.tsx';
+import { ShareSheet } from '../share/ShareSheet.tsx';
+import { shareStore, useShareHost } from '../share/store.ts';
+import { liveShare } from '../share/words.ts';
 import { artifactWords, validArtifact } from '../shared/artifact-words.ts';
 import { DetailActions, focusLibrarySummary } from '../shared/parts.tsx';
 import { Thumb } from '../shared/Thumb.tsx';
@@ -22,6 +27,21 @@ interface DetailsProps {
 function DocDetails({ doc, onAsk, onOpen, onDelete }: DetailsProps & { doc: LibraryItem }) {
   const artifact = validArtifact(doc.artifact);
   const webLink = validLink(doc.link);
+  const share = useShareHost(doc, 'panel');
+  // The share sheet takes the panel's place while it is open; its Cancel or Done brings the details back.
+  if (share.sheet) {
+    return (
+      <div className="lib-detail">
+        <ShareSheet
+          item={doc}
+          mode={share.sheet.mode}
+          place="panel"
+          {...(share.sheet.documentId ? { documentId: share.sheet.documentId } : {})}
+          onClose={() => shareStore.closeSheet()}
+        />
+      </div>
+    );
+  }
   return (
     <div className="lib-detail">
       <div className="lib-preview doc-preview">
@@ -36,6 +56,12 @@ function DocDetails({ doc, onAsk, onOpen, onDelete }: DetailsProps & { doc: Libr
       <h3 className="lib-name">{doc.title}</h3>
       <p className="lib-file">{doc.name}</p>
       <DetailActions item={doc} onAsk={onAsk} onOpen={onOpen} onDelete={onDelete} />
+      {/* A file with a live share has Add someone in its Shared with client section instead. */}
+      {share.data?.shareable && !liveShare(share.data) ? (
+        <div className="lib-actions-row">
+          <ShareButton item={doc} data={share.data} place="panel" buttonRef={share.button} />
+        </div>
+      ) : null}
       {webLink ? (
         <div className="lib-actions-row">
           <a className="btn" href={webLink.url} target="_blank" rel="noopener noreferrer">
@@ -80,6 +106,7 @@ function DocDetails({ doc, onAsk, onOpen, onDelete }: DetailsProps & { doc: Libr
           <code className="terminal-cmd">{doc.path}</code>
         </dd>
       </dl>
+      <SharedSection item={doc} data={share.data} place="panel" />
     </div>
   );
 }

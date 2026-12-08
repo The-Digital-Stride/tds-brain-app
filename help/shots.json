@@ -431,5 +431,28 @@
     "crop": "section.card:has(.restricted-badge)",
     "pad": 6,
     "alt": "The project list, with a Restricted mark beside one project's title."
+  },
+  {
+    "id": "share-sheet",
+    "scene": "share-sheet",
+    "crop": ".share-sheet",
+    "callouts": [
+      {
+        "n": 1,
+        "target": ".share-sheet .share-tick"
+      },
+      {
+        "n": 2,
+        "target": ".share-sheet button[type=\"submit\"]"
+      }
+    ],
+    "alt": "The Share with client sheet filled in for a Northwind proposal, with a contact ticked, a message typed and the Send button ready."
+  },
+  {
+    "id": "share-section",
+    "scene": "share-section",
+    "crop": ".share-section",
+    "callouts": [],
+    "alt": "The Shared with client section showing a link Jo Bloggs has opened and approved, with Copy link, Send again and Switch off beside it."
   }
 ]

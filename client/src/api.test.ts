@@ -392,3 +392,111 @@ describe('api.changeProject with visibility (restricted projects, plan 2026-11-2
     expect(decision).toEqual({ action: 'allow' });
   });
 });
+
+describe('Share with client calls (plan 2026-12-07-share-with-clients)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** What the browser adds (Host, Origin, Sec-Fetch-Site, the cookie) plus what the app sends, through the real gate. */
+  async function gate(method: 'GET' | 'POST', url: string, init: RequestInit) {
+    const { checkRequest, cookieValueFor } = await import('../../server/http/security.ts');
+    const { sessionCookieName } = await import('../../shared/contract.ts');
+    const port = 3877;
+    const token = 'launch-token';
+    const sent = Object.fromEntries(
+      Object.entries(init.headers as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]),
+    );
+    return checkRequest(
+      {
+        method,
+        path: url,
+        headers: {
+          host: `127.0.0.1:${port}`,
+          origin: `http://127.0.0.1:${port}`,
+          'sec-fetch-site': 'same-origin',
+          cookie: `${sessionCookieName(port)}=${cookieValueFor(token)}`,
+          ...sent,
+        },
+      },
+      { port, launchToken: token },
+    );
+  }
+
+  const posts: [string, string, () => Promise<unknown>, unknown][] = [
+    [
+      'shareSend',
+      '/api/share/send',
+      () =>
+        api.shareSend({
+          item: 'client:acme.abc',
+          requestId: '6127dcf1-a50e-43e0-bc6d-f370942a7e48',
+          recipients: [{ email: 'sam@acme.com', name: 'Sam' }],
+          confirmedOffList: false,
+          expiryDays: 90,
+          allowResponse: true,
+        }),
+      { item: 'client:acme.abc', requestId: '6127dcf1-a50e-43e0-bc6d-f370942a7e48', expiryDays: 90 },
+    ],
+    [
+      'shareUpdate',
+      '/api/share/update',
+      () => api.shareUpdate({ item: 'i', documentId: 'd', notify: true }),
+      { item: 'i', documentId: 'd', notify: true },
+    ],
+    [
+      'shareAddRecipients',
+      '/api/share/recipients',
+      () =>
+        api.shareAddRecipients({
+          item: 'i',
+          documentId: 'd',
+          recipients: [{ email: 'a@b.co' }],
+          confirmedOffList: true,
+        }),
+      { documentId: 'd', confirmedOffList: true },
+    ],
+    [
+      'shareStop',
+      '/api/share/stop',
+      () => api.shareStop({ item: 'i', documentId: 'd' }),
+      { documentId: 'd' },
+    ],
+    [
+      'shareLinkOff',
+      '/api/share/link-off',
+      () => api.shareLinkOff({ item: 'i', linkId: 'l' }),
+      { linkId: 'l' },
+    ],
+    ['shareResend', '/api/share/resend', () => api.shareResend({ item: 'i', linkId: 'l' }), { linkId: 'l' }],
+    ['shareLinkUrl', '/api/share/link-url', () => api.shareLinkUrl({ linkId: 'l' }), { linkId: 'l' }],
+  ];
+
+  it.each(posts)(
+    '%s is a JSON POST to its route that the real request check accepts',
+    async (_n, route, call, body) => {
+      const fetchMock = vi.fn(async () => new Response('{}'));
+      vi.stubGlobal('fetch', fetchMock);
+      await call();
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toBe(route);
+      expect(init.method).toBe('POST');
+      expect(JSON.parse(String(init.body))).toMatchObject(body as object);
+      expect(await gate('POST', url, init)).toEqual({ action: 'allow' });
+    },
+  );
+
+  it('the reads are GETs with their query encoded, and pass the request check', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetchMock);
+    await api.shareState();
+    await api.shareForFile('client:acme heating.a/b');
+    await api.shareForScope('client:acme');
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+    expect(calls[0]?.[0]).toBe('/api/share/state');
+    expect(calls[1]?.[0]).toBe('/api/share/file?item=client%3Aacme%20heating.a%2Fb');
+    expect(calls[2]?.[0]).toBe('/api/share/scope?scope=client%3Aacme');
+    for (const [url, init] of calls) {
+      expect(init.method).toBe('GET');
+      expect(await gate('GET', url, init)).toEqual({ action: 'allow' });
+    }
+  });
+});

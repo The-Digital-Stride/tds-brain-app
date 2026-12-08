@@ -61,6 +61,8 @@ const VIEWPORTS: Record<string, { width: number; height: number }> = {
   'skills-drawer': { width: 1000, height: 560 },
   'files-grid': { width: 920, height: 640 },
   'files-all': { width: 1400, height: 820 },
+  'share-sheet': { width: 1200, height: 1000 },
+  'share-section': { width: 1200, height: 900 },
   'delete-chat': { width: 1000, height: 420 },
   'todo-add': { width: 1000, height: 640 },
   // Tall enough for the Files and links block and the Assigned to field under it.
@@ -371,6 +373,20 @@ async function openApp(page: Page, name: 'Files'): Promise<void> {
   await page.locator('.lib-list').first().waitFor();
 }
 
+/** Files on one client's library with a file's details open. */
+async function openSharedFile(page: Page, client: string, fileName: string): Promise<void> {
+  await openApp(page, 'Files');
+  const pick = page.getByRole('combobox', { name: 'Library' });
+  await pick.click();
+  await pick.fill(client);
+  await page
+    .getByRole('option', { name: new RegExp(`^${client}`) })
+    .first()
+    .click();
+  await page.locator(`.lib-open:has([title="${fileName}"])`).first().click();
+  await page.locator('.lib-detail .lib-file', { hasText: fileName }).waitFor();
+}
+
 async function openMyDay(page: Page): Promise<void> {
   await page.locator('button.rail-item[aria-label="My day"]').click();
   await page.locator('.myday .lib-list li button').first().waitFor();
@@ -613,6 +629,30 @@ const SCENES: Record<string, Scene> = {
       .first()
       .click();
     await page.locator('.lib-main .card').first().waitFor();
+    await sleep(300);
+  },
+
+  // Share with client: the sheet for a file that is not shared yet. The demo's Northwind proposal starts shared,
+  // so it is stopped first; Tom Reed is ticked and a short message is typed.
+  async 'share-sheet'(page) {
+    await openSharedFile(page, 'Northwind', '2026-11-proposal.html');
+    await page.getByRole('button', { name: 'Stop sharing', exact: true }).click();
+    await page.getByRole('button', { name: 'Stop sharing', exact: true }).last().click();
+    await page.getByRole('button', { name: /^Share with client/ }).click();
+    const sheet = page.locator('.share-sheet');
+    await sheet.waitFor();
+    await sheet.getByRole('checkbox', { name: /Tom Reed/ }).check();
+    await sheet
+      .getByLabel('Message (optional)')
+      .fill('Hi Tom, here is the proposal we talked about. Shout if anything needs changing.');
+    await sleep(300);
+  },
+
+  // The Shared with client section on a file Jo Bloggs has opened and approved.
+  async 'share-section'(page) {
+    await openSharedFile(page, 'Acme Heating', '2026-10-summary.pdf');
+    await page.locator('.share-section').waitFor();
+    await page.getByText('Approved by Jo Bloggs').waitFor();
     await sleep(300);
   },
 

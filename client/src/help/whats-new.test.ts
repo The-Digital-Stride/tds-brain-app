@@ -84,8 +84,8 @@ describe('parseNote and loadNotes', () => {
     };
     expect(loadNotes(files).map((n) => n.version)).toEqual(['0.40.0', '0.9.0']);
   });
-  it('bundles the 0.119.0, 0.118.0 and 0.117.0 notes, newest first', () => {
-    expect(whatsNewNotes.slice(0, 3).map((n) => n.version)).toEqual(['0.119.0', '0.118.0', '0.117.0']);
+  it('bundles the 0.120.0, 0.119.0 and 0.118.0 notes, newest first', () => {
+    expect(whatsNewNotes.slice(0, 3).map((n) => n.version)).toEqual(['0.120.0', '0.119.0', '0.118.0']);
   });
 });
 

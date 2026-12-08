@@ -21,6 +21,7 @@ import type { SkillLevelsService } from '../brain/skill-levels.ts';
 import type { CortexTimeService } from '../cortex-time/service.ts';
 import type { SessionManager } from '../engine/session-manager.ts';
 import type { PerformanceService } from '../performance/refresh.ts';
+import type { CortexShareService } from '../share/service.ts';
 import type { ClientPickTally } from '../store/client-pick-tally.ts';
 import type { UploadStaging } from '../uploads/staging.ts';
 import type { SavingsService } from '../usage/savings.ts';
@@ -307,6 +308,8 @@ export interface ServerDeps {
   time?: TimeService;
   /** Cortex Time, the menu bar app (plan 2026-12-01-cortex-time-app). Absent: its routes answer 404. */
   cortexTime?: CortexTimeService;
+  /** Share with client (plan 2026-12-07-share-with-clients). Absent: the share routes answer 404. */
+  share?: CortexShareService;
   log?: (line: string) => void;
 }
 
@@ -360,6 +363,7 @@ export function createAppServer(deps: ServerDeps): AppServer {
     savings: deps.savings,
     time: deps.time,
     cortexTime: deps.cortexTime,
+    share: deps.share,
   };
 
   const server = createServer((req, res) => {

@@ -34,6 +34,7 @@ import { syncWords } from '../shell/words.ts';
 import type { HealthCheck } from '../state/health.ts';
 import { useUpdate } from '../state/update.ts';
 import { useStore } from '../store.tsx';
+import { TIME_ROLES, TOOLBOX_ROLES } from '../time/access.ts';
 import { useDockApp } from '../useDockApp.ts';
 import { CortexTimeSetting } from './CortexTimeSetting.tsx';
 import { HealthPanel } from './HealthPanel.tsx';
@@ -224,7 +225,9 @@ export function SettingsView({ tab, checks }: SettingsViewProps) {
                 </p>
               </div>
             </div>
-            {identity.role === 'owner' || identity.role === 'scout' ? <ToolboxAddress /> : null}
+            {TOOLBOX_ROLES.includes(identity.role) ? (
+              <ToolboxAddress myDay={TIME_ROLES.includes(identity.role)} />
+            ) : null}
             {identity.role === 'owner' || identity.role === 'scout' ? <CortexTimeSetting /> : null}
           </div>
         </section>

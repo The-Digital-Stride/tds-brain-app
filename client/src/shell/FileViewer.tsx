@@ -3,6 +3,7 @@ import { ROUTES } from '../../../shared/contract.ts';
 import { validLink } from '../../../shared/links.ts';
 import { api } from '../api.ts';
 import { linkToWords } from '../apps/links/words.ts';
+import { ViewerShareButton } from '../apps/share/ShareButton.tsx';
 import { artifactWords, validArtifact } from '../apps/shared/artifact-words.ts';
 import { DeleteButton } from '../apps/shared/parts.tsx';
 import { openLibraryItem } from '../apps/shared/search.ts';
@@ -189,6 +190,7 @@ export function FileViewer() {
                 <span className="visually-hidden"> (opens in a new tab)</span>
               </a>
             ) : null}
+            <ViewerShareButton item={item} />
             <a
               className="btn"
               href={ROUTES.libraryFile(item.id)}

@@ -4,6 +4,7 @@ import { Icon } from '../../shell/Icon.tsx';
 import { IMAGES } from '../images/kind.tsx';
 import { LINKS } from '../links/kind.tsx';
 import { linkToWords } from '../links/words.ts';
+import { ShareMark } from '../share/ShareMark.tsx';
 import { validArtifact } from '../shared/artifact-words.ts';
 import { DateCell } from '../shared/DateCell.tsx';
 import type { ItemProps, KindSpec } from '../shared/LibraryBrowser.tsx';
@@ -68,6 +69,7 @@ function Tile(p: ItemProps) {
           <span className="line-meta">
             <TypeWord ext={doc.ext} />
             {metaWords(p)}
+            <ShareMark item={doc} />
           </span>
         </span>
       </button>
@@ -104,6 +106,7 @@ function Row(p: ItemProps) {
           <span className="line-meta">
             <TypeWord ext={doc.ext} />
             {metaWords(p)}
+            <ShareMark item={doc} />
           </span>
         </span>
         <DateCell modified={doc.modified} />

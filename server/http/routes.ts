@@ -220,6 +220,7 @@ import {
   type SessionManager,
 } from '../engine/session-manager.ts';
 import type { PerformanceService } from '../performance/refresh.ts';
+import type { CortexShareService } from '../share/service.ts';
 import { FOLDED_SECTIONS_MAX, isGroupNameList } from '../store/app-store.ts';
 import { type ClientPickTally, guessOutcome } from '../store/client-pick-tally.ts';
 import { isPageKey } from '../store/page-copies.ts';
@@ -240,6 +241,7 @@ import {
   PDF_CSP,
   sessionSetCookie,
 } from './security.ts';
+import { shareRoute } from './share-routes.ts';
 import { type AppEventHub, openStream } from './stream.ts';
 import { timeRoute } from './time-routes.ts';
 
@@ -317,6 +319,8 @@ export interface RouteContext {
   time?: TimeService;
   /** Cortex Time, the menu bar app (plan 2026-12-01-cortex-time-app): the `/api/cortex-time` routes. Absent: those routes answer 404. */
   cortexTime?: CortexTimeService;
+  /** Share with client (plan 2026-12-07-share-with-clients): the `/api/share/*` routes. Absent: those routes answer 404. */
+  share?: CortexShareService;
 }
 
 export class HttpError extends Error {
@@ -345,6 +349,14 @@ const STATUS: Record<ApiErrorCode, number> = {
   'engine-missing': 503,
   'brain-missing': 503,
   internal: 500,
+  // Share with client: the share routes always give their own status; these are the usual ones.
+  'share-not-ready': 409,
+  'share-not-shareable': 400,
+  'share-off-list': 400,
+  'share-file-changed': 409,
+  'share-upload-failed': 502,
+  'share-refused': 400,
+  'share-rate-limited': 429,
 };
 
 export function statusFor(code: ApiErrorCode): number {
@@ -3439,6 +3451,8 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: R
   if (await routeAds(req, res, url, ctx)) return;
 
   if (path.startsWith('/api/time/') && (await timeRoute(req, res, url, ctx))) return;
+
+  if (path.startsWith('/api/share/') && (await shareRoute(req, res, url, ctx))) return;
 
   if (path.startsWith('/api/cortex-time') && (await cortexTimeRoute(req, res, url, ctx))) return;
 

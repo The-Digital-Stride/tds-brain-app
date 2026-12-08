@@ -3,7 +3,7 @@
  * O11; the wire is PART 1 of shared/share-contract.ts). Server-side only: the token never leaves this process.
  *
  * Same rules as server/time/toolbox-client.ts, whose helpers are private to it, so the few lines are copied:
- * `redirect: 'error'`, a 10 s timeout, a 2 MB cap on the answer (read from the stream), `Accept: application/json`,
+ * `redirect: 'error'`, a timeout (30 s, or 65 s for the slow calls below), a 2 MB cap on the answer (read from the stream), `Accept: application/json`,
  * no cookies, `Authorization: Bearer` from the `TokenStore`. A 401 marks the connection lost (the same handling as
  * My day); every other failure leaves it alone.
  *
@@ -35,7 +35,18 @@ import {
 } from '../../shared/share-contract.ts';
 import type { TokenStore } from '../../shared/time-contract.ts';
 
-export const SHARE_TIMEOUT_MS = 10_000;
+/**
+ * How long an ordinary call may take. Ten seconds was too short: a Toolbox function that has only just
+ * started spends about ten seconds on set-up before it answers (seen live, 2026-12-08), and Cortex then
+ * said "couldn't be reached" for a send Toolbox had in fact finished.
+ */
+export const SHARE_TIMEOUT_MS = 30_000;
+/**
+ * For the calls where Toolbox checks the stored file or sends emails before it answers (send, a new
+ * version made ready, add someone, send again). Toolbox gives those routes 60 s; this is just past it,
+ * so Toolbox's own answer always arrives first.
+ */
+export const SHARE_SLOW_TIMEOUT_MS = 65_000;
 export const SHARE_MAX_ANSWER_BYTES = 2 * 1024 * 1024;
 
 /** The most documents a list answer may hold; more is read as a broken answer. */
@@ -359,7 +370,8 @@ async function readCapped(res: Response, max: number): Promise<string | null> {
 
 export function createShareClient(deps: ShareClientDeps): ShareClient {
   const doFetch = deps.fetch ?? fetch;
-  const timeoutMs = deps.timeoutMs ?? SHARE_TIMEOUT_MS;
+  const timeoutFor = (slow: boolean): number =>
+    deps.timeoutMs ?? (slow ? SHARE_SLOW_TIMEOUT_MS : SHARE_TIMEOUT_MS);
   const maxBytes = deps.maxBytes ?? SHARE_MAX_ANSWER_BYTES;
   const log = deps.log ?? (() => {});
 
@@ -372,7 +384,13 @@ export function createShareClient(deps: ShareClientDeps): ShareClient {
   }
 
   /** An authenticated call with the stored token; a 401 marks the connection lost. */
-  async function authed(name: string, method: 'GET' | 'POST', path: string, body?: unknown): Promise<Answer> {
+  async function authed(
+    name: string,
+    method: 'GET' | 'POST',
+    path: string,
+    body: unknown,
+    slow: boolean,
+  ): Promise<Answer> {
     const origin = deps.origin();
     if (origin === null) return { ok: false, kind: 'lost' };
     let token: string | null;
@@ -398,7 +416,7 @@ export function createShareClient(deps: ShareClientDeps): ShareClient {
         body: body === undefined ? undefined : JSON.stringify(body),
         redirect: 'error',
         credentials: 'omit',
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(timeoutFor(slow)),
       });
       status = res.status;
       const text = await readCapped(res, maxBytes);
@@ -430,8 +448,9 @@ export function createShareClient(deps: ShareClientDeps): ShareClient {
     path: string,
     check: (v: unknown) => T | null,
     body?: unknown,
+    slow = false,
   ): Promise<ShareCall<T>> {
-    const answer = await authed(name, method, path, body);
+    const answer = await authed(name, method, path, body, slow);
     if (!('answered' in answer)) return answer;
     if (answer.status !== 200 && answer.status !== 201) return shareFailure(answer.status, answer.body);
     const value = check(answer.body);
@@ -448,14 +467,15 @@ export function createShareClient(deps: ShareClientDeps): ShareClient {
       call('list', 'GET', `${SHARE_PATHS.documents}?client=${encodeURIComponent(slug)}`, listAnswer),
     document: (id) => call('document', 'GET', SHARE_PATHS.document(id), documentWire),
     create: (body) => call('create', 'POST', SHARE_PATHS.documents, createAnswer, body),
-    send: (id, body) => call('send', 'POST', SHARE_PATHS.send(id), sendAnswer, body),
+    send: (id, body) => call('send', 'POST', SHARE_PATHS.send(id), sendAnswer, body, true),
     newVersion: (id, body) => call('new-version', 'POST', SHARE_PATHS.versions(id), createAnswer, body),
     versionReady: (id, version, body) =>
-      call('version-ready', 'POST', SHARE_PATHS.versionReady(id, version), documentWire, body),
-    addRecipients: (id, body) => call('add-recipients', 'POST', SHARE_PATHS.recipients(id), sendAnswer, body),
+      call('version-ready', 'POST', SHARE_PATHS.versionReady(id, version), documentWire, body, true),
+    addRecipients: (id, body) =>
+      call('add-recipients', 'POST', SHARE_PATHS.recipients(id), sendAnswer, body, true),
     stop: (id) => call('stop', 'POST', SHARE_PATHS.stop(id), documentWire, {}),
     linkOff: (id) => call('link-off', 'POST', SHARE_PATHS.linkOff(id), documentWire, {}),
-    linkResend: (id) => call('link-resend', 'POST', SHARE_PATHS.linkResend(id), sendAnswer, {}),
+    linkResend: (id) => call('link-resend', 'POST', SHARE_PATHS.linkResend(id), sendAnswer, {}, true),
     linkUrl: (id) => call('link-url', 'POST', SHARE_PATHS.linkUrl(id), linkUrlAnswer, {}),
   };
 }

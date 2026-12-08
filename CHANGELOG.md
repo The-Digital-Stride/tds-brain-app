@@ -2,6 +2,10 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here; for a pull request merged on GitHub, the Release workflow (`.github/workflows/release.yml`) does the same through a small release PR. See `scripts/bump-version.ts`.
 
+## v0.120.1 — 2026-12-08
+
+- **fix**: wait long enough for Toolbox to answer a send
+
 ## v0.120.0 — 2026-12-08
 
 - **feat**: share a file with a client through Toolbox

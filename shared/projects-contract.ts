@@ -86,7 +86,7 @@ export type ProjectKind = 'one-off' | 'ongoing';
 export type ProjectStatus = 'planned' | 'active' | 'on-hold' | 'done';
 export type Light = 'green' | 'amber' | 'red';
 /** Mirrors Monday's TDS Projects "Type" column. More may be added; readers keep unknown values as text. */
-export type ProjectService = 'ppc' | 'seo' | 'social-email' | 'hosting';
+export type ProjectService = 'ppc' | 'seo' | 'social-email' | 'hosting' | 'website-development';
 
 export const PROJECT_TITLE_MAX = 120;
 export const PROJECT_BRIEF_MAX = 20_000;

@@ -3,7 +3,7 @@
  * 49 and 61). Exactly two places are ever allowed, checked before any request:
  *   - origin `https://vercel.com` with a path starting `/api/blob/` (a presigned put on the private Blob store), or
  *   - the connected Toolbox origin with a path starting `/api/share/uploads/` (its disk driver, never in production).
- * Redirects are refused, the call has its own five-minute timeout (the JSON calls' 10 s is too short for 25 MB on
+ * Redirects are refused, the call has its own five-minute timeout (the JSON calls' limit is too short for 25 MB on
  * home broadband), only the target's own headers are sent, and the bearer token goes to the Toolbox origin only,
  * never to vercel.com. Never logs the address (a presigned URL is a secret) or the bytes.
  */

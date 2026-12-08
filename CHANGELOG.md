@@ -2,6 +2,11 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here; for a pull request merged on GitHub, the Release workflow (`.github/workflows/release.yml`) does the same through a small release PR. See `scripts/bump-version.ts`.
 
+## v0.121.1 — 2026-12-08
+
+- **fix**: show that a share is on its way
+- **fix**: say the ring and line show a share is working
+
 ## v0.121.0 — 2026-12-08
 
 - **feat**: pictures of web pages, and HTML uploads

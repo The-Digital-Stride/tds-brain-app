@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CortexShareForFile } from '../../../../shared/share-contract.ts';
 import { doc, forFile, libraryItem, link } from './testing.ts';
@@ -272,6 +272,58 @@ describe('ShareSheet: the form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(api.shareSend).toHaveBeenCalledTimes(2));
     expect(api.shareSend.mock.calls[1]?.[0].requestId).not.toBe(api.shareSend.mock.calls[0]?.[0].requestId);
+  });
+
+  it('while sending: a ring and a status line show, the fields are locked, and focus stays on the button', async () => {
+    let finish: (answer: CortexShareForFile) => void = () => {};
+    api.shareSend.mockReturnValue(new Promise<CortexShareForFile>((resolve) => (finish = resolve)));
+    await open(forFile());
+    const fields = document.querySelector('.share-fields') as HTMLElement;
+    expect(fields.hasAttribute('inert')).toBe(false);
+    expect(screen.queryByText('Preparing the file and emailing the link.')).toBeNull();
+    const tick = screen.getByRole('checkbox', { name: /Sam Jones/ });
+    fireEvent.click(tick);
+    tick.focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const sending = await screen.findByRole('button', { name: 'Sending' });
+    expect(sending.getAttribute('aria-disabled')).toBe('true');
+    expect(sending.querySelector('.spinner')).toBeTruthy();
+    expect(document.activeElement).toBe(sending);
+    expect(
+      screen.getByText('Preparing the file and emailing the link.').closest('[role="status"]'),
+    ).toBeTruthy();
+    expect(fields.hasAttribute('inert')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Cancel' }).getAttribute('aria-disabled')).toBe('true');
+    await act(async () => finish(sentAnswer()));
+    expect(await screen.findByRole('heading', { name: 'Sent' })).toBeTruthy();
+    expect(screen.queryByText('Preparing the file and emailing the link.')).toBeNull();
+  });
+
+  it('a send that fails unlocks the fields and takes the status line away', async () => {
+    api.shareSend.mockRejectedValue(new Error('Toolbox said no.'));
+    await open(forFile());
+    fireEvent.click(screen.getByRole('checkbox', { name: /Sam Jones/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Toolbox said no.')).toBeTruthy();
+    expect((document.querySelector('.share-fields') as HTMLElement).hasAttribute('inert')).toBe(false);
+    expect(screen.queryByText('Preparing the file and emailing the link.')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Send' }).querySelector('.spinner')).toBeNull();
+  });
+
+  it('adding someone says only that it is emailing the link', async () => {
+    api.shareAddRecipients.mockReturnValue(new Promise(() => {}));
+    await open(
+      forFile({
+        shares: [
+          doc({ links: [link({ id: 'l9', recipient: { email: 'old@acme.com', name: 'Old Hand' } })] }),
+        ],
+      }),
+      'add',
+      'd1',
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: /Sam Jones/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Emailing the link.')).toBeTruthy();
   });
 
   it('after sending: Sent, each person with their email state, and Copy link asks only when pressed', async () => {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CortexShareForFile } from '../../../../shared/share-contract.ts';
 import { doc, forFile, libraryItem, link } from './testing.ts';
@@ -91,6 +91,40 @@ describe('SharedSection', () => {
     fireEvent.click(screen.getByRole('button', { name: /Send again: Sam Jones/ }));
     await waitFor(() => expect(api.shareResend).toHaveBeenCalledWith({ item: item.id, linkId: 'l1' }));
     expect(await screen.findByText('Email sent again to Sam Jones.')).toBeTruthy();
+  });
+
+  it('Send again shows a ring and "Sending again" until Toolbox answers', async () => {
+    let finish: (answer: CortexShareForFile) => void = () => {};
+    api.shareResend.mockReturnValue(new Promise<CortexShareForFile>((resolve) => (finish = resolve)));
+    show(forFile({ shares: [doc()] }));
+    fireEvent.click(screen.getByRole('button', { name: /Send again: Sam Jones/ }));
+    const busy = await screen.findByRole('button', { name: /Sending again: Sam Jones/ });
+    expect(busy.getAttribute('aria-disabled')).toBe('true');
+    expect(busy.querySelector('.spinner[aria-hidden="true"]')).toBeTruthy();
+    await act(async () => finish(forFile({ shares: [doc()] })));
+    expect(
+      screen.getByRole('button', { name: /Send again: Sam Jones/ }).querySelector('.spinner'),
+    ).toBeNull();
+  });
+
+  it('Stop sharing and Switch off show a ring and an "-ing" label while they work', async () => {
+    api.shareStop.mockReturnValue(new Promise(() => {}));
+    show(forFile({ shares: [doc()] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop sharing' }));
+    const ask = screen.getByRole('group', { name: 'Stop sharing' });
+    fireEvent.click(within(ask).getByRole('button', { name: 'Stop sharing' }));
+    const stopping = await within(ask).findByRole('button', { name: 'Stopping' });
+    expect(stopping.querySelector('.spinner')).toBeTruthy();
+    expect(stopping.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('Update shared copy shows a ring, "Updating" and a status line while it works', async () => {
+    api.shareUpdate.mockReturnValue(new Promise(() => {}));
+    show(forFile({ changedSinceShared: true, shares: [doc()] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Update shared copy' }));
+    const updating = await screen.findByRole('button', { name: 'Updating' });
+    expect(updating.querySelector('.spinner')).toBeTruthy();
+    expect(screen.getByText('Updating the shared copy.').closest('[role="status"]')).toBeTruthy();
   });
 
   it('a switched-off link says so and has no actions', () => {

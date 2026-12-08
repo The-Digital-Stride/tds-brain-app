@@ -103,4 +103,20 @@ describe('Confirm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save for later' }));
     expect(onChoose).not.toHaveBeenCalled();
   });
+
+  it('while busy, the action can show a ring and its own "-ing" label', () => {
+    setup({ busy: true, busyAction: 'Deleting' });
+    const action = screen.getByRole('button', { name: 'Deleting' });
+    expect(action.getAttribute('aria-disabled')).toBe('true');
+    expect(action.querySelector('.spinner[aria-hidden="true"]')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Delete project' })).toBeNull();
+  });
+
+  it('the busy label is not used when nothing is busy, or when none is given', () => {
+    setup({ busyAction: 'Deleting' });
+    expect(screen.getByRole('button', { name: 'Delete project' }).querySelector('.spinner')).toBeNull();
+    cleanup();
+    setup({ busy: true });
+    expect(screen.getByRole('button', { name: 'Delete project' }).querySelector('.spinner')).toBeNull();
+  });
 });

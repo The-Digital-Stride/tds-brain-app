@@ -20,6 +20,7 @@ import { useKeepFocus } from '../projects/useKeepFocus.ts';
 import '../../styles/share.css';
 import { CopyLinkButton } from './CopyLink.tsx';
 import { type SharePlace, shareStore, useShareFile } from './store.ts';
+import { Spin, WaitLine } from './Waiting.tsx';
 import { cleanTitle, SHARE_WORDS, summaryLine, whoWords } from './words.ts';
 
 /** One good-enough check; Toolbox checks the address again, strictly. */
@@ -225,6 +226,7 @@ function ShareForm({ item, data, mode, documentId, place, onClose }: FormProps) 
   const sureRef = useRef<HTMLInputElement>(null);
   const addrRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
+  const sendRef = useRef<HTMLButtonElement>(null);
   // Made when the sheet opens; kept while the same request is retried (see submit).
   const requestId = useRef<string>(crypto.randomUUID());
   const lastTry = useRef<{ key: string; id: string } | null>(null);
@@ -316,6 +318,8 @@ function ShareForm({ item, data, mode, documentId, place, onClose }: FormProps) 
     const key = JSON.stringify([adding, base, sentTitle, expiry, allowResponse]);
     if (lastTry.current?.key !== key)
       lastTry.current = { key, id: lastTry.current ? crypto.randomUUID() : requestId.current };
+    // The fields lock while this runs: move focus to the button first, so it is never left inside a locked field.
+    sendRef.current?.focus();
     setBusy(true);
     try {
       const answer = adding
@@ -401,187 +405,189 @@ function ShareForm({ item, data, mode, documentId, place, onClose }: FormProps) 
               {SHARE_WORDS.changed} {SHARE_WORDS.changedInViewer}
             </p>
           ) : null}
-          {adding ? null : (
-            <div className="form-field">
-              <label htmlFor={`${id}-title`}>{SHARE_WORDS.titleLabel}</label>
-              <input
-                ref={titleRef}
-                id={`${id}-title`}
-                className="field"
-                type="text"
-                autoComplete="off"
-                maxLength={SHARE_LIMITS.titleMax}
-                value={docTitle}
-                aria-invalid={titleError ? true : undefined}
-                aria-describedby={`${titleError ? `${id}-title-err ` : ''}${id}-title-hint`}
-                onChange={(e) => {
-                  setDocTitle(e.target.value);
-                  if (titleError) setTitleError('');
-                }}
-              />
-              <p className="hint" id={`${id}-title-hint`}>
-                {SHARE_WORDS.titleHint}
-              </p>
-              {titleError ? (
-                <p className="error" id={`${id}-title-err`} role="alert">
-                  {titleError}
+          <div className="share-fields" inert={busy}>
+            {adding ? null : (
+              <div className="form-field">
+                <label htmlFor={`${id}-title`}>{SHARE_WORDS.titleLabel}</label>
+                <input
+                  ref={titleRef}
+                  id={`${id}-title`}
+                  className="field"
+                  type="text"
+                  autoComplete="off"
+                  maxLength={SHARE_LIMITS.titleMax}
+                  value={docTitle}
+                  aria-invalid={titleError ? true : undefined}
+                  aria-describedby={`${titleError ? `${id}-title-err ` : ''}${id}-title-hint`}
+                  onChange={(e) => {
+                    setDocTitle(e.target.value);
+                    if (titleError) setTitleError('');
+                  }}
+                />
+                <p className="hint" id={`${id}-title-hint`}>
+                  {SHARE_WORDS.titleHint}
                 </p>
-              ) : null}
+                {titleError ? (
+                  <p className="error" id={`${id}-title-err`} role="alert">
+                    {titleError}
+                  </p>
+                ) : null}
+              </div>
+            )}
+            <fieldset className="share-who-set">
+              <legend className="label">{SHARE_WORDS.who}</legend>
+              {contacts.length === 0 ? <p className="hint">{SHARE_WORDS.noContacts}</p> : null}
+              {contacts.map((c) => {
+                const had = hasLink(c.email);
+                return (
+                  <label key={c.email} className="share-tick">
+                    <input
+                      type="checkbox"
+                      className="tick"
+                      checked={had || ticked.some((t) => same(t, c.email))}
+                      disabled={had}
+                      onChange={() => toggle(c.email)}
+                    />
+                    <span className="share-who">
+                      <span className="share-name">{whoWords(c)}</span>
+                      {c.name ? <span className="hint">{c.email}</span> : null}
+                      {c.main ? <span className="hint">{SHARE_WORDS.mainContact}</span> : null}
+                      {had ? <span className="hint">{SHARE_WORDS.alreadyHas}</span> : null}
+                    </span>
+                  </label>
+                );
+              })}
+              {extras.map((x) => (
+                <div key={x.email} className="share-tick">
+                  <span className="share-who">
+                    <span className="share-name">{whoWords({ name: x.name ?? null, email: x.email })}</span>
+                    {x.name ? <span className="hint">{x.email}</span> : null}
+                  </span>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={SHARE_WORDS.removeAddress(x.email)}
+                    onClick={() => setExtras((list) => list.filter((e) => e.email !== x.email))}
+                  >
+                    <Icon name="close" size={16} />
+                  </button>
+                </div>
+              ))}
+            </fieldset>
+            <fieldset className="share-add" aria-label={SHARE_WORDS.addGroup}>
+              <div className="form-field">
+                <label htmlFor={`${id}-addr`}>{SHARE_WORDS.addressLabel}</label>
+                <input
+                  ref={addrRef}
+                  id={`${id}-addr`}
+                  className="field"
+                  type="email"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={addr}
+                  aria-invalid={addrError ? true : undefined}
+                  aria-describedby={addrError ? `${id}-addr-err` : undefined}
+                  onChange={(e) => {
+                    setAddr(e.target.value);
+                    if (addrError) setAddrError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addAddress();
+                    }
+                  }}
+                />
+                {addrError ? (
+                  <p className="error" id={`${id}-addr-err`} role="alert">
+                    {addrError}
+                  </p>
+                ) : null}
+              </div>
+              <div className="form-field">
+                <label htmlFor={`${id}-name`}>{SHARE_WORDS.nameLabel}</label>
+                <input
+                  id={`${id}-name`}
+                  className="field"
+                  type="text"
+                  autoComplete="off"
+                  maxLength={SHARE_LIMITS.recipientNameMax}
+                  value={addrName}
+                  onChange={(e) => setAddrName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      addAddress();
+                    }
+                  }}
+                />
+              </div>
+              <button type="button" className="btn" onClick={addAddress}>
+                {SHARE_WORDS.addAddress}
+              </button>
+            </fieldset>
+            {offList.length > 0 ? (
+              <label className="share-tick">
+                <input
+                  ref={sureRef}
+                  type="checkbox"
+                  className="tick"
+                  checked={sure}
+                  onChange={(e) => {
+                    setSure(e.target.checked);
+                    setError('');
+                  }}
+                />
+                <span>{SHARE_WORDS.rightPerson(client)}</span>
+              </label>
+            ) : null}
+            <div className="form-field">
+              <label htmlFor={`${id}-message`}>{SHARE_WORDS.message}</label>
+              <textarea
+                id={`${id}-message`}
+                className="field"
+                rows={3}
+                maxLength={SHARE_LIMITS.messageMax}
+                value={message}
+                aria-describedby={`${id}-message-hint`}
+                onChange={(e) => setMessage(e.target.value)}
+              />
+              <p className="hint" id={`${id}-message-hint`}>
+                {SHARE_WORDS.messageHint}
+                {count >= SHARE_LIMITS.messageMax * 0.8
+                  ? ` ${SHARE_WORDS.messageCount(count, SHARE_LIMITS.messageMax)}`
+                  : ''}
+              </p>
             </div>
-          )}
-          <fieldset className="share-who-set">
-            <legend className="label">{SHARE_WORDS.who}</legend>
-            {contacts.length === 0 ? <p className="hint">{SHARE_WORDS.noContacts}</p> : null}
-            {contacts.map((c) => {
-              const had = hasLink(c.email);
-              return (
-                <label key={c.email} className="share-tick">
+            {adding ? null : (
+              <>
+                <div className="form-field">
+                  <label htmlFor={`${id}-expiry`}>{SHARE_WORDS.expiry}</label>
+                  <select
+                    id={`${id}-expiry`}
+                    className="field"
+                    value={expiry}
+                    onChange={(e) => setExpiry(Number(e.target.value) as ShareExpiryDays)}
+                  >
+                    {SHARE_EXPIRY_DAYS.map((d) => (
+                      <option key={d} value={d}>
+                        {SHARE_WORDS.expiryDays(d)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <label className="share-tick">
                   <input
                     type="checkbox"
                     className="tick"
-                    checked={had || ticked.some((t) => same(t, c.email))}
-                    disabled={had}
-                    onChange={() => toggle(c.email)}
+                    checked={allowResponse}
+                    onChange={(e) => setAllowResponse(e.target.checked)}
                   />
-                  <span className="share-who">
-                    <span className="share-name">{whoWords(c)}</span>
-                    {c.name ? <span className="hint">{c.email}</span> : null}
-                    {c.main ? <span className="hint">{SHARE_WORDS.mainContact}</span> : null}
-                    {had ? <span className="hint">{SHARE_WORDS.alreadyHas}</span> : null}
-                  </span>
+                  <span>{SHARE_WORDS.allowResponse}</span>
                 </label>
-              );
-            })}
-            {extras.map((x) => (
-              <div key={x.email} className="share-tick">
-                <span className="share-who">
-                  <span className="share-name">{whoWords({ name: x.name ?? null, email: x.email })}</span>
-                  {x.name ? <span className="hint">{x.email}</span> : null}
-                </span>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label={SHARE_WORDS.removeAddress(x.email)}
-                  onClick={() => setExtras((list) => list.filter((e) => e.email !== x.email))}
-                >
-                  <Icon name="close" size={16} />
-                </button>
-              </div>
-            ))}
-          </fieldset>
-          <fieldset className="share-add" aria-label={SHARE_WORDS.addGroup}>
-            <div className="form-field">
-              <label htmlFor={`${id}-addr`}>{SHARE_WORDS.addressLabel}</label>
-              <input
-                ref={addrRef}
-                id={`${id}-addr`}
-                className="field"
-                type="email"
-                autoComplete="off"
-                spellCheck={false}
-                value={addr}
-                aria-invalid={addrError ? true : undefined}
-                aria-describedby={addrError ? `${id}-addr-err` : undefined}
-                onChange={(e) => {
-                  setAddr(e.target.value);
-                  if (addrError) setAddrError('');
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addAddress();
-                  }
-                }}
-              />
-              {addrError ? (
-                <p className="error" id={`${id}-addr-err`} role="alert">
-                  {addrError}
-                </p>
-              ) : null}
-            </div>
-            <div className="form-field">
-              <label htmlFor={`${id}-name`}>{SHARE_WORDS.nameLabel}</label>
-              <input
-                id={`${id}-name`}
-                className="field"
-                type="text"
-                autoComplete="off"
-                maxLength={SHARE_LIMITS.recipientNameMax}
-                value={addrName}
-                onChange={(e) => setAddrName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addAddress();
-                  }
-                }}
-              />
-            </div>
-            <button type="button" className="btn" onClick={addAddress}>
-              {SHARE_WORDS.addAddress}
-            </button>
-          </fieldset>
-          {offList.length > 0 ? (
-            <label className="share-tick">
-              <input
-                ref={sureRef}
-                type="checkbox"
-                className="tick"
-                checked={sure}
-                onChange={(e) => {
-                  setSure(e.target.checked);
-                  setError('');
-                }}
-              />
-              <span>{SHARE_WORDS.rightPerson(client)}</span>
-            </label>
-          ) : null}
-          <div className="form-field">
-            <label htmlFor={`${id}-message`}>{SHARE_WORDS.message}</label>
-            <textarea
-              id={`${id}-message`}
-              className="field"
-              rows={3}
-              maxLength={SHARE_LIMITS.messageMax}
-              value={message}
-              aria-describedby={`${id}-message-hint`}
-              onChange={(e) => setMessage(e.target.value)}
-            />
-            <p className="hint" id={`${id}-message-hint`}>
-              {SHARE_WORDS.messageHint}
-              {count >= SHARE_LIMITS.messageMax * 0.8
-                ? ` ${SHARE_WORDS.messageCount(count, SHARE_LIMITS.messageMax)}`
-                : ''}
-            </p>
+              </>
+            )}
           </div>
-          {adding ? null : (
-            <>
-              <div className="form-field">
-                <label htmlFor={`${id}-expiry`}>{SHARE_WORDS.expiry}</label>
-                <select
-                  id={`${id}-expiry`}
-                  className="field"
-                  value={expiry}
-                  onChange={(e) => setExpiry(Number(e.target.value) as ShareExpiryDays)}
-                >
-                  {SHARE_EXPIRY_DAYS.map((d) => (
-                    <option key={d} value={d}>
-                      {SHARE_WORDS.expiryDays(d)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <label className="share-tick">
-                <input
-                  type="checkbox"
-                  className="tick"
-                  checked={allowResponse}
-                  onChange={(e) => setAllowResponse(e.target.checked)}
-                />
-                <span>{SHARE_WORDS.allowResponse}</span>
-              </label>
-            </>
-          )}
           {summary ? <p className="note share-summary">{summary}</p> : null}
           {error ? (
             <p className="error" role="alert">
@@ -589,13 +595,21 @@ function ShareForm({ item, data, mode, documentId, place, onClose }: FormProps) 
             </p>
           ) : null}
           <div className="share-buttons">
-            <button type="submit" className="btn" data-variant="primary" aria-disabled={busy || undefined}>
+            <button
+              ref={sendRef}
+              type="submit"
+              className="btn"
+              data-variant="primary"
+              aria-disabled={busy || undefined}
+            >
+              {busy ? <Spin /> : null}
               {busy ? SHARE_WORDS.sending : SHARE_WORDS.send}
             </button>
             <button type="button" className="btn" aria-disabled={busy || undefined} onClick={cancel}>
               {SHARE_WORDS.cancel}
             </button>
           </div>
+          <WaitLine busy={busy} first={adding ? SHARE_WORDS.waitAdd : SHARE_WORDS.waitSend} />
         </>
       )}
     </form>

@@ -45,7 +45,7 @@ Every stylesheet is wrapped in one cascade layer. The order is declared once, at
 | Layer | What goes in it | Files |
 |---|---|---|
 | `tokens` | custom properties only | `tokens.css` |
-| `primitives` | one element each: type, buttons, fields, ticks, `.seg`, `.fold`, `.line`; and the small shared pieces `.tray`, `.card-head`, `.kv`, `.spinner`, `.link-btn` | `base.css`, `primitives.css` |
+| `primitives` | one element each: type, buttons, fields, ticks, `.seg`, `.fold`, `.line`; and the small shared pieces `.tray`, `.card-head`, `.kv`, `.spinner` (`data-size="small"` inside a busy button or beside a line of text), `.link-btn` | `base.css`, `primitives.css` |
 | `patterns` | composed pieces that exist once: notice, dot, form field, popover, menu row, stat, panel head, confirm, the Setting row, the library parts the eager shell draws | `patterns.css`, `library-shared.css` |
 | `features` | one screen or area: shell, drawers, sections (Workbench rows and tool tabs), Home, palette, search-select, chat, Settings, viewer, task panel, help, guide, tour, the library, Files, Projects | `shell.css`, `drawers.css`, `sections.css`, `home.css`, `customise-home.css`, `palette.css`, `search-select.css`, `chat.css`, `settings.css`, `viewer.css`, `todo-panel.css`, `help.css`, `guide.css`, `tour.css`, `apps/shared/library.css`, `apps/images/images.css`, `apps/documents/documents.css` (Files), `projects.css` |
 | `tools` | a tool's own look (lazy) | `ad-manager.css`, `command.css`, `summary.css` |
@@ -120,7 +120,7 @@ Each piece below exists once; tools compose it and never restyle it. Built in th
 | Need | Use | Not |
 |---|---|---|
 | Warning, error, info or success box | `.notice` with `data-level="info\|warn\|error\|ok"` and `data-shape="box\|strip"` (`patterns.css`). A box is a 10px-radius card line; a strip is a full-width band (`--sheet-gutter` inset, bottom hairline). Buttons placed in it go to the end of the line; wrap two in `.notice-actions`. Error and warn use `--danger` / `--amber-*` on their washes. The rules need `data-shape`, so the old chat `.notice` is unaffected | `.proj-banner`, `.error-banner`, `.update-banner`, `.offline-banner`, `.health-summary`, `.am-line`, `.home-skill`; `data-level="warning"` (it is `warn`) |
-| "Are you sure?" strip | `Confirm` (`shell/Confirm.tsx`): `label`, `text`, `action`, optional `safe` (default "Cancel"; "Keep editing" or "Keep chat" when protecting work), `variant`, `busy`. The safe option has focus, Esc picks it, busy uses `aria-disabled`. Class `confirm` | a hand-written confirm strip, `.todo-ask`, `.proj-ask`, `.am-confirm` |
+| "Are you sure?" strip | `Confirm` (`shell/Confirm.tsx`): `label`, `text`, `action`, optional `safe` (default "Cancel"; "Keep editing" or "Keep chat" when protecting work), `variant`, `busy`, optional `busyAction` (the action's label while busy, such as "Stopping", shown with the small ring). The safe option has focus, Esc picks it, busy uses `aria-disabled`. Class `confirm` | a hand-written confirm strip, `.todo-ask`, `.proj-ask`, `.am-confirm` |
 | Status dot | `.dot` with `data-state="ok\|warn\|bad\|idle\|working\|asking"` (colours `--state-*`, each 3:1 or better on white). **Always beside a visible word**, or inside a labelled control whose name says it (a Settings tab's dot: "Health, 1 thing needs attention"). Red is `bad` only: running work is `working` (blue), never red | `.attn-dot`, `.health-dot`, `.cc-dot`; red for "running" (`--attn-working-edge` now points at the working blue) |
 | Badge tones | `.badge` with `data-tone`: none (blue wash), `ok`, `bad`, `muted` (white with a hairline edge and soft ink: the file type badge) and amber for `waiting`, `draft` and `warn` ("needs attention soon", such as Overdue in a project's Coming up). Reuse a tone; never a one-off chip colour | `.chip.proj-overdue` (2026-11-23, replaced by `warn`) |
 | Form field | `.form-field` (label above, 4px gap) holding a `.label`, the control (`.field`, `textarea.field`), then `.hint` (12px, iron) and `.error` (12px, danger). Mark a bad control `aria-invalid="true"` (danger border) and link its message with `aria-describedby`. `:disabled` is styled once | `.todo-field`, `.proj-field`, `.am-field`, `.note-field` |
@@ -303,6 +303,11 @@ named here or it isn't one.
     "The proposal drawer"), and its "Discard your changes?" strip sits under that band, above the scrolling proposal.
 12. **Busy** buttons are `aria-disabled`, never `disabled`, so focus never drops to the page. A control with
     nothing to act on yet may be `disabled` (Send while the box is empty); a busy control never is.
+    A press that can take seconds (anything that waits on Toolbox) also shows the small ring in the button,
+    `<span class="spinner" data-size="small" aria-hidden="true">`, with an "-ing" label ("Sending"). A wait
+    that can take many seconds adds a `role="status"` line whose words change with time and never name a step
+    the app cannot see (Share with client's `WaitLine`, `apps/share/Waiting.tsx`). Under reduced motion the
+    ring is still and the words carry the signal.
 
 ### Words
 

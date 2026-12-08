@@ -9,6 +9,7 @@ export function Confirm({
   extra,
   variant,
   busy,
+  busyAction,
   onConfirm,
   onCancel,
 }: {
@@ -25,6 +26,8 @@ export function Confirm({
   extra?: { label: string; onChoose: () => void };
   variant: 'primary' | 'danger';
   busy: boolean;
+  /** What the action says while busy ("Stopping"), shown with a small ring. Without it the action keeps its label. */
+  busyAction?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -53,7 +56,14 @@ export function Confirm({
           if (!busy) onConfirm();
         }}
       >
-        {action}
+        {busy && busyAction ? (
+          <>
+            <span className="spinner" data-size="small" aria-hidden="true" />
+            {busyAction}
+          </>
+        ) : (
+          action
+        )}
       </button>
       {extra ? (
         <button

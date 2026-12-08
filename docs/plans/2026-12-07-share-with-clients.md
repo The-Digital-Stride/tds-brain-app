@@ -336,6 +336,7 @@ Filled 2026-12-08, before the pull requests were opened.
 | Client page UI and accessibility | 5 should, plus nice items | Busy buttons, error wiring, labels, contrast, long comments, focus after actions. Declined then ruled: tab title (added), "too many opens" stays a normal page. |
 | Fix-round re-check | 3 nice | Fixed with tests. |
 | Cortex correctness, security, UI | findings fixed in their rounds | UX/UI expert signed off the Cortex screens; a second look signed off the title field (2 nice, both fixed). |
+| Vercel Security Review (on the pull request) | 1 low | A ten-minute file pass made through a leaked link worked again if the person was switched off and re-added within those ten minutes. Passes are now stamped with the link's secret and die when it changes. |
 | Overseer, sign-off | 2 blocking, then **SIGN-OFF** | Link secret on re-add; the storage check script. Signed off 2026-12-08. |
 
 ### Seen running (both apps together, on a laptop)

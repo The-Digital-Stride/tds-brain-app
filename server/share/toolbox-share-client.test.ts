@@ -1,11 +1,16 @@
 // The Toolbox share client (plan 2026-12-07-share-with-clients, decisions 6, 11, 47, O11): transport rules,
 // failure mapping (401 lost, 403 scope_missing reconnect, 404 off, 429/5xx/network unreachable, 409 conflict) and
 // shape checks, against a pretend Toolbox.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { SHARE_LIMITS, SHARE_PATHS } from '../../shared/share-contract.ts';
 import type { TokenStore } from '../../shared/time-contract.ts';
 import { doc, link } from './fixtures.ts';
-import { createShareClient, MAX_LINKS } from './toolbox-share-client.ts';
+import {
+  createShareClient,
+  MAX_LINKS,
+  SHARE_SLOW_TIMEOUT_MS,
+  SHARE_TIMEOUT_MS,
+} from './toolbox-share-client.ts';
 
 const ORIGIN = 'https://toolbox.example.test';
 const TOKEN = `tds_time_${'c'.repeat(64)}`;
@@ -60,6 +65,30 @@ describe('transport', () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
     expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${TOKEN}`);
     expect((init.headers as Record<string, string>).Accept).toBe('application/json');
+  });
+
+  it('waits 30 s for ordinary calls and 65 s where Toolbox checks a file or sends email before answering', async () => {
+    const spy = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      const t = setup(() => json(200, {}));
+      const ID = '64b7f0c2a1b2c3d4e5f60718';
+      await t.client.status();
+      await t.client.list('acme');
+      await t.client.create({} as never);
+      await t.client.stop(ID);
+      await t.client.linkUrl(ID);
+      expect(spy.mock.calls.map((c) => c[0])).toEqual([30_000, 30_000, 30_000, 30_000, 30_000]);
+      spy.mockClear();
+      await t.client.send(ID, { version: 1 });
+      await t.client.versionReady(ID, 2, {} as never);
+      await t.client.addRecipients(ID, {} as never);
+      await t.client.linkResend(ID);
+      expect(spy.mock.calls.map((c) => c[0])).toEqual([65_000, 65_000, 65_000, 65_000]);
+      expect(SHARE_TIMEOUT_MS).toBe(30_000);
+      expect(SHARE_SLOW_TIMEOUT_MS).toBe(65_000);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("never trusts Toolbox's limits", async () => {

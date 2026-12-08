@@ -168,6 +168,18 @@ describe('the design system guard: the scanner', () => {
 describe('the design system guard: layers', () => {
   const LAYER_NAMES = ['tokens', 'primitives', 'patterns', 'features', 'tools'];
 
+  it('no file the app loads at the start imports a stylesheet, except main.tsx', () => {
+    // A sheet imported by a component that main.tsx reaches is bundled before tokens.css. Its layer is then the
+    // first one declared, so every other layer beats it: in v0.120.0 share.css did this, `features` fell below
+    // `primitives`, and task titles vanished from the Tasks drawer. Eager sheets go in main.tsx; lazy ones in
+    // the `ui.ts` of their app or tool.
+    const main = join(SRC, 'main.tsx');
+    const found = eagerFiles()
+      .filter((f) => f !== main && /\bimport\s+['"][^'"]+\.css['"]/.test(readCode(f)))
+      .map(rel);
+    expect(found).toEqual([]);
+  });
+
   it('tokens.css, the first sheet main.tsx imports, declares the layer order', () => {
     const first = [...read(join(SRC, 'main.tsx')).matchAll(/import '\.\/([^']+\.css)'/g)].map(
       (m) => m[1] as string,

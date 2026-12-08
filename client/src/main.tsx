@@ -8,6 +8,9 @@ import '@fontsource/poppins/latin-600.css';
 import './styles/tokens.css';
 import './styles/base.css';
 import './styles/primitives.css';
+// Share with client: used by the eager viewer, so it is an eager sheet and belongs here. A sheet imported by a
+// component would be bundled before tokens.css, declaring its layer first, so every other layer would beat it.
+import './styles/share.css';
 import './styles/shell.css';
 import './styles/drawers.css';
 import './styles/sections.css';

@@ -1,7 +1,6 @@
 import type { RefObject } from 'react';
 import type { LibraryItem } from '../../../../shared/contract.ts';
 import type { CortexShareForFile } from '../../../../shared/share-contract.ts';
-import '../../styles/share.css';
 import { type SharePlace, shareStore, useShareHost } from './store.ts';
 import { liveShare, SHARE_WORDS } from './words.ts';
 

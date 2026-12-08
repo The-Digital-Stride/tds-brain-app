@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api.ts';
 import { useCopy } from '../../shell/useCopy.ts';
+import { Spin } from './Waiting.tsx';
 import { SHARE_WORDS } from './words.ts';
 
 /**
@@ -39,7 +40,8 @@ export function CopyLinkButton({ linkId, who }: { linkId: string; who: string })
         aria-disabled={busy || undefined}
         onClick={() => void press()}
       >
-        {failed ? SHARE_WORDS.couldntCopy : (said ?? SHARE_WORDS.copyLink)}
+        {busy ? <Spin /> : null}
+        {busy ? SHARE_WORDS.copying : failed ? SHARE_WORDS.couldntCopy : (said ?? SHARE_WORDS.copyLink)}
         <span className="visually-hidden">: {who}</span>
       </button>
       <span className="visually-hidden" role="status">

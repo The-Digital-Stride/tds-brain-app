@@ -61,6 +61,35 @@
   .share-summary {
     margin: 0;
   }
+  /* The fields, as one block, so they lock and dim together while a send runs. */
+  .share-fields {
+    display: grid;
+    gap: var(--sp-12);
+    min-width: 0;
+  }
+  .share-fields[inert] {
+    opacity: 0.55;
+  }
+  /* The line under a long wait: always in the page for screen readers, taking no room until it has words. */
+  .share-wait {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--sp-6);
+    margin: 0;
+  }
+  /* Beside the first line when the words wrap. */
+  .share-wait > .spinner {
+    margin-top: 3px;
+  }
+  /* Empty: clipped like .visually-hidden, never display: none, so the first words are announced. */
+  .share-wait:empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
   .share-buttons {
     display: flex;
     flex-wrap: wrap;

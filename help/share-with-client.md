@@ -8,29 +8,30 @@ benefit: Clients see the right file in one click, and you know if they opened it
 roles: all
 related: [files, viewing-a-file, drafting-emails]
 since: 0.120.0
-reviewed: 2026-12-07
+reviewed: 2026-12-08
 ---
 
 ## What it does
 
-Email a client a private link to an HTML page or PDF from Files. Cortex shows if they opened it, approved it or asked for changes.
+Email a client a private link to an HTML page or PDF. Cortex shows if they opened it, approved it or asked for changes.
 
 ## Why it helps
 
-- No attachments, no chasing: you see when it was opened.
+- No attachments: you see when it was opened.
 - Clients answer in one click; their comment shows beside the file.
 
 ## How to use it
 
-1. The first time, press **Connect to Toolbox**, finish in the window, then press **Check again**.
+1. First time: press **Connect to Toolbox**, finish in the window, then press **Check again**.
 2. In Files, open a client's HTML page or PDF. Press **Share with client** in its details or the file viewer. An already-shared file shows **Add someone** instead.
 3. Tick people (1) from the client's contacts. For another address, type it and press **Add address**, then tick **This is the right person at** the client.
-4. Change the title the client sees if you like, and add a message. Choose how long the link works and whether they can answer.
-5. Press **Send** (2).
+4. Change the title the client sees and add a message. Choose how long the link works and whether they can answer.
+5. Press **Send** (2). A ring and a line show Cortex working (up to a minute).
 
 ![The Share with client sheet filled in for a Northwind proposal, with a contact ticked, a message typed and the Send button ready.](images/share-sheet.webp)
 
-6. Open the file's details to see **Shared with client**. Each person shows as opened or **Not opened yet**, with their answer and comment.7. Use **Copy link**, **Send again** or **Switch off** for one person. Use **Add someone** or **Stop sharing** for the whole file.
+6. The file's details show **Shared with client**. Each person shows as opened or **Not opened yet**, with their answer and comment.
+7. Use **Copy link**, **Send again** or **Switch off** for one person, and **Add someone** or **Stop sharing** for the whole file.
 
 ![The Shared with client section showing a link Jo Bloggs has opened and approved, with Copy link, Send again and Switch off beside it.](images/share-section.webp)
 

@@ -10,6 +10,7 @@ import { Confirm } from '../../shell/Confirm.tsx';
 import { Fold } from '../../shell/Fold.tsx';
 import { CopyLinkButton } from './CopyLink.tsx';
 import { type SharePlace, shareStore } from './store.ts';
+import { Spin, WaitLine } from './Waiting.tsx';
 import {
   answerIsCurrent,
   answerWords,
@@ -79,7 +80,8 @@ function LinkRow({
             aria-disabled={busy === `resend:${link.id}` || undefined}
             onClick={onResend}
           >
-            {SHARE_WORDS.sendAgain}
+            {busy === `resend:${link.id}` ? <Spin /> : null}
+            {busy === `resend:${link.id}` ? SHARE_WORDS.sendingAgain : SHARE_WORDS.sendAgain}
             <span className="visually-hidden">: {who}</span>
           </button>
           <button type="button" className="btn" data-size="small" onClick={onAskOff}>
@@ -96,6 +98,7 @@ function LinkRow({
           safe={SHARE_WORDS.keepLink}
           variant="danger"
           busy={busy === `off:${link.id}`}
+          busyAction={SHARE_WORDS.switchingOff}
           onConfirm={onOff}
           onCancel={onKeep}
         />
@@ -236,8 +239,10 @@ export function SharedSection({
                           )
                         }
                       >
-                        {SHARE_WORDS.updateCopy}
+                        {busy === 'update' ? <Spin /> : null}
+                        {busy === 'update' ? SHARE_WORDS.updating : SHARE_WORDS.updateCopy}
                       </button>
+                      <WaitLine busy={busy === 'update'} first={SHARE_WORDS.waitUpdate} />
                     </div>
                   ) : null}
                   <div className="share-buttons">
@@ -267,6 +272,7 @@ export function SharedSection({
                       safe={SHARE_WORDS.keepSharing}
                       variant="danger"
                       busy={busy === `stop:${doc.id}`}
+                      busyAction={SHARE_WORDS.stopping}
                       onConfirm={() =>
                         void run(
                           `stop:${doc.id}`,
@@ -292,7 +298,8 @@ export function SharedSection({
             aria-disabled={busy === 'refresh' || undefined}
             onClick={() => void refresh()}
           >
-            {SHARE_WORDS.refresh}
+            {busy === 'refresh' ? <Spin /> : null}
+            {busy === 'refresh' ? SHARE_WORDS.refreshing : SHARE_WORDS.refresh}
           </button>
         </div>
       </Fold>

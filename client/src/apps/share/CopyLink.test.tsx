@@ -26,4 +26,16 @@ describe('CopyLinkButton', () => {
     });
     expect(screen.getByRole('button').textContent).toMatch(/^Copy link/);
   });
+
+  it('shows a ring and "Copying" while it fetches the link', async () => {
+    api.shareLinkUrl.mockReturnValue(new Promise(() => {}));
+    render(<CopyLinkButton linkId="l1" who="Sam Jones" />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button'));
+    });
+    const button = screen.getByRole('button');
+    expect(button.textContent).toMatch(/^Copying/);
+    expect(button.querySelector('.spinner[aria-hidden="true"]')).toBeTruthy();
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+  });
 });

@@ -9,6 +9,12 @@ import { useTime } from './store.ts';
  */
 export const TIME_ROLES: readonly Role[] = ['owner', 'scout'];
 
+/**
+ * Who sees the Toolbox address and connection in Settings, and may share files with clients: every known team member
+ * (plan 2026-12-07-share-with-clients, decision 9). My day, Log time and the timer stay with TIME_ROLES.
+ */
+export const TOOLBOX_ROLES: readonly Role[] = ['owner', 'scout', 'team'];
+
 export function useTimeAllowed(): boolean {
   const { boot } = useStore();
   const role = boot?.identity.role;

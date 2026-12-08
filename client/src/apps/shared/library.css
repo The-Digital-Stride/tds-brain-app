@@ -67,6 +67,10 @@
     text-align: left;
     cursor: pointer;
   }
+  /* The small word on a shared file ("Shared", "Approved", "Changes asked"), after the size on the meta line. */
+  .share-mark {
+    margin-left: var(--sp-6);
+  }
   .lib-tick {
     position: relative;
     z-index: 1;

@@ -127,12 +127,21 @@ const VALUES = {
 };
 
 describe('who may use the time routes', () => {
-  it.each(['team', 'unknown'] as const)('answers 404 for a %s', async (r) => {
-    role = r;
+  it('answers 404 for an unknown role', async () => {
+    role = 'unknown';
     const reply = await send(TIME_ROUTES.status);
     expect(reply.status).toBe(404);
     expect(reply.json.error?.code).toBe('not-found');
     expect(calls).toEqual([]);
+  });
+
+  // Share with clients, decision 9: the connection is the whole team's; My day stays owners and scouts.
+  it('lets a team member see the connection, but not a day or the work items', async () => {
+    role = 'team';
+    expect((await send(TIME_ROUTES.status)).status).toBe(200);
+    expect((await send(TIME_ROUTES.day(DATE))).status).toBe(404);
+    expect((await send(TIME_ROUTES.workItems)).status).toBe(404);
+    expect(calls.map((c) => c[0])).toEqual(['status']);
   });
 
   it('answers 404 when the build has no TimeService', async () => {

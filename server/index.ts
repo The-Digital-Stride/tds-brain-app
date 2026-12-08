@@ -56,6 +56,7 @@ import {
   createSetupUploads,
 } from './setup-mode.ts';
 import { createSetupService } from './setup-service.ts';
+import { createDemoShare, createRealShare } from './share/index.ts';
 import { createAppStore } from './store/app-store.ts';
 import { createApprovalLog } from './store/approval-log.ts';
 import { createAssetCache, sweepAssetTemps } from './store/asset-cache.ts';
@@ -159,6 +160,7 @@ function buildBrainSide(path: string | null) {
       pageCopies: null,
       kitTracker: null,
       time: undefined,
+      share: undefined,
     };
   }
   // Checked once, and the same answer given to both: the list offers document pictures only where they can be made.
@@ -236,8 +238,8 @@ function buildBrainSide(path: string | null) {
   });
   // My day (plan 2026-11-28-time-my-day): owners and scouts only (the routes check). Demo mode serves a
   // made-up day kept in memory (server/time/demo.ts): no network calls, nothing written.
-  const time = demoMode
-    ? createDemoTime()
+  const realTime = demoMode
+    ? null
     : createTimeService({
         dataDir: config.dataDir,
         brainRoot: path,
@@ -271,10 +273,17 @@ function buildBrainSide(path: string | null) {
         openBrowser: (url) => openLink(url),
         log,
       });
-  return { brain, thumbs, uploads, sessions, skillLevels, pageCopies, kitTracker, time };
+  const time = realTime ?? createDemoTime();
+  // Share with client (plan 2026-12-07-share-with-clients): any known team member (the routes check), over My
+  // day's Toolbox connection (decision 9). Demo mode serves a made-up service kept in memory (server/share/demo.ts):
+  // no network calls, nothing written. Neither writes to the brain.
+  const share = realTime
+    ? createRealShare({ root: path, brain, toolbox: realTime.toolbox, log })
+    : createDemoShare({ brain });
+  return { brain, thumbs, uploads, sessions, skillLevels, pageCopies, kitTracker, time, share };
 }
 
-const { brain, thumbs, uploads, sessions, skillLevels, pageCopies, kitTracker, time } =
+const { brain, thumbs, uploads, sessions, skillLevels, pageCopies, kitTracker, time, share } =
   buildBrainSide(brainPath);
 // The model and effort chosen in Settings reach new chats from the first one; never blocks start-up.
 void store
@@ -363,6 +372,7 @@ const app = createAppServer({
   clientPickTally: createClientPickTally(config.dataDir),
   savings,
   ...(time ? { time } : {}),
+  ...(share ? { share } : {}),
   ...(cortexTime ? { cortexTime: cortexTime.service } : {}),
 });
 

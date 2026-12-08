@@ -1,5 +1,7 @@
 // My day's routes (plan docs/plans/2026-11-28-time-my-day.md, decision 14): `/api/time/*`. Owners and scouts
-// only; anyone else, or a build with no TimeService, gets the same 404 as an address that doesn't exist.
+// only; anyone else, or a build with no TimeService, gets the same 404 as an address that doesn't exist. The
+// Toolbox connection itself (status, connect, disconnect, address) is open to every known team member, because
+// Share with client uses the same connection (plan 2026-12-07-share-with-clients, decision 9).
 // The routes validate and hand over to the TimeService; they hold no time logic. They sit behind the app's
 // request gate (cookie, same-origin) and the 64 KB body cap, like every other /api route.
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -28,6 +30,13 @@ const DAY_PATH =
   /^\/api\/time\/day\/(\d{4}-\d{2}-\d{2})(?:\/(refresh|confirm|entries)(?:\/([^/]+)(?:\/(suggest))?)?)?$/;
 
 const NOT_FOUND = 'There is nothing at that address.';
+/** Decision 9 (share with clients): the connection routes any known team member may use. Everything else stays owners and scouts. */
+const CONNECTION_PATHS: ReadonlySet<string> = new Set([
+  TIME_ROUTES.status,
+  TIME_ROUTES.connect,
+  TIME_ROUTES.disconnect,
+  TIME_ROUTES.address,
+]);
 const bad = (message: string) => new HttpError(400, 'bad-request', message);
 const notAllowed = () => new HttpError(405, 'bad-request', 'That is not something this address does.');
 
@@ -274,8 +283,10 @@ export async function timeRoute(
   const time = ctx.time;
   if (!time) throw new HttpError(404, 'not-found', NOT_FOUND);
   const who = await ctx.brain.identity().catch(() => null);
-  if (!who || (who.role !== 'owner' && who.role !== 'scout'))
-    throw new HttpError(404, 'not-found', NOT_FOUND);
+  const allowed = CONNECTION_PATHS.has(path)
+    ? !!who && who.knownMember && who.role !== 'unknown'
+    : !!who && (who.role === 'owner' || who.role === 'scout');
+  if (!allowed) throw new HttpError(404, 'not-found', NOT_FOUND);
 
   const answer = (body: unknown) => sendJson(res, 200, body);
   try {

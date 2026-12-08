@@ -1,0 +1,60 @@
+{
+  "id": "665f1f77bcf86cd799439011",
+  "title": "October summary",
+  "fileName": "2026-10-summary.pdf",
+  "kind": "pdf",
+  "client": {
+    "slug": "acme-heating",
+    "name": "Acme Heating"
+  },
+  "source": {
+    "path": "clients/acme-heating/reports/2026-10-summary.pdf",
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "bytes": 20480
+  },
+  "version": 2,
+  "status": "live",
+  "allowResponse": true,
+  "createdAt": "2026-12-01T10:00:00.000Z",
+  "expiresAt": "2027-03-01T10:00:00.000Z",
+  "sharedBy": {
+    "name": "Sam Example"
+  },
+  "mine": true,
+  "links": [
+    {
+      "id": "665f1f77bcf86cd799439021",
+      "recipient": {
+        "email": "jo@acme.example.co.uk",
+        "name": "Jo Bloggs"
+      },
+      "status": "live",
+      "emailState": "sent",
+      "sentAt": "2026-12-01T10:00:05.000Z",
+      "firstOpenedAt": "2026-12-02T09:00:00.000Z",
+      "lastOpenedAt": "2026-12-03T09:30:00.000Z",
+      "openCount": 3,
+      "response": {
+        "decision": "approved",
+        "name": "Jo Bloggs",
+        "comment": "Looks good.",
+        "version": 2,
+        "at": "2026-12-03T09:31:00.000Z"
+      }
+    },
+    {
+      "id": "665f1f77bcf86cd799439022",
+      "recipient": {
+        "email": "priya@acme.example.co.uk",
+        "name": null
+      },
+      "status": "off",
+      "emailState": "failed",
+      "sentAt": null,
+      "firstOpenedAt": null,
+      "lastOpenedAt": null,
+      "openCount": 0,
+      "response": null
+    }
+  ]
+}

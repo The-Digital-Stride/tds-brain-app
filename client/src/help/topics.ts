@@ -47,6 +47,7 @@ export const HELP_TOPIC_IDS: readonly string[] = [
   'favourites',
   'viewing-a-file',
   'deleting-files',
+  'share-with-client',
   'search-and-jump',
   'keyboard-shortcuts',
   'settings',

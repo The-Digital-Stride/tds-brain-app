@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Share with client</title>
+<meta name="claude:search" content="A one-page visual explainer of a planned Share with client feature. It shows the parts involved, an animated nine-step journey of one document from a staff app to a client's private page, five risks with the guard for each, and what stays the same. Plain-English diagram and step list; also called a how-it-works page or feature walkthrough.">
+<style>
+:root {
+  --bg: #f6f7f9;
+  --paper: #ffffff;
+  --ink: #1c2330;
+  --muted: #5b6677;
+  --line: #d5dbe4;
+  --accent: #2c55c9;
+  --accent-soft: #e6ecfb;
+  --teal: #0f8a7a;
+  --teal-soft: #def3ef;
+  --green: #1d8a4e;
+  --amber: #b77a00;
+  --amber-soft: #fbf0d6;
+  --red: #c23a3a;
+  --red-soft: #fbe4e4;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-head: ui-rounded, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12161d; --paper: #1a2029; --ink: #e8ecf2; --muted: #a2adbd; --line: #2f3845;
+    --accent: #86a5ff; --accent-soft: #232f4a; --teal: #4fd1bd; --teal-soft: #17342f;
+    --green: #4cc683; --amber: #e8b444; --amber-soft: #3a2f12; --red: #f07a7a; --red-soft: #3d1d1f; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12161d; --paper: #1a2029; --ink: #e8ecf2; --muted: #a2adbd; --line: #2f3845;
+  --accent: #86a5ff; --accent-soft: #232f4a; --teal: #4fd1bd; --teal-soft: #17342f;
+  --green: #4cc683; --amber: #e8b444; --amber-soft: #3a2f12; --red: #f07a7a; --red-soft: #3d1d1f; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.55 var(--font); margin: 0; }
+.wrap { max-width: 860px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 34px; }
+h1, h2, h3 { font-family: var(--font-head); text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(28px, 5vw, 40px); line-height: 1.15; }
+h2 { font-size: 22px; line-height: 1.25; }
+h3 { font-size: 17px; line-height: 1.3; }
+p { margin: 0; max-width: 65ch; }
+.lead { font-size: 18px; color: var(--muted); }
+header { display: grid; gap: 12px; }
+.eyebrow { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--teal); font-weight: 600; }
+section.folder { position: relative; background: var(--paper); border: 1px solid var(--line); border-radius: 0 12px 12px 12px;
+  padding: 22px 20px 20px; display: grid; gap: 14px; margin-top: 18px; min-width: 0; }
+section.folder > .tab { position: absolute; top: -27px; left: -1px; background: var(--paper); border: 1px solid var(--line);
+  border-bottom: none; border-radius: 8px 8px 0 0; padding: 4px 14px; font-size: 12px; font-weight: 600; color: var(--muted);
+  letter-spacing: .04em; }
+section.gate { border: 2px solid var(--amber); }
+section.gate > .tab { border: 2px solid var(--amber); border-bottom: none; color: var(--amber); top: -29px; left: -2px; }
+section.risk { border: 2px solid var(--red); }
+section.risk > .tab { border: 2px solid var(--red); border-bottom: none; color: var(--red); top: -29px; left: -2px; }
+figure { margin: 0; display: grid; gap: 8px; min-width: 0; }
+figcaption { font-size: 14px; color: var(--muted); max-width: 65ch; }
+.scroll { overflow-x: auto; max-width: 100%; }
+.scroll svg { min-width: 480px; width: 100%; }
+svg { display: block; max-width: 100%; height: auto; }
+svg text { font-family: var(--font); fill: currentColor; }
+svg .mono { font-family: var(--mono); }
+code { font-family: var(--mono); font-size: .9em; background: var(--accent-soft); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+.play { justify-self: start; font: inherit; font-size: 14px; border: 1px solid var(--accent); color: var(--accent);
+  background: transparent; border-radius: 8px; padding: 6px 14px; cursor: pointer; }
+.play:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.fill-paper { fill: var(--paper); }
+.fill-soft { fill: var(--accent-soft); }
+.fill-teal { fill: var(--teal-soft); }
+.fill-amber { fill: var(--amber-soft); }
+.fill-red { fill: var(--red-soft); }
+.t-red { fill: var(--red); }
+.t-green { fill: var(--green); }
+.t-amber { fill: var(--amber); }
+.answer { font-size: clamp(19px, 3.4vw, 24px); line-height: 1.4; font-family: var(--font-head); font-weight: 600;
+  background: var(--amber-soft); border-left: 5px solid var(--amber); padding: 14px 16px; border-radius: 0 10px 10px 0; max-width: none; }
+.note { border-left: 4px solid var(--amber); background: var(--amber-soft); padding: 10px 12px; border-radius: 0 8px 8px 0; font-size: 15px; }
+.risks { display: grid; gap: 12px; }
+.risk-card { background: var(--red-soft); border: 1px solid var(--red); border-radius: 10px; padding: 14px 16px; display: grid; gap: 6px; }
+.risk-card p { max-width: none; }
+.bottom { font-family: var(--font-head); font-weight: 600; font-size: 18px; border-top: 2px solid var(--red); padding-top: 12px; max-width: none; }
+.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.strip > div { background: var(--teal-soft); border: 1px solid var(--teal); border-radius: 10px; padding: 12px 14px; display: grid; gap: 4px; align-content: start; }
+.strip b { font-family: var(--font-head); }
+.strip span { font-size: 15px; }
+
+
+.t-muted { fill: var(--muted); }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; counter-reset: s; }
+.steps li { counter-increment: s; position: relative; padding: 10px 12px 10px 48px; background: var(--accent-soft); border-radius: 10px; min-height: 44px; }
+.steps li::before { content: counter(s); position: absolute; left: 12px; top: 10px; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: var(--bg); font-weight: 700; display: grid; place-items: center; font-size: 14px; }
+.steps b { font-family: var(--font-head); }
+.badge { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--red-soft); border: 1.5px solid var(--red); color: var(--red); font-weight: 700; font-size: 12px; margin-right: 6px; }
+.guard { border-top: 1px dashed var(--red); padding-top: 6px; color: var(--ink); }
+.guard b { color: var(--green); }
+.ok-card { background: var(--teal-soft); border: 1px solid var(--teal); border-radius: 10px; padding: 14px 16px; display: grid; gap: 6px; align-content: start; }
+.ok-card p { max-width: none; }
+.doc { transform: translate(138px, 520px); }
+.run .doc { animation: docmove 9s ease-in-out both; }
+@keyframes docmove { 0.0%{transform:translate(138px,56px)}12.5%{transform:translate(138px,114px)}25.0%{transform:translate(308px,172px)}37.5%{transform:translate(308px,230px)}50.0%{transform:translate(308px,288px)}62.5%{transform:translate(478px,346px)}75.0%{transform:translate(478px,404px)}87.5%{transform:translate(478px,462px)}100.0%{transform:translate(138px,520px)} }
+.run .st { animation: stepin .6s ease both; animation-delay: calc(var(--i) * 1.1s - .5s); }
+@keyframes stepin { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .run .st, .run .doc { animation: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="eyebrow">Plan for TDS Cortex · 7 December 2026</span>
+    <h1>Share with client</h1>
+    <p class="lead">A teammate will be able to send a client a document straight from Cortex. This page shows who and what is involved, the journey of one document, and what stops things going wrong.</p>
+  </header>
+
+  <section class="folder" aria-labelledby="s1">
+    <span class="tab">1 · The short answer</span>
+    <h2 id="s1">A button, an email, a private page</h2>
+    <p class="answer">You press Share with client on a web page or PDF. The client gets an email with a secret link. The link opens a private page where they can read the document and answer it.</p>
+    <p>Cortex is the TDS Brain App on your Mac. <strong>Toolbox</strong> is the TDS website that lives on the internet. Toolbox does the sending, so Cortex never has to. The client needs no password. Whoever holds the secret link can open the page, so the link is treated like a key.</p>
+  </section>
+
+  <section class="folder" aria-labelledby="s2">
+    <span class="tab">2 · The parts</span>
+    <h2 id="s2">Who and what is involved</h2>
+    <figure>
+      <div class="scroll">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 410" role="img" aria-label="Top left: the person at TDS using Cortex on their Mac. Below it, the Brain folder, which is only read and never changed. Top right: Toolbox on the internet, holding private storage, a record of shares, and an email sender. An arrow goes from Cortex to Toolbox. Bottom: the client's inbox, which receives the email from Toolbox, and the client's browser, which opens the page from Toolbox.">
+        <rect x="10" y="10" width="230" height="120" rx="12" class="fill-soft" stroke="var(--accent)" stroke-width="2"/>
+        <text x="125" y="34" text-anchor="middle" font-size="13" font-weight="700">The person at TDS</text>
+        <text x="125" y="54" text-anchor="middle" font-size="12" opacity=".9">using Cortex on their Mac</text>
+        <rect x="40" y="70" width="170" height="44" rx="8" class="fill-paper" stroke="var(--accent)"/>
+        <text x="125" y="89" text-anchor="middle" font-size="12" font-weight="600">Share with client</text>
+        <text x="125" y="104" text-anchor="middle" font-size="11.5" opacity=".9">the button they press</text>
+
+        <path d="M125 172 V136" stroke="currentColor" stroke-width="2" fill="none"/>
+        <path d="M119 143 L125 135 L131 143" stroke="currentColor" stroke-width="2" fill="none"/>
+        <text x="133" y="158" font-size="11.5" opacity=".9">Cortex only reads</text>
+        <rect x="10" y="176" width="230" height="84" rx="12" class="fill-amber" stroke="var(--amber)" stroke-width="2" stroke-dasharray="6 4"/>
+        <text x="125" y="202" text-anchor="middle" font-size="13" font-weight="700">The Brain folder</text>
+        <text x="125" y="222" text-anchor="middle" font-size="12" opacity=".9">The team's shared files.</text>
+        <text x="125" y="240" text-anchor="middle" font-size="12" font-weight="700" class="t-amber">Never changed by sharing.</text>
+
+        <path d="M244 70 H274" stroke="currentColor" stroke-width="2" fill="none"/>
+        <path d="M267 64 L275 70 L267 76" stroke="currentColor" stroke-width="2" fill="none"/>
+
+        <rect x="280" y="10" width="230" height="250" rx="12" class="fill-teal" stroke="var(--teal)" stroke-width="2"/>
+        <text x="395" y="34" text-anchor="middle" font-size="13" font-weight="700">Toolbox, on the internet</text>
+        <rect x="296" y="46" width="198" height="56" rx="8" class="fill-paper" stroke="var(--teal)"/>
+        <text x="395" y="68" text-anchor="middle" font-size="12" font-weight="600">Private storage</text>
+        <text x="395" y="86" text-anchor="middle" font-size="11.5" opacity=".9">holds the copy of the file</text>
+        <rect x="296" y="110" width="198" height="56" rx="8" class="fill-paper" stroke="var(--teal)"/>
+        <text x="395" y="132" text-anchor="middle" font-size="12" font-weight="600">Record of shares</text>
+        <text x="395" y="150" text-anchor="middle" font-size="11.5" opacity=".9">who, when, opened, answered</text>
+        <rect x="296" y="174" width="198" height="56" rx="8" class="fill-paper" stroke="var(--teal)"/>
+        <text x="395" y="196" text-anchor="middle" font-size="12" font-weight="600">Email sender</text>
+        <text x="395" y="214" text-anchor="middle" font-size="11.5" opacity=".9">sends from The Digital Stride</text>
+        <text x="366" y="250" text-anchor="middle" font-size="11" opacity=".85">Off until Ian switches it on</text>
+
+        <rect x="10" y="300" width="500" height="100" rx="12" class="fill-paper" stroke="currentColor" stroke-opacity=".5"/>
+        <text x="26" y="322" font-size="13" font-weight="700">The client</text>
+        <rect x="26" y="332" width="212" height="56" rx="8" class="fill-soft" stroke="var(--accent)"/>
+        <text x="132" y="354" text-anchor="middle" font-size="12" font-weight="600">Their browser</text>
+        <text x="132" y="372" text-anchor="middle" font-size="11.5" opacity=".9">shows the private page</text>
+        <rect x="272" y="332" width="226" height="56" rx="8" class="fill-soft" stroke="var(--accent)"/>
+        <text x="385" y="354" text-anchor="middle" font-size="12" font-weight="600">Their email inbox</text>
+        <text x="385" y="372" text-anchor="middle" font-size="11.5" opacity=".9">receives the secret link</text>
+
+        <path d="M440 232 V296" stroke="var(--teal)" stroke-width="2.5" fill="none"/>
+        <path d="M434 289 L440 297 L446 289" stroke="var(--teal)" stroke-width="2.5" fill="none"/>
+        <text x="448" y="270" font-size="11.5">email</text>
+        <path d="M242 360 H260 V200 H274" stroke="currentColor" stroke-width="2" stroke-dasharray="5 4" fill="none"/>
+        <path d="M267 194 L275 200 L267 206" stroke="currentColor" stroke-width="2" fill="none"/>
+      </svg>
+      </div>
+      <figcaption>The two arrows into Toolbox are the sharer's press and the client's visit. The client never talks to Cortex or touches the Brain folder.</figcaption>
+    </figure>
+  </section>
+
+  <section class="folder gate" aria-labelledby="s3">
+    <span class="tab">3 · The journey</span>
+    <h2 id="s3">One document, nine steps</h2>
+    <p>Press Play to watch the document travel. The red letters mark the risky steps, explained in part 4.</p>
+    <figure id="f3">
+      <div class="scroll">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 556" role="img" aria-label="The document travels through nine steps. On the sharer's Mac: 1 press Share with client, 2 Cortex checks and copies the file. In Toolbox: 3 the copy goes to private storage, 4 Toolbox checks the stored copy, 5 Toolbox emails a secret link. At the client: 6 the client opens the page, 7 the document shows in a sealed frame, 8 the client presses Approve or Ask for changes. Back on the Mac: 9 the sharer gets an email and sees the answer in Cortex.">
+        <text x="90" y="20" text-anchor="middle" font-size="12" font-weight="700" letter-spacing=".5" class="t-muted">On the sharer's Mac</text><text x="260" y="20" text-anchor="middle" font-size="12" font-weight="700" letter-spacing=".5" class="t-muted">Toolbox (internet)</text><text x="430" y="20" text-anchor="middle" font-size="12" font-weight="700" letter-spacing=".5" class="t-muted">The client</text><g class="st" style="--i:0"><rect x="10" y="34" width="160" height="46" rx="10" class="fill-soft" stroke="var(--accent)" stroke-width="1.5"/><circle cx="27" cy="57" r="10" fill="var(--accent)"/><text x="27" y="61" text-anchor="middle" font-size="12" font-weight="700" style="fill:var(--bg)">1</text><text x="44" y="54" font-size="11.5" font-weight="600">Press Share</text><text x="44" y="69" font-size="11.5" opacity=".9">with client</text><circle cx="160" cy="44" r="8" class="fill-red" stroke="var(--red)" stroke-width="1.5"/><text x="160" y="48" text-anchor="middle" font-size="10.5" font-weight="700" class="t-red">A</text></g><g class="st" style="--i:1"><path d="M90 80 V86 H90 V86" stroke="currentColor" stroke-opacity=".7" stroke-width="2" fill="none"/><path d="M86 86 L90 92 L94 86" fill="currentColor" fill-opacity=".7"/><rect x="10" y="92" width="160" height="46" rx="10" class="fill-soft" stroke="var(--accent)" stroke-width="1.5"/><circle cx="27" cy="115" r="10" fill="var(--accent)"/><text x="27" y="119" text-anchor="middle" font-size="12" font-weight="700" style="fill:var(--bg)">2</text><text x="44" y="112" font-size="11.5" font-weight="600">Cortex checks</text><text x="44" y="127" font-size="11.5" opacity=".9">and copies file</text></g><g class="st" style="--i:2"><path d="M90 138 V144 H260 V144" stroke="currentColor" stroke-opacity=".7" stroke-width="2" fill="none"/><path d="M256 144 L260 150 L264 144" fill="currentColor" fill-opacity=".7"/><rect x="180" y="150" width="160" height="46" rx="10" class="fill-teal" stroke="var(--teal)" stroke-width="1.5"/><circle cx="197" cy="173" r="10" fill="var(--accent)"/><text x="197" y="177" text-anchor="middle" font-size="12" font-weight="700" style="fill:var(--bg)">3</text><text x="214" y="170" font-size="11.5" font-weight="600">Copy goes to</text><text x="214" y="185" font-size="11.5" opacity=".9">private storage</text></g><g class="st" style="--i:3"><path d="M260 196 V202 H260 V202" stroke="currentColor" stroke-opacity=".7" stroke-width="2" fill="none"/><path d="M256 202 L260 208 L264 202" fill="currentColor" fill-opacity=".7"/><rect x="180" y="208" width="160" height="46" rx="10" class="fill-teal" stroke="var(--teal)" stroke-width="1.5"/><circle cx="197" cy="231" r="10" fill="var(--accent)"/><text x="197" y="235" text-anchor="middle" font-size="12" font-weight="700" style="fill:var(--bg)">4</text><text x="214" y="228" font-size="11.5" font-weight="600">Toolbox checks</text><text x="214" y="243" font-size="11.5" opacity=".9">the stored copy</text></g><g class="st" style="--i:4"><path d="M260 254 V260 H260 V260" stroke="currentColor" stroke-opacity=".7" stroke-width="2" fill="none"/><path d="M256 260 L260 266 L264 260" fill="currentColor" fill-opacity=".7"/><rect x="180" y="266" width="160" height="46" rx="10" class="fill-teal" stroke="var(--teal)" stroke-width="1.5"/><circle cx="197" cy="289" r="10" fill="var(--accent)"/><text x="197" y="293" text-anchor="middle" font-size="12" font-weight="700" style="fill:var(--bg)">5</text><text x="214" y="286" font-size="11.5" font-weight="600">Toolbox emails</text><text x="214" y="301" font-size="11.5" opacity=".9">a secret link</text><circle cx="330" cy="276" r="8" class="fill-red" stroke="var(--red)" stroke-width="1.5"/><text x="330" y="280" text-anchor="middle" font-size="10.5" font-weight="700" class="t-red">B</text></g><g class="st" style="--i:5"><path d="M260 312 V318 H430 V318" stroke="currentColor" stroke-opacity=".7" stroke-width="2" fill="none"/><path d="M426 318 L430 324 L434 318" fill="currentColor" fill-opacity=".7"/><rect x="350" y="324" width="160" height="46" rx="10" class="fill-paper" stroke="currentColor" stroke-width="1.5"/><circle cx="367" cy="347" r="10" fill="var(--accent)"/><text x="367" y="351" text-anchor="middle" font-size="12" font-weight="700" style="fill:var(--bg)">6</text><text x="384" y="344" font-size="11.5" font-weight="600">Client opens</text><text x="384" y="359" font-size="11.5" opacity=".9">the page</text><circle cx="500" cy="334" r="8" class="fill-red" stroke="var(--red)" stroke-width="1.5"/><text x="500" y="338" text-anchor="middle" font-size="10.5" font-weight="700" class="t-red">C</text></g><g class="st" style="--i:6"><path d="M430 370 V376 H430 V376" stroke="currentColor" stroke-opacity=".7" stroke-width="2" fill="none"/><path d="M426 376 L430 382 L434 376" fill="currentColor" fill-opacity=".7"/><rect x="350" y="382" width="160" height="46" rx="10" class="fill-paper" stroke="currentColor" stroke-width="1.5"/><circle cx="367" cy="405" r="10" fill="var(--accent)"/><text x="367" y="409" text-anchor="middle" font-size="12" font-weight="700" style="fill:var(--bg)">7</text><text x="384" y="402" font-size="11.5" font-weight="600">Document shows</text><text x="384" y="417" font-size="11.5" opacity=".9">in a sealed frame</text><circle cx="500" cy="392" r="8" class="fill-red" stroke="var(--red)" stroke-width="1.5"/><text x="500" y="396" text-anchor="middle" font-size="10.5" font-weight="700" class="t-red">D</text></g><g class="st" style="--i:7"><path d="M430 428 V434 H430 V434" stroke="currentColor" stroke-opacity=".7" stroke-width="2" fill="none"/><path d="M426 434 L430 440 L434 434" fill="currentColor" fill-opacity=".7"/><rect x="350" y="440" width="160" height="46" rx="10" class="fill-paper" stroke="currentColor" stroke-width="1.5"/><circle cx="367" cy="463" r="10" fill="var(--accent)"/><text x="367" y="467" text-anchor="middle" font-size="12" font-weight="700" style="fill:var(--bg)">8</text><text x="384" y="460" font-size="11.5" font-weight="600">Client answers</text><text x="384" y="475" font-size="11.5" opacity=".9">Approve or changes</text></g><g class="st" style="--i:8"><path d="M430 486 V492 H90 V492" stroke="currentColor" stroke-opacity=".7" stroke-width="2" fill="none"/><path d="M86 492 L90 498 L94 492" fill="currentColor" fill-opacity=".7"/><rect x="10" y="498" width="160" height="46" rx="10" class="fill-soft" stroke="var(--accent)" stroke-width="1.5"/><circle cx="27" cy="521" r="10" fill="var(--accent)"/><text x="27" y="525" text-anchor="middle" font-size="12" font-weight="700" style="fill:var(--bg)">9</text><text x="44" y="518" font-size="11.5" font-weight="600">Sharer gets email,</text><text x="44" y="533" font-size="11.5" opacity=".9">sees it in Cortex</text><circle cx="160" cy="508" r="8" class="fill-red" stroke="var(--red)" stroke-width="1.5"/><text x="160" y="512" text-anchor="middle" font-size="10.5" font-weight="700" class="t-red">E</text></g>
+        <g class="doc"><path d="M0 0 H11 L16 5 V19 H0 Z" class="fill-paper" stroke="var(--accent)" stroke-width="1.8"/><path d="M11 0 V5 H16" fill="none" stroke="var(--accent)" stroke-width="1.5"/><path d="M3 10 H13 M3 14 H13" stroke="var(--accent)" stroke-width="1.3"/></g>
+      </svg>
+      </div>
+      <button class="play" type="button" data-target="f3">Play</button>
+    </figure>
+    <ol class="steps">
+      <li><b>Press Share with client.</b> You pick a contact, or type an email, and add a short message if you like.</li>
+      <li><b>Cortex checks and copies the file.</b> It checks you are allowed to open the file, then reads it once. It only reads. The Brain folder is not touched.</li>
+      <li><b>The copy goes to private storage.</b> Cortex sends the copy to one safe place on Toolbox. Nothing is emailed yet.</li>
+      <li><b>Toolbox checks it.</b> It makes sure the stored file is really a web page or a PDF, the right size, and exactly what Cortex sent.</li>
+      <li><b>Toolbox emails a secret link.</b> Each person gets their own link, so you can see who opened it. Replies go to you.</li>
+      <li><b>The client opens the page.</b> They click the link. No password needed. Only a real visit counts as "opened", not an email filter peeking at it.</li>
+      <li><b>The document shows in a sealed frame.</b> A frame is a box on the page. "Sealed" means the document inside cannot reach out to anything else.</li>
+      <li><b>The client presses Approve or Ask for changes.</b> They type their name, and a comment if they want changes. They can also download the file.</li>
+      <li><b>You get an email and see it in Cortex.</b> The email says what they answered. Cortex shows who opened it and what they said. You can press Stop sharing at any time.</li>
+    </ol>
+    <p class="note">The client's copy is a snapshot. If you change the file later, the client still sees the old copy until you press Update shared copy. So "Approved" always means a copy they really saw. An Approve is a record that the link holder pressed the button, with the name they typed. It is not a legal signature.</p>
+  </section>
+
+  <section class="folder risk" aria-labelledby="s4">
+    <span class="tab">4 · Where it could go wrong</span>
+    <h2 id="s4">Five risks, and what guards each</h2>
+    <div class="risks">
+      <div class="risk-card"><h3><span class="badge">A</span>The wrong person gets it (step 1)</h3><p>You could send Client A's report to Client B by mistake.</p><p class="guard"><b>Guard:</b> the sheet lists the client's own contacts. Typing any other address needs a tick saying "This is the right person". Cortex's server insists on the tick, not just the screen.</p></div>
+      <div class="risk-card"><h3><span class="badge">B</span>A stolen laptop (step 5)</h3><p>Someone could try to use a logged-in Cortex to email lots of people from our address.</p><p class="guard"><b>Guard:</b> each person can send only 30 emails an hour and 100 a day. If the counter itself breaks, sending stops. Switching off someone's Toolbox account stops their Cortex sharing straight away.</p></div>
+      <div class="risk-card"><h3><span class="badge">C</span>A guessed link (step 6)</h3><p>Someone could try random links hoping one works.</p><p class="guard"><b>Guard:</b> each link has 43 random letters and numbers, far too many to guess. Wrong, stopped and old links all show the same plain page, so nobody can tell if a link ever existed. Search engines are told to ignore them.</p></div>
+      <div class="risk-card"><h3><span class="badge">D</span>A nasty script in a page (step 7)</h3><p>A shared web page can contain scripts, which are small programs that run in the browser.</p><p class="guard"><b>Guard:</b> the sealed frame stops the page calling out to the internet or reading anything from Toolbox. The page inside is given only a ten-minute pass for that one file, never the secret link. So it cannot press Approve for the client or keep access afterwards.</p></div>
+      <div class="risk-card"><h3><span class="badge">E</span>Old links lying around (any time)</h3><p>A link in an old email could work for ever.</p><p class="guard"><b>Guard:</b> every link expires, after 30, 90 (the usual choice) or 180 days. Stop sharing, or switching off one person's link, works on the very next click. A daily tidy-up deletes stored files 30 days after a share ends, and deletes whole records after two years.</p></div>
+    </div>
+    <p class="bottom">One honest limit: anyone who holds a live link can view the document. The email says so, so forward it with care.</p>
+  </section>
+
+  <section class="folder" aria-labelledby="s5">
+    <span class="tab">5 · What stays the same</span>
+    <h2 id="s5">Nothing is written to the Brain</h2>
+    <div class="two">
+      <div class="ok-card"><b>The Brain folder</b><p>Sharing only reads a file. It never creates, edits, moves or renames anything in the Brain. The record of shares lives on Toolbox.</p></div>
+      <div class="ok-card"><b>Client answers</b><p>Nothing a client types goes into a project by itself. You see it in Cortex and decide what to do. An owner must say yes before anything is filed.</p></div>
+      <div class="ok-card"><b>Everything else</b><p>The button shows only on web pages and PDFs in a client's area. Other files and screens look the same as today.</p></div>
+    </div>
+  </section>
+
+  <section class="folder gate" aria-labelledby="s6">
+    <span class="tab">6 · What only Ian does</span>
+    <h2 id="s6">Switching it on</h2>
+    <p class="answer">Sharing is off when it is built. Only Ian switches it on, with one setting on Toolbox.</p>
+    <p>Until then the client page does not exist on the live site, and nobody can send anything. He can switch it off again in about a minute. A real-storage test on the live private store also waits for his yes.</p>
+  </section>
+</div>
+
+<script>
+(function () {
+  var btns = document.querySelectorAll('.play');
+  for (var i = 0; i < btns.length; i++) {
+    (function (btn) {
+      var box = document.getElementById(btn.getAttribute('data-target'));
+      if (!box) return;
+      btn.addEventListener('click', function () {
+        box.classList.remove('run');
+        void box.offsetWidth;
+        box.classList.add('run');
+        btn.textContent = 'Replay';
+      });
+    })(btns[i]);
+  }
+})();
+</script>
+</body>
+</html>

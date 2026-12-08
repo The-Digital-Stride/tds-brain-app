@@ -1,6 +1,6 @@
 {
   "name": "tds-brain-app",
-  "version": "0.119.0",
+  "version": "0.120.0",
   "private": true,
   "type": "module",
   "description": "A local face for the TDS Agency Brain. Internal tool; never published.",

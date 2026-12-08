@@ -100,6 +100,11 @@ export const SHARE_WORDS = {
   emailFailed: "The email didn't send. Copy the link and send it yourself.",
   copyLink: 'Copy link',
   copying: 'Copying',
+  /** The browser refused the copy: the link is held for a minute and a second press copies it at once. */
+  pressAgain: 'Press again to copy',
+  linkReady: 'Link ready. Press the button again to copy.',
+  /** The link arrived but the browser would not copy it, twice. */
+  copyRefused: "Couldn't copy the link. Try again.",
   copiedLink: 'Link copied',
   copyFailed: "Couldn't get the link. Try again.",
   sendFailed: 'Something went wrong. Please try again.',

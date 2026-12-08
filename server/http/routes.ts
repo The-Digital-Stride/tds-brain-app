@@ -190,6 +190,7 @@ import {
   type LibraryUploadService,
 } from '../brain/library-upload.ts';
 import { withLastMine as withMineCards } from '../brain/my-changes.ts';
+import { wrapPage } from '../brain/page-wrap.ts';
 import {
   artifactRefusal,
   cleanArtifactDescription,
@@ -235,6 +236,7 @@ import { emptySummary, type SavingsService } from '../usage/savings.ts';
 import {
   hasValidSession,
   isLibraryPagePath,
+  LIBRARY_PAGE_CSP,
   MAX_BODY_BYTES,
   PAGE_CSP,
   PAGE_PREVIEW_CSP,
@@ -2694,8 +2696,9 @@ async function sendPage(req: IncomingMessage, res: ServerResponse, rawId: string
       sendPageError(res, 400, 'That page is too large to open in the app.');
       return;
     }
-    // R7: the file's own scripts run, locked down as a chat's page is; errors stay script-free.
-    sendPreviewHtml(res, 200, withLinkScriptBytes(read.data));
+    // R7: the file's own scripts run, locked down as a chat's page is but with no pop-ups (it may come from
+    // outside); errors stay script-free.
+    sendPreviewHtml(res, 200, withLinkScriptBytes(read.data), LIBRARY_PAGE_CSP);
   } catch {
     if (res.headersSent) res.end();
     else sendPageError(res, 500, 'Something went wrong in the app. Try again.');
@@ -2892,26 +2895,8 @@ const PAGE_NOT_FOUND = 'That page could not be found. It may have been closed wi
 const PAGE_NOT_KEPT = "This version isn't kept in the app. Open it on claude.ai.";
 const DRAFT_NOT_KEPT = "The app couldn't keep a copy of this page, so it can't be shown here.";
 
-/**
- * claude.ai's page skeleton: it wraps a stored file that has no doctype at publish time, so the route
- * does the same at serve time (the stored bytes are never changed).
- */
-export const PAGE_SKELETON_HEAD =
-  '<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
-  '<style>body{margin:0;font:14px system-ui,-apple-system,sans-serif}img{max-width:100%}[hidden]{display:none}</style>\n' +
-  '</head>\n<body>\n';
-export const PAGE_SKELETON_FOOT = '\n</body>\n</html>\n';
-
-/** The page as served: as stored when it starts with a doctype (after a BOM or spaces), else inside the skeleton. */
-export function wrapPage(data: Buffer): Buffer {
-  const head = data
-    .subarray(0, 512)
-    .toString('utf8')
-    .replace(/^\uFEFF/, '')
-    .trimStart();
-  if (/^<!doctype\s/i.test(head)) return data;
-  return Buffer.concat([Buffer.from(PAGE_SKELETON_HEAD), data, Buffer.from(PAGE_SKELETON_FOOT)]);
-}
+// The skeleton and `wrapPage` live in server/brain/page-wrap.ts (the page thumbnailer draws the same bytes).
+export { PAGE_SKELETON_FOOT, PAGE_SKELETON_HEAD, wrapPage } from '../brain/page-wrap.ts';
 
 /** How far into a page to look for a leading doctype (past any comments before it). */
 const DOCTYPE_SCAN_BYTES = 64 * 1024;
@@ -2931,12 +2916,20 @@ export function withLinkScriptBytes(data: Buffer): Buffer {
   return Buffer.concat([data.subarray(0, at), LINK_SCRIPT_BYTES, data.subarray(at)]);
 }
 
-/** HTML under the preview policy, which REPLACES the app's (two policies would both apply and block the frame). */
-function sendPreviewHtml(res: ServerResponse, status: number, body: string | Buffer): void {
+/**
+ * HTML under the preview policy (or `policy`, a library page's), which REPLACES the app's (two policies would both
+ * apply and block the frame).
+ */
+function sendPreviewHtml(
+  res: ServerResponse,
+  status: number,
+  body: string | Buffer,
+  policy: string = PAGE_PREVIEW_CSP,
+): void {
   const length = typeof body === 'string' ? Buffer.byteLength(body) : body.length;
-  res.setHeader('Content-Security-Policy', PAGE_PREVIEW_CSP);
+  res.setHeader('Content-Security-Policy', policy);
   res.writeHead(status, {
-    'Content-Security-Policy': PAGE_PREVIEW_CSP,
+    'Content-Security-Policy': policy,
     'Content-Type': 'text/html; charset=utf-8',
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'no-store',

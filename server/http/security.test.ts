@@ -22,6 +22,7 @@ import {
   isAllowedOrigin,
   isJsonContentType,
   isLibraryPagePath,
+  LIBRARY_PAGE_CSP,
   MAX_BODY_BYTES,
   MAX_LIVE_CODES,
   PAGE_CSP,
@@ -735,6 +736,18 @@ describe('the page preview (plan 2026-11-14-artifacts-in-app, decision 3)', () =
     expect(PAGE_WRAPPER_CSP).not.toMatch(/sandbox|frame-ancestors/);
   });
 
+  it('gives a page opened from Files the preview policy with no pop-ups (plan 2026-12-08, decision 12)', () => {
+    expect(LIBRARY_PAGE_CSP).toBe(
+      PAGE_PREVIEW_CSP.replace('sandbox allow-scripts allow-popups', 'sandbox allow-scripts'),
+    );
+    expect(LIBRARY_PAGE_CSP.split('; ')[0]).toBe('sandbox allow-scripts');
+    expect(LIBRARY_PAGE_CSP).not.toContain('allow-popups');
+    // Everything but the sandbox is the preview policy's, so the two can't drift.
+    expect(LIBRARY_PAGE_CSP.split('; ').slice(1)).toEqual(PAGE_PREVIEW_CSP.split('; ').slice(1));
+    // A chat page keeps its pop-ups.
+    expect(PAGE_PREVIEW_CSP).toContain('allow-popups');
+  });
+
   it('lets the app download a branded copy, and nobody else (the gate the client really meets)', () => {
     const path = ROUTES.chatPageBranded(SID, 'abc', 1);
     for (const dest of ['document', 'empty']) {
@@ -893,14 +906,14 @@ describe('the page preview through the real server', () => {
     expect(refused.body).toMatch(/^<!doctype html>/);
   });
 
-  it('sends a library HTML file under one policy, the preview one; misses and refusals keep the page one (R7)', async () => {
+  it('sends a library HTML file under one policy, the library one (no pop-ups); misses and refusals keep the page one (R7)', async () => {
     const cookie = `${SESSION_COOKIE}=${COOKIE}`;
     const listing = await brain.library('client:acme-heating');
     const id = listing?.items.find((i) => i.name === 'page.html')?.id;
     if (!id) throw new Error('missing page.html');
     const ok = await get(ROUTES.libraryPage(id), { cookie });
     expect(ok.status).toBe(200);
-    expect(csps(ok.raw)).toEqual([PAGE_PREVIEW_CSP]);
+    expect(csps(ok.raw)).toEqual([LIBRARY_PAGE_CSP]);
     const miss = await get(ROUTES.libraryPage('client:acme-heating.000000000000000000000000'), { cookie });
     expect(miss.status).toBe(404);
     expect(csps(miss.raw)).toEqual([PAGE_CSP]);

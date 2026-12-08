@@ -1,5 +1,10 @@
 import { type ReactElement, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
-import { type LibraryItem, MAX_UPLOAD_BYTES } from '../../../../shared/contract.ts';
+import {
+  HTML_UPLOAD_MAX_BYTES,
+  HTML_UPLOAD_TYPES,
+  type LibraryItem,
+  MAX_UPLOAD_BYTES,
+} from '../../../../shared/contract.ts';
 import {
   LIBRARY_UPLOAD_MESSAGES,
   LIBRARY_UPLOAD_TYPES,
@@ -19,8 +24,9 @@ export const LIBRARY_ACCEPT = LIBRARY_UPLOAD_TYPES.map((e) => `.${e}`).join(',')
 export const UPLOAD_MAX_FILES = 10;
 
 const TYPES_SENTENCE =
-  'Only PNG, JPG, WebP, GIF, PDF, Word, Excel, PowerPoint, CSV, Markdown and text files can be added.';
+  'Only PNG, JPG, WebP, GIF, PDF, Word, Excel, PowerPoint, CSV, Markdown, text and web page (HTML) files can be added.';
 const MAX_MB = Math.round(MAX_UPLOAD_BYTES / (1024 * 1024));
+const HTML_MB = Math.round(HTML_UPLOAD_MAX_BYTES / (1024 * 1024));
 
 /** Where files go, fixed when they are chosen: a library (by scope id and its name) or a project's card. */
 export type UploadTarget =
@@ -86,6 +92,8 @@ export function useLibraryUpload() {
       for (const f of chosen) {
         if (!LIBRARY_UPLOAD_TYPES.includes(extOf(f.name)))
           problems.push(`"${f.name}" wasn't added: that type can't be added.`);
+        else if (HTML_UPLOAD_TYPES.includes(extOf(f.name)) && f.size > HTML_UPLOAD_MAX_BYTES)
+          problems.push(`"${f.name}" wasn't added: web pages can be up to ${HTML_MB} MB.`);
         else if (f.size > MAX_UPLOAD_BYTES)
           problems.push(`"${f.name}" wasn't added: it is over ${MAX_MB} MB.`);
         else files.push(f);

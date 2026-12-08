@@ -67,6 +67,7 @@ import {
   checkRequest,
   cookieValueFor,
   createAuthCodes,
+  LIBRARY_PAGE_CSP,
   PAGE_CSP,
   PAGE_PREVIEW_CSP,
   PDF_CSP,
@@ -1574,7 +1575,7 @@ describe('library routes', () => {
     const id = await idOf(ctx, 'page.html');
     const sent = await call(ctx, ROUTES.libraryPage(id));
     expect(sent.status).toBe(200);
-    expect(sent.headers['content-security-policy']).toBe(PAGE_PREVIEW_CSP);
+    expect(sent.headers['content-security-policy']).toBe(LIBRARY_PAGE_CSP);
     expect(sent.headers['cache-control']).toBe('no-store');
     expect(sent.headers['content-type']).toBe('text/html; charset=utf-8');
     expect(sent.headers['x-content-type-options']).toBe('nosniff');

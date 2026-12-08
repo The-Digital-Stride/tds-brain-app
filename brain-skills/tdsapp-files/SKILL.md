@@ -1,8 +1,8 @@
 ---
 name: tdsapp-files
 description: Delete an image or document from the library the way TDS Cortex does, put a deleted file back, see what's been deleted, or add a new file to a client's (or your personal) Files or Images folder - through one small script that moves a deleted file into tdsapp-deleted/, keeps it for 30 days, then erases it, copies an added file in without overwriting anything, and writes every client delete, put-back, erase and add to a team log. USE WHEN someone says "delete that file", "delete the old logo from Acme's folder", "put back the file I deleted", "restore the report I deleted yesterday", "what was deleted?", "who deleted that file?", "save this PDF to Acme's files", "add this image to the client's images", or asks to bin a client file or a template. Deletes: only client files (anyone on the team) and templates (the owner and scouts). Not for to-dos (use tdsapp-todo). TDS Cortex also runs this script for its bin buttons, its daily clear-out and its to-do uploads.
-version: 0.6
-last_updated: 2026-12-02
+version: 0.7
+last_updated: 2026-12-08
 roles: owner, scout, team
 maturity: draft
 members: false
@@ -30,7 +30,8 @@ Released to the whole team for the first release (Ian, 2026-11-25).
   `clients/<client>/images/` (images), or into `personal/files/` or `personal/images/`, making the
   `files` or `images` folder if it isn't there yet. It never overwrites: if the name is taken, it saves
   `quote (2).pdf`, then `quote (3).pdf`, and so on, and replies with the name it used. Personal files
-  stay on this Mac: they never sync, so nobody else can open them.
+  stay on this Mac: they never sync, so nobody else can open them. It also takes web pages (`.html`,
+  `.htm`) into `files/`, at most 5 MB and not UTF-16, saved byte for byte (version 0.7).
 - **The log**: every delete, put-back and erase, and every add to a client folder, adds one line to
   `tdsapp-deleted/log/<your-name>.<this-mac>.jsonl`, which syncs to the whole team. One file per person
   per Mac, so two Macs never write to the same file.
@@ -57,7 +58,7 @@ echo '{"path":"clients/acme/brand/old-logo.png"}' \
 | `add-artifact` | `url`, `path`; optional `source`, `title`, `description`, `partial`, `copied`, `via`, `by_name` | Files a claude.ai artifact in a project: `path` is exactly `clients/<client>/projects/<project>/files/<name>.html` or `personal/projects/<project>/files/<name>.html` (the project folder and its `project.md` card must already exist). With `source` (a full path to an `.html` or `.htm` file outside the brain, at most 5 MB, not UTF-16) it saves a copy with the artifact's address written into it; without, it saves a link card and needs a `title`. Never overwrites (a number is added). Replies `{"ok":true,"action":"add-artifact","path":…,"kind":"copy"|"link"}`. |
 | `add-link` | `url`, `path`, `title`; optional `type`, `note`, `via`, `by_name` | Saves a web address in a project as a small link page: `path` is the same shape as for `add-artifact`. The address must be an ordinary `https://` or `http://` web address: it refuses a user name or password in it, a local address, a claude.ai artifact address (use `add-artifact`), and anything with a password, key or token in it. `title` is 1-200 characters, `note` up to 300, `type` a short lower-case word (`live`, `staging`, `cms`, `analytics`, `ads`, `design`, `docs`, `hosting` or `other`; `other` when not sent). Never visits the address and never overwrites (a number is added). Replies `{"ok":true,"action":"add-link","path":…,"url":…}`. |
 | `edit-link` | `path`, `expect`, `url`, `title`; optional `type`, `note` (web link), `description` (claude.ai card), `via`, `by_name` | Changes a saved link in place: a web link saved by `add-link` or a claude.ai link card saved by `add-artifact`. `expect` is required (the library's version of the file). The file keeps its name and its added date. It must be exactly as the skill wrote it: a copied claude.ai page, a hand-made page or a link changed by hand is refused, never overwritten. A web link stays a web link (the same address rules as `add-link`) and a card stays a claude.ai address. `type` not sent keeps the saved type. Refused while the brain is syncing. Replies `{"ok":true,"action":"edit-link","path":…,"url":…,"kind":"web"|"card"}`. |
-| `capabilities` | none | `{"ok":true,"action":"capabilities","version":"0.6","features":["files-delete-v1","files-add-v1","files-artifact-v1","files-link-v1","files-link-edit-v1"]}` |
+| `capabilities` | none | `{"ok":true,"action":"capabilities","version":"0.7","features":["files-delete-v1","files-add-v1","files-artifact-v1","files-link-v1","files-link-edit-v1","files-add-html-v1"]}` |
 
 `via` names the tool (such as `TDS Cortex`); it's `tdsapp-files skill` when not sent. `expect` is
 the library's version of the file (`<bytes>-<modified time in ms>`): if the file has changed since,
@@ -141,7 +142,8 @@ For `add`:
 - a client folder that isn't there (it never makes one) or a `personal/` folder that isn't there;
   either one, or its `files`/`images` folder, being a link or a file;
 - in `images/`, anything but png, jpg, jpeg, webp and gif; in `files/`, anything but pdf, md, txt,
-  docx, csv, xlsx and pptx (no svg, html or avif, which can carry code); and a `source` whose type
+  docx, csv, xlsx, pptx, html and htm (no svg or avif, which can carry code); a web page over 5 MB
+  or starting with a UTF-16 byte-order mark; and a `source` whose type
   differs from the name it's saved under;
 - a `source` that isn't a full path to a regular file, is a link, is already inside the brain, or is
   over 32 MB;
@@ -185,3 +187,8 @@ Version 0.6 only adds `edit-link`; every other action works exactly as in 0.5. I
 `unknown action`, which is why the app checks `capabilities` for `files-link-edit-v1` before it shows Edit.
 A changed file is byte for byte what `add-link` or `add-artifact` would write for its new values and its
 original date, so older apps read it as before.
+
+Version 0.7 only lets `add` take `.html` and `.htm` into `files/` (checks: at most 5 MB, not UTF-16; the
+bytes are saved unchanged), and lists `files-add-html-v1` in `capabilities`. Every other action and type works
+exactly as in 0.6. An older script refuses a web page as a type it doesn't take, which is why the app checks
+`capabilities` for `files-add-html-v1` before it sends one.

@@ -11,12 +11,14 @@ import {
 import {
   createFilesSkillRunner,
   FILES_ADD_CAPABILITY,
+  FILES_ADD_HTML_CAPABILITY,
   FILES_ARTIFACT_CAPABILITY,
   FILES_LINK_CAPABILITY,
   FILES_SCRIPT,
   findFilesScript,
   findFilesSkill,
   hasAddCapability,
+  hasAddHtmlCapability,
   hasArtifactCapability,
   hasLinkCapability,
 } from './files-skill.ts';
@@ -387,6 +389,25 @@ describe('add (release 3, files-add-v1)', () => {
     };
     const u = setup({ capabilities: caps });
     expect(await hasAddCapability(createFilesSkillRunner(u.root, { env: u.env }))).toBe(true);
+    expect(await hasAddHtmlCapability(createFilesSkillRunner(u.root, { env: u.env }))).toBe(false);
+  });
+
+  it('reports the web page feature only when the script lists it (v0.7)', async () => {
+    expect(FILES_ADD_HTML_CAPABILITY).toBe('files-add-html-v1');
+    const t = setup();
+    expect(await hasAddHtmlCapability(createFilesSkillRunner(t.root, { env: t.env }))).toBe(false);
+    const u = setup({
+      capabilities: {
+        exit: 0,
+        out: JSON.stringify({
+          ok: true,
+          action: 'capabilities',
+          version: '0.7',
+          features: [FILES_ADD_CAPABILITY, FILES_ADD_HTML_CAPABILITY],
+        }),
+      },
+    });
+    expect(await hasAddHtmlCapability(createFilesSkillRunner(u.root, { env: u.env }))).toBe(true);
   });
 });
 

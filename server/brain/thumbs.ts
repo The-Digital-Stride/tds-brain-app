@@ -6,6 +6,8 @@
  * neighbouring files, from bytes it draws none. SVGs are drawn in a child process that is killed at
  * a hard time limit (`svg-render.ts`): a tiny SVG can take many seconds, and `sharp`'s own timeout
  * does not stop it.
+ *
+ * Web pages are drawn by Chrome, sealed (`page-render.ts`, plan 2026-12-08-html-thumbnails-and-uploads).
  */
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -14,7 +16,17 @@ import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import sharp from 'sharp';
 import { type LibraryFile, THUMB_WIDTHS, type Thumbnailer, type ThumbWidth } from '../../shared/contract.ts';
-import { looksLikeRaster, readCapped, readChecked, SVG_MAX_BYTES, THUMB_MAX_BYTES } from './library.ts';
+import {
+  looksLikeRaster,
+  PAGE_MAX_BYTES,
+  PAGE_THUMB_EXTS,
+  readCapped,
+  readChecked,
+  SVG_MAX_BYTES,
+  THUMB_MAX_BYTES,
+} from './library.ts';
+import { type DrawResult, type PageRenderer, renderPagePng } from './page-render.ts';
+import { wrapPage } from './page-wrap.ts';
 
 /** Fits inside the asked width and this height: a width-only resize of a very long image fails. */
 export const THUMB_MAX_HEIGHT = 16_000;
@@ -35,6 +47,8 @@ export const DOC_THUMB_WIDTH = 320;
 /** A broken file makes Quick Look hang rather than fail, so this is how most failures end. */
 const DEFAULT_QUICK_LOOK_TIMEOUT_MS = 5000;
 const MAX_QUICK_LOOK_OUTPUT = 32 * 1024 * 1024;
+/** A busy Mac or a broken Chrome: after this many time-outs in a row, page pictures stop until restart. */
+const PAGE_UNAVAILABLE_LIMIT = 3;
 
 /** True on a Mac with Quick Look. Checked once at start; elsewhere documents keep their icons. */
 export function quickLookAvailable(): boolean {
@@ -53,6 +67,9 @@ export interface ThumbOptions {
   /** How to run Quick Look, or null/missing where it is not there (documents then get no picture). */
   quickLook?: QuickLook | null;
   quickLookTimeoutMs?: number;
+  /** How to run Chrome (`chromeAvailable()`), or null/missing where it is not there (web pages then get no picture). */
+  pageRenderer?: PageRenderer | null;
+  pageRenderTimeoutMs?: number;
   maxConcurrent?: number;
   timeoutSeconds?: number;
   /** Wall-clock limit for one SVG, after which its process is killed. */
@@ -62,8 +79,6 @@ export interface ThumbOptions {
   onGenerate?: () => void;
   onGenerated?: () => void;
 }
-
-type DrawResult = Buffer | 'failed' | 'unavailable';
 
 function isInside(child: string, parent: string): boolean {
   return child === parent || child.startsWith(parent.endsWith(sep) ? parent : parent + sep);
@@ -198,6 +213,9 @@ export function createThumbnailer(dataDir: string, opts: ThumbOptions = {}): Thu
   const slots = limiter(Math.max(1, opts.maxConcurrent ?? DEFAULT_CONCURRENCY));
   const svgSlot = limiter(1);
   const quickLookSlot = limiter(1);
+  const pageSlot = limiter(1);
+  /** Page runs in a row that were 'unavailable'; at the limit, page pictures stop until restart. */
+  let pageUnavailable = 0;
   const maxPixels = opts.maxPixels ?? DEFAULT_MAX_PIXELS;
   const failed = new Map<string, true>();
   const inflight = new Map<string, Promise<string | null>>();
@@ -272,7 +290,74 @@ export function createThumbnailer(dataDir: string, opts: ThumbOptions = {}): Thu
     }
   }
 
+  /** One colour all over: a page that draws nothing without its scripts. Its icon says more. */
+  async function flat(png: Buffer): Promise<boolean> {
+    const { channels } = await sharp(png, { limitInputPixels: maxPixels, failOn: 'error' }).stats();
+    return channels.every((c) => c.min === c.max);
+  }
+
+  /** The page as the viewer serves it, drawn by Chrome; the shared slot is held only for the WebP step. */
+  async function drawPage(file: LibraryFile, width: ThumbWidth, renderer: PageRenderer): Promise<DrawResult> {
+    const read = await readChecked(file, PAGE_MAX_BYTES);
+    if (!read || read.truncated || read.data.length === 0) return 'failed';
+    const png = await renderPagePng(renderer, wrapPage(read.data), { timeoutMs: opts.pageRenderTimeoutMs });
+    if (png === 'unavailable') {
+      pageUnavailable++;
+      return png;
+    }
+    pageUnavailable = 0;
+    if (png === 'failed') return png;
+    await slots.acquire();
+    try {
+      if (await flat(png)) return 'failed';
+      return await sharp(png, { limitInputPixels: maxPixels, failOn: 'error' })
+        .resize({ width, height: THUMB_MAX_HEIGHT, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality: 80 })
+        .timeout({ seconds: opts.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS })
+        .toBuffer();
+    } catch {
+      return 'failed';
+    } finally {
+      slots.release();
+    }
+  }
+
+  /** Writes a made picture to the cache; a failure is remembered for this version, 'unavailable' is not. */
+  async function keep(out: DrawResult, dest: string, failKey: string): Promise<string | null> {
+    if (out === 'failed') remember(failKey);
+    if (!Buffer.isBuffer(out)) return null;
+    const tmp = `${dest}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+    try {
+      await fs.mkdir(cacheDir, { recursive: true, mode: 0o700 });
+      await fs.writeFile(tmp, out, { mode: 0o600 });
+      await fs.rename(tmp, dest);
+      return dest;
+    } catch {
+      // a full disk is not the picture's fault: try again next time
+      await fs.rm(tmp, { force: true }).catch(() => {});
+      return null;
+    }
+  }
+
+  /** One Chrome at a time, outside the shared slots, so a slow page never holds up images. */
+  async function makePage(file: LibraryFile, width: ThumbWidth, dest: string, failKey: string) {
+    const renderer = opts.pageRenderer;
+    if (!renderer) return null;
+    await pageSlot.acquire();
+    try {
+      if (await exists(dest)) return dest;
+      if (failed.has(failKey) || pageUnavailable >= PAGE_UNAVAILABLE_LIMIT) return null;
+      opts.onGenerate?.();
+      const out = await drawPage(file, width, renderer);
+      opts.onGenerated?.();
+      return await keep(out, dest, failKey);
+    } finally {
+      pageSlot.release();
+    }
+  }
+
   async function make(file: LibraryFile, width: ThumbWidth, dest: string, failKey: string) {
+    if (PAGE_THUMB_EXTS.has(file.item.ext)) return makePage(file, width, dest, failKey);
     const svg = file.item.ext === 'svg';
     const doc = file.item.kind === 'document';
     // One SVG and one Quick Look at a time, each taken before a shared slot, so a slow one never holds
@@ -286,19 +371,7 @@ export function createThumbnailer(dataDir: string, opts: ThumbOptions = {}): Thu
       opts.onGenerate?.();
       const out = await draw(file, width);
       opts.onGenerated?.();
-      if (out === 'failed') remember(failKey);
-      if (!Buffer.isBuffer(out)) return null;
-      const tmp = `${dest}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
-      try {
-        await fs.mkdir(cacheDir, { recursive: true, mode: 0o700 });
-        await fs.writeFile(tmp, out, { mode: 0o600 });
-        await fs.rename(tmp, dest);
-        return dest;
-      } catch {
-        // a full disk is not the picture's fault: try again next time
-        await fs.rm(tmp, { force: true }).catch(() => {});
-        return null;
-      }
+      return await keep(out, dest, failKey);
     } finally {
       slots.release();
       if (doc) quickLookSlot.release();
@@ -310,14 +383,20 @@ export function createThumbnailer(dataDir: string, opts: ThumbOptions = {}): Thu
     async get(file, width) {
       if (!(THUMB_WIDTHS as readonly number[]).includes(width)) return null;
       const { item } = file;
-      const cap = item.ext === 'svg' ? SVG_MAX_BYTES : THUMB_MAX_BYTES;
+      const page = PAGE_THUMB_EXTS.has(item.ext);
+      const cap = item.ext === 'svg' ? SVG_MAX_BYTES : page ? PAGE_MAX_BYTES : THUMB_MAX_BYTES;
       if (!item.thumb || item.bytes > cap) return null;
-      if (item.kind === 'document' && (!opts.quickLook || width !== DOC_THUMB_WIDTH)) return null;
+      // Pages, like documents, are drawn at one width only.
+      if (page) {
+        if (!opts.pageRenderer || width !== DOC_THUMB_WIDTH || pageUnavailable >= PAGE_UNAVAILABLE_LIMIT)
+          return null;
+      } else if (item.kind === 'document' && (!opts.quickLook || width !== DOC_THUMB_WIDTH)) return null;
       if (!(await writable())) return null;
       const failKey = hash(`fail\0${item.path}\0${file.version}`);
       if (failed.has(failKey)) return null;
-      // The name comes from a hash of the path, version and width, never from what the browser sent.
-      const key = hash(`thumb/v1\0${item.path}\0${file.version}\0${width}`);
+      // The name comes from a hash of the path, version and width, never from what the browser sent. Pages have
+      // their own part, so nothing from the withdrawn Quick Look build can show and a later fix can replace them.
+      const key = hash(`${page ? 'thumb/page1' : 'thumb/v1'}\0${item.path}\0${file.version}\0${width}`);
       const dest = join(cacheDir, `${key}.webp`);
       if (await exists(dest)) return dest;
       let p = inflight.get(key);

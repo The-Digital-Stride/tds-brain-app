@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import type { Identity, LibraryScope } from '../../shared/contract.ts';
+import { HTML_UPLOAD_MAX_BYTES, type Identity, type LibraryScope } from '../../shared/contract.ts';
 import { FilesChangeError } from '../../shared/files-contract.ts';
 import { LIBRARY_UPLOAD_MESSAGES } from '../../shared/library-upload-contract.ts';
 import {
@@ -257,7 +257,7 @@ describe('decideUpload: the one rule for flags and requests', () => {
       ok: false,
       refusal: 'bad-type',
     });
-    for (const name of ['x.html', 'x.htm', 'x', '.pdf', 'x.exe'])
+    for (const name of ['x.svg', 'x', '.pdf', 'x.exe'])
       expect(decideUpload({ scope: 'personal' }, name, ok), name).toEqual({ ok: false, refusal: 'bad-type' });
     expect(decideUpload({ scope: 'client:nobody' }, 'x.pdf', { scopes: SCOPES, mayAdd: false })).toEqual({
       ok: false,
@@ -546,6 +546,61 @@ describe('createLibraryUpload: save', () => {
       message: LIBRARY_UPLOAD_MESSAGES.notAllowed,
     });
     expect([...f.added, ...locked.added]).toEqual([]);
+  });
+
+  describe('web pages (plan 2026-12-08-html-thumbnails-and-uploads, decisions 9 to 11)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lu-html-'));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    const staged = (name: string, bytes: number) => {
+      const p = join(dir, name);
+      writeFileSync(p, Buffer.alloc(bytes, 0x61));
+      return p;
+    };
+    const htmlReq = (stagedPath: string, name = 'page.html'): LibraryUploadInput => ({
+      stagedPath,
+      name,
+      scope: 'client:acme-heating',
+    });
+
+    it('files a web page when the script lists files-add-html-v1', async () => {
+      const f = fake({ caps: ['files-add-v1', 'files-add-html-v1'] });
+      for (const name of ['page.html', 'old.htm']) {
+        const out = await f.service.save(htmlReq(staged(name, 10), name), sam);
+        expect(out.path).toBe(`clients/acme-heating/files/${name}`);
+      }
+      expect(f.added).toHaveLength(2);
+    });
+
+    it('takes exactly 5 MB', async () => {
+      const f = fake({ caps: ['files-add-v1', 'files-add-html-v1'] });
+      await f.service.save(htmlReq(staged('edge.html', HTML_UPLOAD_MAX_BYTES), 'edge.html'), sam);
+      expect(f.added).toHaveLength(1);
+    });
+
+    it('refuses with htmlNotYet when the script does not list it, before add', async () => {
+      const f = fake();
+      expect(await refusal(f.service.save(htmlReq(staged('a.html', 10)), sam))).toEqual({
+        code: 'bad-request',
+        message: LIBRARY_UPLOAD_MESSAGES.htmlNotYet,
+      });
+      expect(f.added).toEqual([]);
+    });
+
+    it('refuses with htmlTooLarge over 5 MB, before add', async () => {
+      const f = fake({ caps: ['files-add-v1', 'files-add-html-v1'] });
+      expect(
+        await refusal(
+          f.service.save(htmlReq(staged('big.html', HTML_UPLOAD_MAX_BYTES + 1), 'big.html'), sam),
+        ),
+      ).toEqual({ code: 'bad-request', message: LIBRARY_UPLOAD_MESSAGES.htmlTooLarge });
+      expect(f.added).toEqual([]);
+    });
+
+    it('leaves other types alone: a PDF needs no html feature and is not stat-ed', async () => {
+      const f = fake();
+      await f.service.save(scopeReq('client:acme-heating'), sam);
+      expect(f.added).toHaveLength(1);
+    });
   });
 
   it('refuses scopes with the contract words, before add', async () => {

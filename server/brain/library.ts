@@ -98,6 +98,11 @@ export interface LibraryOptions {
    * offered a picture (never web pages: see `DOC_THUMB_EXTS`). Must match what the thumbnailer was given. Default false.
    */
   docThumbs?: boolean;
+  /**
+   * True where Chrome can draw web pages (`chromeAvailable()`, plan 2026-12-08-html-thumbnails-and-uploads), so
+   * html and htm files are offered a picture. Must match what the thumbnailer was given. Default false.
+   */
+  pageThumbs?: boolean;
   /** Search limits. Tests lower them. */
   search?: Partial<{ budgetMs: number; concurrency: number }>;
   /**
@@ -546,16 +551,37 @@ export function svgSize(head: string): [number, number] | null {
  * Documents Quick Look draws well. Not md, txt or csv: it draws them as small grey text or tiny
  * tables, and their icons say more. Never html or htm: Quick Look's web view loads `file://` and
  * relative addresses, so a page in the brain could draw any local file (a token, an `.env`) into its
- * picture.
+ * picture. Chrome draws those instead, sealed (`PAGE_THUMB_EXTS`).
  */
 export const DOC_THUMB_EXTS: ReadonlySet<string> = new Set(['pdf', 'docx', 'xlsx', 'pptx']);
 
+/** Web pages Chrome draws (`page-render.ts`), up to the size the viewer opens. */
+export const PAGE_THUMB_EXTS: ReadonlySet<string> = new Set(['html', 'htm']);
+
+/** What this Mac can draw. Each must match what the thumbnailer was given. */
+export interface ThumbAbilities {
+  /** Quick Look is there: PDF and Office files. */
+  docThumbs?: boolean;
+  /** Chrome is there: html and htm, at most PAGE_MAX_BYTES, never a link card or a link file. */
+  pageThumbs?: boolean;
+}
+
 /**
- * Whether a picture can be made: an image under 50 MB, an SVG under 1 MB, or (where Quick Look is
- * there, `docThumbs`) a PDF or Office file under 50 MB.
+ * Whether a picture can be made: an image under 50 MB, an SVG under 1 MB, (where Quick Look is there)
+ * a PDF or Office file under 50 MB, or (where Chrome is there) a web page under 5 MB. `shortcut` is a
+ * claude.ai link card or a project link file: a page that stands for somewhere else keeps its icon.
  */
-export function canThumb(cls: FileClass, ext: string, bytes: number, docThumbs = false): boolean {
-  if (cls.kind === 'document') return docThumbs && DOC_THUMB_EXTS.has(ext) && bytes <= THUMB_MAX_BYTES;
+export function canThumb(
+  cls: FileClass,
+  ext: string,
+  bytes: number,
+  can: ThumbAbilities = {},
+  shortcut = false,
+): boolean {
+  if (cls.kind === 'document') {
+    if (PAGE_THUMB_EXTS.has(ext)) return (can.pageThumbs ?? false) && !shortcut && bytes <= PAGE_MAX_BYTES;
+    return (can.docThumbs ?? false) && DOC_THUMB_EXTS.has(ext) && bytes <= THUMB_MAX_BYTES;
+  }
   // Any kind added later gets no picture until someone decides it should.
   if (cls.kind !== 'image') return false;
   return bytes <= (ext === 'svg' ? SVG_MAX_BYTES : THUMB_MAX_BYTES);
@@ -653,7 +679,10 @@ async function pool<T>(items: T[], size: number, job: (item: T) => Promise<void>
 export function createLibrary(root: string, opts: LibraryOptions): Library {
   const now = opts.now ?? Date.now;
   const limits = { ...LIMITS, ...opts.limits };
-  const docThumbs = opts.docThumbs ?? false;
+  const abilities: ThumbAbilities = {
+    docThumbs: opts.docThumbs ?? false,
+    pageThumbs: opts.pageThumbs ?? false,
+  };
   const cache = new Map<string, Entry>();
   const gens = new Map<string, number>();
   /** One build per scope at a time, with the generation it started at. */
@@ -918,7 +947,9 @@ export function createLibrary(root: string, opts: LibraryOptions): Library {
     scope.id === LEGACY_PROJECTS_SCOPE ? 'personal' : scope.kind;
 
   function itemFor(scope: ScopeDef, f: Found, m: MetaEntry | undefined): LibraryItem {
-    const thumb = canThumb(f.cls, f.ext, f.bytes, docThumbs);
+    const artifact = m?.artifact && readsArtifact(f.ext, f.bytes) ? m.artifact : undefined;
+    const link = m?.link && readsArtifact(f.ext, f.bytes) && isLinkFilePath(f.rel) ? m.link : undefined;
+    const thumb = canThumb(f.cls, f.ext, f.bytes, abilities, artifact?.kind === 'link' || link !== undefined);
     return {
       id: idFor(scope.id, f.rel),
       kind: f.cls.kind,
@@ -940,10 +971,10 @@ export function createLibrary(root: string, opts: LibraryOptions): Library {
       thumb,
       view: viewFor(f.cls, f.ext, f.bytes),
       version: versionOf(f.bytes, f.mtimeMs),
-      ...(m?.artifact && readsArtifact(f.ext, f.bytes)
-        ? { artifact: m.artifact.kind === 'link' && m.card ? { ...m.artifact, ...m.card } : m.artifact }
+      ...(artifact
+        ? { artifact: artifact.kind === 'link' && m?.card ? { ...artifact, ...m.card } : artifact }
         : {}),
-      ...(m?.link && readsArtifact(f.ext, f.bytes) && isLinkFilePath(f.rel) ? { link: m.link } : {}),
+      ...(link ? { link } : {}),
     };
   }
 
@@ -1067,7 +1098,13 @@ export function createLibrary(root: string, opts: LibraryOptions): Library {
           ...item,
           bytes,
           modified: new Date(mtimeMs).toISOString(),
-          thumb: canThumb(cls, ext, bytes, docThumbs),
+          thumb: canThumb(
+            cls,
+            ext,
+            bytes,
+            abilities,
+            item.artifact?.kind === 'link' || item.link !== undefined,
+          ),
           view: viewFor(cls, ext, bytes),
           version: versionOf(bytes, mtimeMs),
         },

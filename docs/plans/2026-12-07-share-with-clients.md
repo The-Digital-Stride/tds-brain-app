@@ -43,7 +43,7 @@ they answered, and can stop sharing at any time.
 4. **Release 1 shares files from a client's area only**: HTML (`.html`, `.htm`) up to 5 MB and PDF up to 25 MB, in a `client:<slug>` scope (project files included). Personal files, templates, images, Word files and chat pages are later releases.
    Plain: the button shows on client HTML and PDF files; everything else is unchanged.
 5. **Off by default behind its own switch.** Toolbox: every share route and `/d/*` page answers 404 unless `CLIENT_SHARE_ENABLED=true`. It does not depend on `TIME_TOOL_ENABLED`.
-   Plain: the new public page does not exist on the live site until Ian switches it on, and he can switch it off again in a minute.
+   Plain: the new public page does not exist on the live site until Ian switches it on. Switching it on or off means changing the setting in Vercel and redeploying (a few minutes); one share can be stopped at once from the admin page.
 
 ### B. The connection (who Cortex is)
 

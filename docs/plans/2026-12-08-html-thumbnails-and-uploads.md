@@ -251,3 +251,14 @@ the builders start: `shared/contract.ts`, `shared/library-upload-contract.ts`, a
   acceptable (tests pin both sides). Follow-ups, not this merge: the preview panel's picture should jump the
   queue; log once when page pictures stop after three time-outs, and try again after a cool-down; each tab runs
   its own queue.
+
+### Follow-ups (2026-12-08, after v0.121.0)
+
+- **The details picture goes first.** `queuePicture(onTurn, first)`; `FilesPanel` passes `first` to its `Thumb`. It
+  never interrupts a picture that is already loading.
+  Plain: the picture of the file you just clicked no longer waits behind a folder of tiles.
+- **Page pictures recover by themselves.** After three Chrome time-outs in a row they pause for five minutes
+  (`pageCooldownMs`), not until restart. Then one page is tried: if Chrome answers, pictures carry on; if not,
+  they pause again. The app's log says so once when the pause starts and once when pictures are back.
+  Plain: one busy spell no longer leaves web pages on icons until the app is restarted.
+- Left as it is: each browser tab runs its own queue. The wait this can add is one drawing.

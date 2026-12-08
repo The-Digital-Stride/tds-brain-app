@@ -26,15 +26,20 @@ function startNext(): void {
   }
 }
 
-/** Calls `onTurn` once, when this picture may start loading: now, or when one ahead of it is released. */
-export function queuePicture(onTurn: () => void): PictureTurn {
+/**
+ * Calls `onTurn` once, when this picture may start loading: now, or when one ahead of it is released. `first`
+ * puts it at the head of the queue: the picture a person has just asked for (a file's details) should not wait
+ * behind a folder of tiles. It never interrupts a picture that is already loading.
+ */
+export function queuePicture(onTurn: () => void, first = false): PictureTurn {
   let state: 'waiting' | 'loading' | 'done' = 'waiting';
   const start = () => {
     state = 'loading';
     loading++;
     onTurn();
   };
-  queue.push(start);
+  if (first) queue.unshift(start);
+  else queue.push(start);
   startNext();
   return {
     waiting: () => state === 'waiting',

@@ -169,7 +169,7 @@ function buildBrainSide(path: string | null) {
   const quickLook = quickLookAvailable() ? { command: QUICK_LOOK_COMMAND } : null;
   const chrome = chromeAvailable();
   const pageRenderer = chrome ? { command: chrome } : null;
-  const thumbs = createThumbnailer(config.dataDir, { brainRoot: path, quickLook, pageRenderer });
+  const thumbs = createThumbnailer(config.dataDir, { brainRoot: path, quickLook, pageRenderer, log });
   // Off (root null) when the data folder and the brain overlap; it logs why. It sweeps only once
   // started, after `listen`: a second `pnpm start` that finds the port taken must leave it alone.
   const uploads = createUploadStaging({ dataDir: config.dataDir, brainRoot: path, log });

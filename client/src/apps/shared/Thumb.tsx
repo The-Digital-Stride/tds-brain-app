@@ -23,6 +23,7 @@ export function Thumb({
   label = '',
   icon = 'image',
   iconSize = 22,
+  first = false,
 }: {
   item: LibraryItem;
   width: 96 | 320;
@@ -31,6 +32,8 @@ export function Thumb({
   /** The standard tile's icon: the image icon, or a document's format icon. */
   icon?: IconName;
   iconSize?: number;
+  /** A drawn picture the person has just asked for (a file's details): it goes to the head of the queue. */
+  first?: boolean;
 }) {
   const { libraryVersion } = useStore();
   const version = `${item.id}|${item.modified}|${libraryVersion}`;
@@ -57,7 +60,7 @@ export function Thumb({
           turn.current = queuePicture(() => {
             granted.current = src;
             setTurnFor(src);
-          });
+          }, first);
         } else if (!near && turn.current?.waiting()) {
           // Scrolled away before its turn: let the ones on screen go first.
           turn.current.release();
@@ -73,7 +76,7 @@ export function Thumb({
       turn.current?.release();
       turn.current = null;
     };
-  }, [queued, plain, src]);
+  }, [queued, plain, src, first]);
   const settled = () => turn.current?.release();
   return (
     <span ref={box} className="img-thumb" data-plain={plain ? 'true' : undefined}>

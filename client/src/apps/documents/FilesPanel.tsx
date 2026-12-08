@@ -51,6 +51,7 @@ function DocDetails({ doc, onAsk, onOpen, onDelete }: DetailsProps & { doc: Libr
           label={`Preview of ${doc.title}`}
           icon={FORMAT_ICONS[doc.format ?? 'doc']}
           iconSize={32}
+          first
         />
       </div>
       <h3 className="lib-name">{doc.title}</h3>

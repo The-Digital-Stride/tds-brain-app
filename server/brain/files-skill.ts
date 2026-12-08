@@ -41,6 +41,12 @@ export const ADD_TIMEOUT_MS = 60_000;
 export const FILES_ADD_CAPABILITY = 'files-add-v1';
 
 /**
+ * The script's `capabilities` feature for web pages in `add` (tdsapp-files v0.7, plan
+ * 2026-12-08-html-thumbnails-and-uploads, decision 10). The app sends .html and .htm only when it is listed.
+ */
+export const FILES_ADD_HTML_CAPABILITY = 'files-add-html-v1';
+
+/**
  * The script's `capabilities` feature for `add-artifact` (tdsapp-files v0.4, plan
  * 2026-11-23-claude-artifacts-in-projects, decision 7). The app offers "Add a claude.ai page" only when it is listed.
  */
@@ -344,6 +350,11 @@ export async function hasDeleteCapability(runner: Pick<FilesSkillRunner, 'capabi
 /** True when the script is there and reports `add`. The caller checks the skill's `roles:`. */
 export async function hasAddCapability(runner: Pick<FilesSkillRunner, 'capabilities'>): Promise<boolean> {
   return (await runner.capabilities()).includes(FILES_ADD_CAPABILITY);
+}
+
+/** True when the script is there and reports web pages in `add`. The caller checks the skill's `roles:`. */
+export async function hasAddHtmlCapability(runner: Pick<FilesSkillRunner, 'capabilities'>): Promise<boolean> {
+  return (await runner.capabilities()).includes(FILES_ADD_HTML_CAPABILITY);
 }
 
 /** True when the script is there and reports `add-artifact`. The caller checks the skill's `roles:`. */

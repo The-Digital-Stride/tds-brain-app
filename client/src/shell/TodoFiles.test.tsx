@@ -10,7 +10,7 @@ import type {
   TodoItem,
   TodoList,
 } from '../../../shared/contract.ts';
-import { MAX_UPLOAD_BYTES, TODO_ATTACHMENTS_MAX } from '../../../shared/contract.ts';
+import { HTML_UPLOAD_MAX_BYTES, MAX_UPLOAD_BYTES, TODO_ATTACHMENTS_MAX } from '../../../shared/contract.ts';
 import { card, projectList } from '../apps/projects/testing.ts';
 import { projectsStore } from '../state/projects.ts';
 import { pickOption } from '../test/pick.ts';
@@ -1284,6 +1284,25 @@ describe('files chosen in the Add form', () => {
     expect((await within(form).findByRole('alert')).textContent).toBe(
       `A task can hold up to ${TODO_ATTACHMENTS_MAX} files.`,
     );
+  });
+
+  it('names the web page types and turns away a web page over 5 MB', async () => {
+    withLinks();
+    mount();
+    const form = await openForm();
+    addFile();
+    pickFiles([file('virus.exe')]);
+    expect((await within(form).findByRole('alert')).textContent).toContain(
+      'Markdown, text and web page (HTML) files can be added.',
+    );
+    addFile();
+    pickFiles([file('big.html', HTML_UPLOAD_MAX_BYTES + 1)]);
+    expect((await within(form).findByRole('alert')).textContent).toContain(
+      '"big.html" wasn\'t added: web pages can be up to 5 MB.',
+    );
+    addFile();
+    pickFiles([file('page.htm', 1000)]);
+    expect(await within(form).findByText(/Added page\.htm/)).toBeTruthy();
   });
 
   it('refuses a link twice and a bad address, in the block', async () => {

@@ -86,7 +86,7 @@ describe('a file in the viewer', () => {
   it('opens an HTML page in a frame that may run scripts but never gets the app origin', () => {
     const { container } = render(stage(page));
     const frame = container.querySelector('iframe') as HTMLIFrameElement;
-    expect(frame.getAttribute('sandbox')).toBe('allow-scripts allow-popups');
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
     expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer');
     expect(frame.getAttribute('title')).toBe('Explainer');
     expect(frame.getAttribute('src')).toBe(`/api/library/page/${encodeURIComponent(page.id)}`);

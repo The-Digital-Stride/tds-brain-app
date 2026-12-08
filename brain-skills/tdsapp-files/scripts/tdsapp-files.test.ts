@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { FILES_ADD_HTML_CAPABILITY } from '../../../server/brain/files-skill.ts';
 import { versionOf as libraryVersionOf } from '../../../server/brain/library.ts';
 import { classify, isNeverListed as libraryNeverListed } from '../../../server/brain/library-rules.ts';
 import { memberSlug as appMemberSlug } from '../../../server/brain/util.ts';
@@ -58,6 +59,7 @@ interface FilesModule {
   run(action: string, input: unknown, ctx: Ctx): { exit: number; reply: Reply };
   memberSlug(name: string): string;
   cleanArtifactUrl(input: unknown): string | null;
+  ADD_HTML_CAPABILITY: string;
   cleanLinkUrl(input: unknown): { ok: boolean; url?: string; insecure?: boolean; reason?: string };
   linkMetaBlock(meta: { url: string; added: string; type: string; title: string; note: string }): string;
   isNeverListed(rel: string): boolean;
@@ -905,16 +907,18 @@ describe('command line', () => {
     expect(r.json).toEqual({
       ok: true,
       action: 'capabilities',
-      version: '0.6',
+      version: '0.7',
       features: [
         FILES_CAPABILITY,
         'files-add-v1',
         'files-artifact-v1',
         'files-link-v1',
         'files-link-edit-v1',
+        'files-add-html-v1',
       ],
     });
-    expect(files.SCRIPT_VERSION).toBe('0.6');
+    expect(files.SCRIPT_VERSION).toBe('0.7');
+    expect(files.ADD_HTML_CAPABILITY).toBe(FILES_ADD_HTML_CAPABILITY);
   });
 
   it('deletes with exit 0 and refuses with exit 2', () => {
@@ -1018,6 +1022,64 @@ describe('add', () => {
   beforeEach(() => {
     mkdirSync(abs('clients/acme'), { recursive: true });
     put('clients/acme/profile.md', 'profile');
+  });
+
+  it('saves a web page (html and htm) into files/ byte for byte, and logs it (v0.7)', () => {
+    const bytes = Buffer.concat([
+      Buffer.from('<p>caf'),
+      Buffer.from([0xc3, 0xa9, 0x0d, 0x0a]),
+      Buffer.from('</p>'),
+    ]);
+    for (const name of ['page.html', 'old.htm']) {
+      const src = join(outside, name);
+      writeFileSync(src, bytes);
+      const r = add(`clients/acme/files/${name}`, src);
+      expect(r).toEqual({ exit: 0, reply: { ok: true, action: 'add', path: `clients/acme/files/${name}` } });
+      expect(readFileSync(abs(`clients/acme/files/${name}`)).equals(bytes)).toBe(true);
+    }
+    expect(logLines().map((l) => l.path)).toEqual([
+      'clients/acme/files/page.html',
+      'clients/acme/files/old.htm',
+    ]);
+  });
+
+  it('keeps a web page out of images/ and requires the source extension to match', () => {
+    expectRefused(add('clients/acme/images/page.html', source('p.html', '<p>x</p>')), 'not-allowed');
+    expectRefused(add('clients/acme/files/page.html', source('p.htm', '<p>x</p>')), 'bad-request');
+    expect(existsSync(abs('clients/acme/files/page.html'))).toBe(false);
+  });
+
+  it('refuses a web page over 5 MB or in UTF-16, saving nothing', () => {
+    const big = Buffer.alloc(5 * 1024 * 1024 + 1, 0x61);
+    expectRefused(
+      add('clients/acme/files/big.html', source('big.html', big as unknown as string)),
+      'bad-request',
+    );
+    expectRefused(
+      add(
+        'clients/acme/files/le.html',
+        source('le.html', Buffer.from([0xff, 0xfe, 0x3c, 0x00]) as unknown as string),
+      ),
+      'bad-request',
+    );
+    expectRefused(
+      add(
+        'clients/acme/files/be.htm',
+        source('be.htm', Buffer.from([0xfe, 0xff, 0x00, 0x3c]) as unknown as string),
+      ),
+      'bad-request',
+    );
+    expect(existsSync(abs('clients/acme/files'))).toBe(false);
+    const ok = Buffer.alloc(5 * 1024 * 1024, 0x61);
+    expect(add('clients/acme/files/edge.html', source('edge.html', ok as unknown as string)).exit).toBe(0);
+  });
+
+  it('still takes a UTF-16-looking start in other types (only web pages are checked)', () => {
+    const r = add(
+      'clients/acme/files/a.txt',
+      source('a.txt', Buffer.from([0xff, 0xfe, 0x61, 0x00]) as unknown as string),
+    );
+    expect(r.exit).toBe(0);
   });
 
   it("copies a client document into the client's files/ folder, making it, and logs it", () => {
@@ -1225,8 +1287,9 @@ describe('add', () => {
       ['clients/acme/files/b.png', 'b.png', false],
       ['clients/acme/images/b.svg', 'b.svg', false],
       ['clients/acme/images/b.avif', 'b.avif', false],
-      ['clients/acme/files/b.html', 'b.html', false],
-      ['clients/acme/files/b.htm', 'b.htm', false],
+      ['clients/acme/files/b.html', 'b.html', true],
+      ['clients/acme/files/b.htm', 'b.htm', true],
+      ['clients/acme/images/b.html', 'b.html', false],
       ['clients/acme/files/b.zip', 'b.zip', false],
       ['clients/acme/files/b', 'b', false],
       ['clients/acme/files/c.pdf', 'c.txt', false],
@@ -1784,7 +1847,7 @@ describe('edit-link', () => {
     const r = call('capabilities');
     expect(r.reply.features).toContain('files-link-edit-v1');
     expect(mod.LINK_EDIT_CAPABILITY).toBe('files-link-edit-v1');
-    expect(r.reply.version).toBe('0.6');
+    expect(r.reply.version).toBe('0.7');
   });
 
   it('rewrites a web link in place: new fields, same path, same added date, the app reads it back', () => {

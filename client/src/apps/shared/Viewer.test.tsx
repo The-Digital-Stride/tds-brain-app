@@ -13,7 +13,7 @@ describe('FileStage page frame', () => {
   it('runs scripts but never gets the app origin', () => {
     render(<FileStage item={item} />);
     const frame = document.querySelector('iframe') as HTMLIFrameElement;
-    expect(frame.getAttribute('sandbox')).toBe('allow-scripts allow-popups');
+    expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
     expect(frame.getAttribute('src')).toBe('/api/library/page/i1');
   });
 

@@ -15,6 +15,7 @@ import { createAppUsage } from './brain/app-usage.ts';
 import { appStateFor, decideBrain } from './brain/decide.ts';
 import { createBrainReaders } from './brain/index.ts';
 import { checkBrain, findBrainCandidates } from './brain/locate.ts';
+import { chromeAvailable } from './brain/page-render.ts';
 import { createSkillLevels } from './brain/skill-levels.ts';
 import { ownLevel } from './brain/skills.ts';
 import { createThumbnailer, QUICK_LOOK_COMMAND, quickLookAvailable } from './brain/thumbs.ts';
@@ -163,9 +164,12 @@ function buildBrainSide(path: string | null) {
       share: undefined,
     };
   }
-  // Checked once, and the same answer given to both: the list offers document pictures only where they can be made.
+  // Checked once, and the same answer given to both: the list offers document and page pictures only where
+  // they can be made (Quick Look for documents, the Mac's own Chrome for web pages).
   const quickLook = quickLookAvailable() ? { command: QUICK_LOOK_COMMAND } : null;
-  const thumbs = createThumbnailer(config.dataDir, { brainRoot: path, quickLook });
+  const chrome = chromeAvailable();
+  const pageRenderer = chrome ? { command: chrome } : null;
+  const thumbs = createThumbnailer(config.dataDir, { brainRoot: path, quickLook, pageRenderer });
   // Off (root null) when the data folder and the brain overlap; it logs why. It sweeps only once
   // started, after `listen`: a second `pnpm start` that finds the port taken must leave it alone.
   const uploads = createUploadStaging({ dataDir: config.dataDir, brainRoot: path, log });
@@ -177,7 +181,11 @@ function buildBrainSide(path: string | null) {
     ownLevel: (skill) => ownLevel(path, skill),
   };
   const levelOptions = { levels, chatLevels: createChatLevelStore(config.dataDir) };
-  const brain = createBrainReaders(path, { dataDir: config.dataDir, docThumbs: quickLook !== null });
+  const brain = createBrainReaders(path, {
+    dataDir: config.dataDir,
+    docThumbs: quickLook !== null,
+    pageThumbs: pageRenderer !== null,
+  });
   // Pages Claude writes (plan 2026-11-14-artifacts-in-app): copied into the app's data folder, kept per
   // brain, never in the brain. Sources may sit in Claude's temporary folder or the brain (each chat's
   // folder is the brain).

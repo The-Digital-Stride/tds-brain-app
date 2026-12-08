@@ -8,7 +8,6 @@ import type {
 import { api } from '../../api.ts';
 import { Confirm } from '../../shell/Confirm.tsx';
 import { Fold } from '../../shell/Fold.tsx';
-import '../../styles/share.css';
 import { CopyLinkButton } from './CopyLink.tsx';
 import { type SharePlace, shareStore } from './store.ts';
 import { Spin, WaitLine } from './Waiting.tsx';

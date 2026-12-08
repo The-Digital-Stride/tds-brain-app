@@ -13,7 +13,8 @@ import { PROJECT_LINKS_MAX, type ProjectKey, type ProjectList } from './projects
 
 /**
  * The extensions a library upload may have: the same list as a to-do upload (the script's own `add`
- * list; no svg, html or htm, which can carry code). Lower case, no dot.
+ * list; no svg). Lower case, no dot. A web page (HTML_UPLOAD_TYPES in contract.ts) is filed only where the
+ * script lists 'files-add-html-v1' and the page is at most HTML_UPLOAD_MAX_BYTES.
  */
 export const LIBRARY_UPLOAD_TYPES: readonly string[] = TODO_UPLOAD_TYPES;
 
@@ -59,7 +60,8 @@ export interface LibraryUploadResponse {
 /**
  * Errors on ROUTES.libraryUpload, each with a plain UK-English `error`:
  * 400 `bad-request` (a body that is not a LibraryUploadRequest, an unknown or used upload id, a type not in
- * LIBRARY_UPLOAD_TYPES, a staged kind that differs from the library's kind for the extension),
+ * LIBRARY_UPLOAD_TYPES, a staged kind that differs from the library's kind for the extension, a web page over
+ * HTML_UPLOAD_MAX_BYTES (`htmlTooLarge`), a web page where the script lacks 'files-add-html-v1' (`htmlNotYet`)),
  * 403 `not-allowed` (the files skill is missing, its `roles:` refuse this person, it lacks 'files-add-v1',
  * the scope or project can't take uploads, or the script refuses), 404 `not-found` (no such scope or
  * project), 409 `changed` (the project card changed since `expect`), 500 `internal`.
@@ -75,7 +77,10 @@ export interface LibraryUploadResponse {
 export const LIBRARY_UPLOAD_MESSAGES = {
   badRequest: "That upload wasn't understood. Reload the page and try again.",
   badType:
-    "That type of file can't be added. Only PNG, JPG, WebP, GIF, PDF, Word, Excel, PowerPoint, CSV, Markdown and text files can be added.",
+    "That type of file can't be added. Only PNG, JPG, WebP, GIF, PDF, Word, Excel, PowerPoint, CSV, Markdown, text and web page (HTML) files can be added.",
+  /** The brain's files script is older than v0.7 on this Mac. */
+  htmlNotYet: "Web pages can't be added yet. Try again once the Brain on this Mac has updated.",
+  htmlTooLarge: 'That web page is too large to add. Web pages can be up to 5 MB.',
   notAllowed: "You can't add files here.",
   noSuchPlace: "That library couldn't be found. Reload the page and try again.",
   noSuchProject: "That project couldn't be found. It may have been moved.",

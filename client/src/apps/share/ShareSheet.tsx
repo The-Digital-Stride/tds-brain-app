@@ -17,7 +17,6 @@ import { useSheetHold } from '../../shell/useSheetHold.ts';
 import { useStore } from '../../store.tsx';
 import { myDay } from '../my-day/store.ts';
 import { useKeepFocus } from '../projects/useKeepFocus.ts';
-import '../../styles/share.css';
 import { CopyLinkButton } from './CopyLink.tsx';
 import { type SharePlace, shareStore, useShareFile } from './store.ts';
 import { Spin, WaitLine } from './Waiting.tsx';

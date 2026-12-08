@@ -196,6 +196,13 @@
     "alt": "Files on the Images tab, with one picture selected."
   },
   {
+    "id": "files-pages",
+    "scene": "files-pages",
+    "crop": ".lib-main",
+    "callouts": [],
+    "alt": "Northwind's documents in the grid. The web page shows a picture of itself."
+  },
+  {
     "id": "attach-files",
     "scene": "attach-files",
     "crop": ".home-composer .composer",

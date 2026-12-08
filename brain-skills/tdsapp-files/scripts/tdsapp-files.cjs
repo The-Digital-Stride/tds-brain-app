@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// tdsapp-files.cjs (v0.4): delete library files into a holding folder, put them back, erase them
+// tdsapp-files.cjs (v0.7): delete library files into a holding folder, put them back, erase them
 // after 30 days, and keep a team action log. The plan is the app repo's
 // docs/plans/2026-11-15-delete-library-files.md (decisions 1-5 and 9); the shapes are in its
 // shared/files-contract.ts (a test checks the constants here match). v0.2 adds `add`, which copies
@@ -11,6 +11,8 @@
 // (docs/plans/2026-11-23-claude-artifacts-in-projects.md, decisions 2, 6 and 7). v0.5 adds `add-link`, which files a web address in a
 // project's files/ folder as a small link page (docs/plans/2026-12-01-project-links.md). v0.6 adds `edit-link`, which
 // changes a saved web link or claude.ai link card in place (docs/plans/2026-12-02-edit-project-links.md).
+// v0.7 lets `add` take web pages (.html, .htm) into files/, at most 5 MB and not UTF-16, saved byte for byte
+// (docs/plans/2026-12-08-html-thumbnails-and-uploads.md, decision 9).
 //
 // Usage:
 //   echo '<json>' | node .claude/skills/tdsapp-files/scripts/tdsapp-files.cjs <action>
@@ -71,7 +73,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const SCRIPT_VERSION = '0.6';
+const SCRIPT_VERSION = '0.7';
 
 // Mirrors shared/files-contract.ts (a test checks they match).
 const PURGE_AFTER_DAYS = 30;
@@ -89,7 +91,10 @@ const FILES_CAPABILITY = 'files-delete-v1';
 const ADD_CAPABILITY = 'files-add-v1';
 const ADD_MAX_BYTES = 32 * 1024 * 1024;
 const ADD_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
-const ADD_DOCUMENT_EXTENSIONS = ['pdf', 'md', 'txt', 'docx', 'csv', 'xlsx', 'pptx'];
+const ADD_DOCUMENT_EXTENSIONS = ['pdf', 'md', 'txt', 'docx', 'csv', 'xlsx', 'pptx', 'html', 'htm'];
+// v0.7: `add` takes web pages, with two checks on top of readSource (size and UTF-16).
+const ADD_HTML_CAPABILITY = 'files-add-html-v1';
+const ADD_HTML_EXTENSIONS = ['html', 'htm'];
 const ADD_FOLDERS = { images: ADD_IMAGE_EXTENSIONS, files: ADD_DOCUMENT_EXTENSIONS };
 const ADD_NAME_TRIES = 1000;
 // v0.4: `add-artifact`.
@@ -902,6 +907,14 @@ function writeNew(ctx, dir, folder, name0, data, gitRule) {
   return finalRel;
 }
 
+// A web page may be at most ARTIFACT_MAX_BYTES (what the app can open) and not UTF-16, as add-artifact words it.
+function checkWebPage(data) {
+  if (data.length > ARTIFACT_MAX_BYTES) throw refuse('bad-request', `source is over ${ARTIFACT_MAX_BYTES / 1024 / 1024} MB`);
+  if (data.length >= 2 && ((data[0] === 0xff && data[1] === 0xfe) || (data[0] === 0xfe && data[1] === 0xff))) {
+    throw refuse('bad-request', 'source is UTF-16; save it as UTF-8 first');
+  }
+}
+
 function addFile(input, ctx) {
   const rel = input.path;
   const target = addTargetOf(rel);
@@ -911,6 +924,7 @@ function addFile(input, ctx) {
     throw refuse('not-allowed', 'only people on the team in .team-config/roles.json can add client files');
   }
   const data = readSource(ctx, input.source, target.ext);
+  if (ADD_HTML_EXTENSIONS.includes(target.ext)) checkWebPage(data);
   existingFolder(ctx, target.home);
   // Checked before anything is made: a client file must reach the team, a personal one never may.
   const gitRule = target.scope === 'client' ? requireNotIgnored : requireIgnored;
@@ -1463,7 +1477,7 @@ function editLink(input, ctx) {
 }
 
 function capabilities() {
-  return { ok: true, action: 'capabilities', version: SCRIPT_VERSION, features: [FILES_CAPABILITY, ADD_CAPABILITY, ARTIFACT_CAPABILITY, LINK_CAPABILITY, LINK_EDIT_CAPABILITY] };
+  return { ok: true, action: 'capabilities', version: SCRIPT_VERSION, features: [FILES_CAPABILITY, ADD_CAPABILITY, ARTIFACT_CAPABILITY, LINK_CAPABILITY, LINK_EDIT_CAPABILITY, ADD_HTML_CAPABILITY] };
 }
 
 // ---- command line ------------------------------------------------------------------------------
@@ -1572,6 +1586,7 @@ module.exports = {
   ADD_MAX_BYTES,
   ADD_IMAGE_EXTENSIONS,
   ADD_DOCUMENT_EXTENSIONS,
+  ADD_HTML_CAPABILITY,
   IMAGE_EXTENSIONS,
   DOCUMENT_EXTENSIONS,
   LIBRARY_EXTENSIONS,

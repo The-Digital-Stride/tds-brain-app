@@ -52,6 +52,8 @@ export interface BrainDeps {
   dataDir?: string | null;
   /** Where Quick Look can draw documents: offer pictures of them (see `LibraryOptions.docThumbs`). */
   docThumbs?: boolean;
+  /** Where Chrome can draw web pages: offer pictures of them (see `LibraryOptions.pageThumbs`). */
+  pageThumbs?: boolean;
   /** How the brain's `todo` skill script is run. Tests pass an environment or a spawner. */
   todoSkill?: TodoSkillOptions;
   /** Runs git for the to-do handover fallback. Tests inject a fake. */
@@ -250,6 +252,7 @@ export function createBrainReaders(
     clients: () => listClients(root),
     dataDir: deps.dataDir ?? null,
     docThumbs: deps.docThumbs ?? false,
+    pageThumbs: deps.pageThumbs ?? false,
     search: deps.librarySearch,
     deletion: async () => {
       const who = await deleteAccess();

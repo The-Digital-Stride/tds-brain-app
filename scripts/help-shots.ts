@@ -60,6 +60,7 @@ const VIEWPORTS: Record<string, { width: number; height: number }> = {
   'todos-drawer': { width: 1000, height: 600 },
   'skills-drawer': { width: 1000, height: 560 },
   'files-grid': { width: 920, height: 640 },
+  'files-pages': { width: 920, height: 520 },
   'files-all': { width: 1400, height: 820 },
   'share-sheet': { width: 1200, height: 1000 },
   'share-section': { width: 1200, height: 900 },
@@ -616,6 +617,30 @@ const SCENES: Record<string, Scene> = {
     await page.locator('.img-tile img').first().waitFor();
     await thumbsLoaded(page);
     await page.locator('.img-tile .tick').first().check();
+  },
+
+  // Docs in the grid: the demo's Northwind proposal is a web page, so its tile shows a picture of the page.
+  async 'files-pages'(page) {
+    await openApp(page, 'Files');
+    const pick = page.getByRole('combobox', { name: 'Library' });
+    await pick.click();
+    await pick.fill('Northwind');
+    await page
+      .getByRole('option', { name: /^Northwind/ })
+      .first()
+      .click();
+    await page.locator('.lib-filter').getByRole('radio', { name: /^Docs/ }).click();
+    await page.getByRole('radio', { name: /^Grid/ }).first().click();
+    // The picture is drawn by a hidden Chrome the first time, which takes about a second.
+    await page.waitForFunction(
+      () =>
+        [...document.querySelectorAll<HTMLImageElement>('.doc-tile img')].some(
+          (i) => i.complete && i.naturalWidth > 0,
+        ),
+      null,
+      { timeout: 20000 },
+    );
+    await sleep(300);
   },
 
   // All work: the one picker set to every client's files, in cards by client, with the rail showing Files.

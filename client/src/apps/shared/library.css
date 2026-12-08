@@ -265,7 +265,7 @@
     margin-top: 0;
   }
   /*
- * Pictures and the grid (Images, and Documents where Quick Look can draw them) -------------------
+ * Pictures and the grid (Images, and Documents where Quick Look or Chrome can draw them) ---------
  * The picture sits flat in its box, contained at its own proportions, with a hairline edge and no
  * shadow. The box is 3:2 unless the app sets `--thumb-ratio` (a page is 3:4). Where there is no
  * picture the standard tile fills the same box: the app's icon, centred.

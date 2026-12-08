@@ -2,7 +2,7 @@
   /*
  * Share with client (plan 2026-12-07-share-with-clients, section H): the sheet, the "Shared with client" section in
  * a file's details, and the button in the file viewer's header. It only lays out the shared pieces (.card, .form-field, .notice,
- * .btn, .tick, Fold); nothing here is a new look. Imported by the components that use it, so it loads with the viewer.
+ * .btn, .tick, Fold); nothing here is a new look. Imported in main.tsx with the other eager sheets (the viewer is eager), never by a component: see main.tsx.
  */
   .share-sheet {
     display: grid;

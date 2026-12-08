@@ -31,6 +31,24 @@ describe('queuePicture', () => {
     d.release();
   });
 
+  it('starts a picture asked for first before the ones already waiting, without interrupting any', () => {
+    const started: string[] = [];
+    const a = queuePicture(() => started.push('a'));
+    const b = queuePicture(() => started.push('b'));
+    const c = queuePicture(() => started.push('c'));
+    const d = queuePicture(() => started.push('d'));
+    const asked = queuePicture(() => started.push('asked'), true);
+    // a and b were already loading: they carry on, and the asked-for one is next.
+    expect(started).toEqual(['a', 'b']);
+    a.release();
+    expect(started).toEqual(['a', 'b', 'asked']);
+    b.release();
+    asked.release();
+    expect(started).toEqual(['a', 'b', 'asked', 'c', 'd']);
+    c.release();
+    d.release();
+  });
+
   it('counts a release once, however often it is called', () => {
     const started: string[] = [];
     const a = queuePicture(() => started.push('a'));

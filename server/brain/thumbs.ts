@@ -47,8 +47,10 @@ export const DOC_THUMB_WIDTH = 320;
 /** A broken file makes Quick Look hang rather than fail, so this is how most failures end. */
 const DEFAULT_QUICK_LOOK_TIMEOUT_MS = 5000;
 const MAX_QUICK_LOOK_OUTPUT = 32 * 1024 * 1024;
-/** A busy Mac or a broken Chrome: after this many time-outs in a row, page pictures stop until restart. */
+/** A busy Mac or a broken Chrome: after this many time-outs in a row, page pictures pause for a while. */
 const PAGE_UNAVAILABLE_LIMIT = 3;
+/** How long the pause lasts. Then one page is tried: if Chrome answers, pictures carry on; if not, they pause again. */
+const DEFAULT_PAGE_COOLDOWN_MS = 5 * 60_000;
 
 /** True on a Mac with Quick Look. Checked once at start; elsewhere documents keep their icons. */
 export function quickLookAvailable(): boolean {
@@ -70,6 +72,12 @@ export interface ThumbOptions {
   /** How to run Chrome (`chromeAvailable()`), or null/missing where it is not there (web pages then get no picture). */
   pageRenderer?: PageRenderer | null;
   pageRenderTimeoutMs?: number;
+  /** How long page pictures pause after Chrome fails to answer three times in a row. */
+  pageCooldownMs?: number;
+  /** Told once when page pictures pause, and once when they work again. */
+  log?: (line: string) => void;
+  /** The clock (tests move it on). */
+  now?: () => number;
   maxConcurrent?: number;
   timeoutSeconds?: number;
   /** Wall-clock limit for one SVG, after which its process is killed. */
@@ -214,8 +222,16 @@ export function createThumbnailer(dataDir: string, opts: ThumbOptions = {}): Thu
   const svgSlot = limiter(1);
   const quickLookSlot = limiter(1);
   const pageSlot = limiter(1);
-  /** Page runs in a row that were 'unavailable'; at the limit, page pictures stop until restart. */
+  const now = opts.now ?? Date.now;
+  const pageCooldownMs = opts.pageCooldownMs ?? DEFAULT_PAGE_COOLDOWN_MS;
+  /** Page runs in a row that were 'unavailable'; at the limit, page pictures pause (see `pagesPaused`). */
   let pageUnavailable = 0;
+  /** When the pause ends. The count is kept through it, so the first run afterwards decides: one more
+   *  'unavailable' pauses again at once, and anything else starts the count afresh. */
+  let pagesPausedUntil = 0;
+  /** Said once for a run of pauses, however many times Chrome is tried and found still not answering. */
+  let pauseLogged = false;
+  const pagesPaused = () => now() < pagesPausedUntil;
   const maxPixels = opts.maxPixels ?? DEFAULT_MAX_PIXELS;
   const failed = new Map<string, true>();
   const inflight = new Map<string, Promise<string | null>>();
@@ -303,9 +319,22 @@ export function createThumbnailer(dataDir: string, opts: ThumbOptions = {}): Thu
     const png = await renderPagePng(renderer, wrapPage(read.data), { timeoutMs: opts.pageRenderTimeoutMs });
     if (png === 'unavailable') {
       pageUnavailable++;
+      if (pageUnavailable >= PAGE_UNAVAILABLE_LIMIT) {
+        pagesPausedUntil = now() + pageCooldownMs;
+        if (!pauseLogged) {
+          pauseLogged = true;
+          opts.log?.(
+            `Chrome did not answer ${PAGE_UNAVAILABLE_LIMIT} times in a row, so pictures of web pages are paused. They are tried again every ${Math.round(pageCooldownMs / 60_000)} minutes.`,
+          );
+        }
+      }
       return png;
     }
     pageUnavailable = 0;
+    if (pauseLogged) {
+      pauseLogged = false;
+      opts.log?.('Chrome is answering again: pictures of web pages are back.');
+    }
     if (png === 'failed') return png;
     await slots.acquire();
     try {
@@ -346,7 +375,7 @@ export function createThumbnailer(dataDir: string, opts: ThumbOptions = {}): Thu
     await pageSlot.acquire();
     try {
       if (await exists(dest)) return dest;
-      if (failed.has(failKey) || pageUnavailable >= PAGE_UNAVAILABLE_LIMIT) return null;
+      if (failed.has(failKey) || pagesPaused()) return null;
       opts.onGenerate?.();
       const out = await drawPage(file, width, renderer);
       opts.onGenerated?.();
@@ -388,8 +417,7 @@ export function createThumbnailer(dataDir: string, opts: ThumbOptions = {}): Thu
       if (!item.thumb || item.bytes > cap) return null;
       // Pages, like documents, are drawn at one width only.
       if (page) {
-        if (!opts.pageRenderer || width !== DOC_THUMB_WIDTH || pageUnavailable >= PAGE_UNAVAILABLE_LIMIT)
-          return null;
+        if (!opts.pageRenderer || width !== DOC_THUMB_WIDTH || pagesPaused()) return null;
       } else if (item.kind === 'document' && (!opts.quickLook || width !== DOC_THUMB_WIDTH)) return null;
       if (!(await writable())) return null;
       const failKey = hash(`fail\0${item.path}\0${file.version}`);

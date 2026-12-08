@@ -488,6 +488,64 @@ else if (mode === 'ok') fs.copyFileSync(png, out + '/' + name + '.png');
       expect(await thumbs.get(await fileFor(root, 'logo.png'), 96)).not.toBeNull();
     }, 15_000);
 
+    it('pauses, says so once, tries one page after the pause, and carries on when Chrome answers', async () => {
+      let clock = 1_000_000;
+      const lines: string[] = [];
+      const { thumbs, runs, page, setMode } = await setup('hang', {
+        pageRenderTimeoutMs: 300,
+        pageCooldownMs: 60_000,
+        now: () => clock,
+        log: (line: string) => lines.push(line),
+      });
+      const html = await page('summary.html');
+      for (let i = 0; i < 3; i++) expect(await thumbs.get(html, 320)).toBeNull();
+      expect(runs()).toBe(3);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain('pictures of web pages are paused');
+      // Paused: nothing is tried, right up to the end of the pause.
+      clock += 59_999;
+      expect(await thumbs.get(html, 320)).toBeNull();
+      expect(runs()).toBe(3);
+      // The pause is over. Chrome still hangs: that one try pauses it again at once, and nothing more is said.
+      clock += 1;
+      expect(await thumbs.get(html, 320)).toBeNull();
+      expect(runs()).toBe(4);
+      expect(await thumbs.get(html, 320)).toBeNull();
+      expect(runs()).toBe(4);
+      expect(lines).toHaveLength(1);
+      // After the next pause Chrome answers: the picture is made, it says so, and the count starts afresh.
+      clock += 60_000;
+      setMode('ok');
+      expect(await thumbs.get(html, 320)).not.toBeNull();
+      expect(runs()).toBe(5);
+      expect(lines).toHaveLength(2);
+      expect(lines[1]).toContain('are back');
+      setMode('hang');
+      const other = await page('other.htm');
+      expect(await thumbs.get(other, 320)).toBeNull();
+      expect(await thumbs.get(other, 320)).toBeNull();
+      expect(runs()).toBe(7);
+      expect(lines).toHaveLength(2);
+    }, 15_000);
+
+    it('tries Chrome once, not once for each page waiting, when a pause ends or begins', async () => {
+      let clock = 1_000_000;
+      const { root, thumbs, runs, page } = await setup('hang', {
+        pageRenderTimeoutMs: 300,
+        pageCooldownMs: 60_000,
+        now: () => clock,
+      });
+      for (let i = 0; i < 4; i++) writeFileSync(join(root, REPORTS, `w${i}.html`), `<h1>Waiting ${i}</h1>`);
+      const pages = await Promise.all([0, 1, 2, 3].map((i) => page(`w${i}.html`)));
+      // Four pages asked for at once from a fresh start: the third time-out pauses, and the fourth is not tried.
+      expect(await Promise.all(pages.map((p) => thumbs.get(p, 320)))).toEqual([null, null, null, null]);
+      expect(runs()).toBe(3);
+      // The pause ends with all four waiting again: one try, which pauses it again for the rest.
+      clock += 60_000;
+      expect(await Promise.all(pages.map((p) => thumbs.get(p, 320)))).toEqual([null, null, null, null]);
+      expect(runs()).toBe(4);
+    }, 15_000);
+
     it("counts only 'unavailable' in a row: a page that draws in between starts the count again", async () => {
       const { thumbs, runs, page, setMode } = await setup('hang', { pageRenderTimeoutMs: 300 });
       const html = await page('summary.html');

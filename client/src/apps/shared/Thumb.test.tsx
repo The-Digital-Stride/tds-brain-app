@@ -142,6 +142,23 @@ describe('Thumb', () => {
     expect(img(container, 'c')).not.toBeNull();
   });
 
+  it("puts a file's details picture ahead of the tiles that are waiting", () => {
+    const { container } = render(
+      <>
+        <Tiles names={['a', 'b', 'c', 'd']} />
+        <div data-file="panel">
+          <Thumb item={item('d', 'html' as LibraryItem['format'])} width={320} icon="doc" first />
+        </div>
+      </>,
+    );
+    for (const n of ['a', 'b', 'c', 'd', 'panel']) show(n);
+    expect(img(container, 'panel')).toBeNull();
+    fireEvent.load(img(container, 'a') as Element);
+    // The details picture is next, though tiles c and d asked before it.
+    expect(img(container, 'panel')).not.toBeNull();
+    expect(img(container, 'c')).toBeNull();
+  });
+
   it('keeps a picture that is loading when its box scrolls away', () => {
     const { container } = render(<Tiles names={['a']} />);
     show('a');

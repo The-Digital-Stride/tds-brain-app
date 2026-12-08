@@ -1202,8 +1202,10 @@ export interface LibraryItem {
   height: number | null;
   /**
    * True when `GET /api/library/thumb/<id>` can try to make a picture of it. An image: always, up to
-   * the 50 MB cap (1 MB for an SVG). A document: only a PDF, Word, Excel or PowerPoint file, up to
-   * 50 MB (never a web page: Quick Look would draw local files into it), and only on a Mac, where Quick Look draws its first page (at width 320 only). False:
+   * the 50 MB cap (1 MB for an SVG). A document: a PDF, Word, Excel or PowerPoint file, up to 50 MB, only on a
+   * Mac, where Quick Look draws its first page; or a web page (html, htm) up to 5 MB that is not a link card or a
+   * link file, only where Chrome is installed (it is drawn sealed off in a hidden Chrome, never by Quick Look,
+   * which would draw local files into it). Documents are drawn at width 320 only. False:
    * show the standard tile. A true can still fail (a broken file): the route answers 404 and the
    * screen falls back to the tile.
    */
@@ -2121,8 +2123,10 @@ export interface UploadResponse {
 }
 
 /**
- * Release 3: the extensions a to-do upload may have — the library's image and document types, minus
- * the ones that can carry script (svg, html, htm). Lower case, no dot.
+ * Release 3: the extensions a to-do upload may have — the library's image and document types, minus svg
+ * (it can carry script and is drawn as a picture). Lower case, no dot. Web pages (HTML_UPLOAD_TYPES) joined on
+ * 2026-12-08 (plan 2026-12-08-html-thumbnails-and-uploads): they are filed only where the brain's files script
+ * lists 'files-add-html-v1', are at most HTML_UPLOAD_MAX_BYTES, and open only in the sandboxed page viewer.
  */
 export const TODO_UPLOAD_TYPES: readonly string[] = [
   'png',
@@ -2137,7 +2141,15 @@ export const TODO_UPLOAD_TYPES: readonly string[] = [
   'csv',
   'xlsx',
   'pptx',
+  'html',
+  'htm',
 ];
+
+/** The web page types among TODO_UPLOAD_TYPES: refused unless the brain's files script lists 'files-add-html-v1'. */
+export const HTML_UPLOAD_TYPES: readonly string[] = ['html', 'htm'];
+
+/** The most a web page upload may be: the size the page viewer opens (the library's PAGE_MAX_BYTES), 5 MB. */
+export const HTML_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
 
 /**
  * `POST ROUTES.todoUpload`. Where the file goes is the server's choice, never the browser's

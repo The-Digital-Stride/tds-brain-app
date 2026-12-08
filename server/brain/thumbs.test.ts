@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   promises as fsp,
   mkdtempSync,
@@ -8,11 +9,12 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import sharp from 'sharp';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { LibraryFile, ThumbWidth } from '../../shared/contract.ts';
 import { createBrainReaders } from './index.ts';
+import { wrapPage } from './page-wrap.ts';
 import { copyFixture } from './test-helpers.ts';
 import { createThumbnailer } from './thumbs.ts';
 
@@ -37,8 +39,13 @@ function slowSvg(): string {
   return `${s}</defs><use xlink:href="#a5"/></svg>`;
 }
 
-async function fileFor(root: string, name: string, docThumbs = false): Promise<LibraryFile> {
-  const brain = createBrainReaders(root, { docThumbs });
+async function fileFor(
+  root: string,
+  name: string,
+  docThumbs = false,
+  pageThumbs = false,
+): Promise<LibraryFile> {
+  const brain = createBrainReaders(root, { docThumbs, pageThumbs });
   const listing = await brain.library('client:acme-heating');
   const item = listing?.items.find((i) => i.name === name);
   if (!item) throw new Error(`missing ${name}`);
@@ -353,6 +360,147 @@ else if (mode === 'ok') fs.copyFileSync(png, out + '/' + name + '.png');
       expect(await thumbs.get(pdf, 320)).toBeNull();
       expect(made()).toBe(before);
     });
+  });
+
+  describe('web pages, through Chrome', () => {
+    const STAND_IN = join(import.meta.dirname, 'page-render-stand-in.ts');
+    const REPORTS = 'clients/acme-heating/reports';
+    type Entry = { kind: string; at: number; method?: string; params?: { body?: string } };
+
+    async function setup(mode: string, extra: Record<string, unknown> = {}, flat = false) {
+      const root = copyFixture();
+      const tools = tempDir();
+      const png = join(tools, 'shot.png');
+      const page = sharp({ create: { width: 960, height: 1280, channels: 3, background: '#ffffff' } });
+      const square = await sharp({ create: { width: 300, height: 200, channels: 3, background: '#336699' } })
+        .png()
+        .toBuffer();
+      writeFileSync(
+        png,
+        await (flat ? page : page.composite([{ input: square, left: 60, top: 60 }])).png().toBuffer(),
+      );
+      const log = join(tools, 'calls.log');
+      const thumbs = createThumbnailer(tempDir(), {
+        brainRoot: root,
+        pageRenderer: { command: process.execPath, args: [STAND_IN, mode, log, png] },
+        ...extra,
+      });
+      const entries = (): Entry[] => {
+        try {
+          return readFileSync(log, 'utf8')
+            .trim()
+            .split('\n')
+            .map((l) => JSON.parse(l) as Entry);
+        } catch {
+          return [];
+        }
+      };
+      const runs = () => entries().filter((e) => e.kind === 'start').length;
+      writeFileSync(
+        join(root, REPORTS, 'summary.html'),
+        '<h1>Summary</h1><p>No doctype, so it is wrapped.</p>',
+      );
+      writeFileSync(join(root, REPORTS, 'other.htm'), '<!doctype html><h1>Other</h1>');
+      const page_ = (name: string) => fileFor(root, name, false, true);
+      return { root, thumbs, entries, runs, page: page_ };
+    }
+
+    it('makes a 320-wide WebP of a web page as served, under its own cache key, and caches it', async () => {
+      const { root, thumbs, entries, runs, page } = await setup('ok');
+      const html = await page('summary.html');
+      expect(html.item.thumb).toBe(true);
+      const out = await thumbs.get(html, 320);
+      expect(out).not.toBeNull();
+      const meta = await sharp(readFileSync(out as string)).metadata();
+      expect(meta.format).toBe('webp');
+      expect([meta.width, meta.height]).toEqual([320, 427]);
+      // A page's own key, so nothing from the withdrawn Quick Look build can ever show.
+      const key = createHash('sha256')
+        .update(`thumb/page1\0${html.item.path}\0${html.version}\x00320`, 'utf8')
+        .digest('hex');
+      expect(basename(out as string)).toBe(`${key}.webp`);
+      expect(await thumbs.get(html, 320)).toBe(out);
+      expect(runs()).toBe(1);
+      // What Chrome was given is exactly what the viewer serves: the file through wrapPage.
+      const body = entries().find((e) => e.method === 'Fetch.fulfillRequest')?.params?.body;
+      expect(body).toBe(wrapPage(readFileSync(join(root, REPORTS, 'summary.html'))).toString('utf8'));
+      expect(await thumbs.get(await page('other.htm'), 320)).not.toBeNull();
+    });
+
+    it('draws pages at 320 only, never without Chrome, and never over 5 MB', async () => {
+      const { root, thumbs, runs, page } = await setup('ok');
+      const html = await page('summary.html');
+      expect(await thumbs.get(html, 96)).toBeNull();
+      expect(await thumbs.get(html, 1600)).toBeNull();
+      const huge: LibraryFile = { ...html, item: { ...html.item, bytes: 5 * 1024 * 1024 + 1 } };
+      expect(await thumbs.get(huge, 320)).toBeNull();
+      expect(runs()).toBe(0);
+      const none = createThumbnailer(tempDir(), { brainRoot: root });
+      expect(await none.get(html, 320)).toBeNull();
+      const quickLookOnly = createThumbnailer(tempDir(), {
+        brainRoot: root,
+        quickLook: { command: '/usr/bin/false' },
+      });
+      expect(await quickLookOnly.get(html, 320)).toBeNull();
+    });
+
+    it('counts a picture of one flat colour as a failure, and remembers it', async () => {
+      const { thumbs, runs, page } = await setup('ok', {}, true);
+      const html = await page('summary.html');
+      expect(await thumbs.get(html, 320)).toBeNull();
+      expect(await thumbs.get(html, 320)).toBeNull();
+      expect(runs()).toBe(1);
+    });
+
+    it('remembers a failure for this version, and draws a new version again', async () => {
+      const failing = await setup('second-nav');
+      const html = await failing.page('summary.html');
+      expect(await failing.thumbs.get(html, 320)).toBeNull();
+      expect(await failing.thumbs.get(html, 320)).toBeNull();
+      expect(failing.runs()).toBe(1);
+
+      const { root, thumbs, runs, page } = await setup('ok');
+      const first = await thumbs.get(await page('summary.html'), 320);
+      writeFileSync(join(root, REPORTS, 'summary.html'), '<h1>Summary, changed</h1>');
+      const changed = await page('summary.html');
+      const second = await thumbs.get(changed, 320);
+      expect(second).not.toBeNull();
+      expect(second).not.toBe(first);
+      expect(runs()).toBe(2);
+    });
+
+    it("tries again after 'unavailable', and stops page pictures after three in a row", async () => {
+      const { root, thumbs, runs, page } = await setup('hang', { pageRenderTimeoutMs: 300 });
+      const html = await page('summary.html');
+      for (let i = 1; i <= 3; i++) {
+        expect(await thumbs.get(html, 320)).toBeNull();
+        expect(runs()).toBe(i);
+      }
+      expect(await thumbs.get(html, 320)).toBeNull();
+      expect(await thumbs.get(await page('other.htm'), 320)).toBeNull();
+      expect(runs()).toBe(3);
+      // Pictures of images go on as before.
+      expect(await thumbs.get(await fileFor(root, 'logo.png'), 96)).not.toBeNull();
+    }, 15_000);
+
+    it('runs one Chrome at a time, and never holds up pictures of images', async () => {
+      const { root, thumbs, entries, page } = await setup('slow');
+      for (let i = 0; i < 3; i++) writeFileSync(join(root, REPORTS, `p${i}.html`), `<h1>Page ${i}</h1>`);
+      const pages = await Promise.all([0, 1, 2].map((i) => page(`p${i}.html`)));
+      let pagesDone = false;
+      const all = Promise.all(pages.map((p) => thumbs.get(p, 320))).finally(() => {
+        pagesDone = true;
+      });
+      const logo = await thumbs.get(await fileFor(root, 'logo.png'), 96);
+      expect(logo).not.toBeNull();
+      expect(pagesDone).toBe(false);
+      expect((await all).every((p) => p !== null)).toBe(true);
+      const log = entries();
+      const starts = log.filter((e) => e.kind === 'start').map((e) => e.at);
+      const shots = log.filter((e) => e.method === 'Page.captureScreenshot').map((e) => e.at);
+      expect(starts).toHaveLength(3);
+      for (let i = 1; i < 3; i++) expect(starts[i]).toBeGreaterThanOrEqual(shots[i - 1] as number);
+    }, 15_000);
   });
 
   it('writes nothing when the data folder is inside the brain', async () => {

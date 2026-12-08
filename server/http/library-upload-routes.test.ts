@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
+  HTML_UPLOAD_MAX_BYTES,
   type Identity,
   type LibraryListing,
   type LibraryScope,
@@ -275,12 +276,42 @@ describe('POST ROUTES.libraryUpload', () => {
 
   it('refuses a type not in LIBRARY_UPLOAD_TYPES, using the upload up', async () => {
     const s = setup();
-    const page = await s.stage('page.html');
+    const page = await s.stage('icon.svg');
     const r = await upload(s.ctx(), { upload: page.id, scope: 'personal' });
     expect(r.status).toBe(400);
     expect(message(r)?.message).toBe(LIBRARY_UPLOAD_MESSAGES.badType);
     expect(s.used(page.id)).toBe(true);
     expect(s.added).toEqual([]);
+  });
+
+  describe('web pages (plan 2026-12-08-html-thumbnails-and-uploads)', () => {
+    it('files one when the script lists files-add-html-v1', async () => {
+      const s = setup({ caps: ['files-add-v1', 'files-add-html-v1'] });
+      const page = await s.stage('page.html');
+      const r = await upload(s.ctx(), { upload: page.id, scope: 'personal' });
+      expect(r.status).toBe(200);
+      expect(s.added).toEqual(['personal/files/page.html']);
+    });
+
+    it('refuses with htmlNotYet when the script is older, using the upload up', async () => {
+      const s = setup();
+      const page = await s.stage('page.html');
+      const r = await upload(s.ctx(), { upload: page.id, scope: 'personal' });
+      expect(r.status).toBe(400);
+      expect(message(r)?.message).toBe(LIBRARY_UPLOAD_MESSAGES.htmlNotYet);
+      expect(s.used(page.id)).toBe(true);
+      expect(s.added).toEqual([]);
+    });
+
+    it('refuses with htmlTooLarge over 5 MB', async () => {
+      const s = setup({ caps: ['files-add-v1', 'files-add-html-v1'] });
+      const size = HTML_UPLOAD_MAX_BYTES + 1;
+      const page = await s.uploads.save(Readable.from([Buffer.alloc(size, 0x61)]), 'big.html', size);
+      const r = await upload(s.ctx(), { upload: page.id, scope: 'personal' });
+      expect(r.status).toBe(400);
+      expect(message(r)?.message).toBe(LIBRARY_UPLOAD_MESSAGES.htmlTooLarge);
+      expect(s.added).toEqual([]);
+    });
   });
 
   it('refuses a staged kind that is not the library kind for its extension', async () => {

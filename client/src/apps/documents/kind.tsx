@@ -39,7 +39,7 @@ function metaWords({ item, note }: ItemProps): string {
   return note ? `${words} · ${note}` : words;
 }
 
-/** A grid tile: the first page where Quick Look drew one, otherwise the type's icon on the page. */
+/** A grid tile: the first page where Quick Look drew one, the top of a web page where Chrome did, otherwise the type's icon. */
 function Tile(p: ItemProps) {
   const { item: doc, current, onChoose, onOpen, edge, tick } = p;
   return (

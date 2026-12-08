@@ -9,7 +9,14 @@
  * The app writes nothing itself: the brain's `tdsapp-files` skill saves the file (`add`) and, for a project,
  * the projects skill links it (`link`, through the brain's `changeProject`).
  */
-import type { Identity, LibraryKind, LibraryScope } from '../../shared/contract.ts';
+import { stat } from 'node:fs/promises';
+import {
+  HTML_UPLOAD_MAX_BYTES,
+  HTML_UPLOAD_TYPES,
+  type Identity,
+  type LibraryKind,
+  type LibraryScope,
+} from '../../shared/contract.ts';
 import { FilesChangeError } from '../../shared/files-contract.ts';
 import {
   LIBRARY_UPLOAD_MESSAGES,
@@ -23,10 +30,24 @@ import {
   type ProjectKey,
   type ProjectList,
 } from '../../shared/projects-contract.ts';
-import { type FilesSkillRunner, hasAddCapability, savedOnlyRenamed } from './files-skill.ts';
+import {
+  type FilesSkillRunner,
+  hasAddCapability,
+  hasAddHtmlCapability,
+  savedOnlyRenamed,
+} from './files-skill.ts';
 import { classify, extOf, isNeverListed } from './library-rules.ts';
 import { artifactRefusal, mayUseFilesSkill } from './project-artifact.ts';
 import { cleanUploadName } from './todos.ts';
+
+/** The staged file's size, or 0 when it can't be read (the script then refuses it as it would any bad source). */
+async function stagedSize(path: string): Promise<number> {
+  try {
+    return (await stat(path)).size;
+  } catch {
+    return 0;
+  }
+}
 
 /** A client slug the app will file under: lower-case letters, digits and hyphens, not starting with a hyphen. */
 const CLIENT_SCOPE = /^client:([a-z0-9][a-z0-9-]*)$/;
@@ -258,6 +279,15 @@ export function createLibraryUpload(root: string, deps: LibraryUploadDeps): Libr
           throw new LibraryUploadError('changed', LIBRARY_UPLOAD_MESSAGES.projectChanged);
         if (card.links.length >= PROJECT_LINKS_MAX)
           throw new LibraryUploadError('not-allowed', LIBRARY_UPLOAD_MESSAGES.projectFull);
+      }
+
+      // Web pages (plan 2026-12-08-html-thumbnails-and-uploads, decisions 10 and 11): only where the brain's script
+      // lists the feature, and only up to what the viewer opens. Both refuse before anything is filed.
+      if (HTML_UPLOAD_TYPES.includes(ext)) {
+        if (!(await hasAddHtmlCapability(deps.files).catch(() => false)))
+          throw new LibraryUploadError('bad-request', LIBRARY_UPLOAD_MESSAGES.htmlNotYet);
+        if ((await stagedSize(input.stagedPath)) > HTML_UPLOAD_MAX_BYTES)
+          throw new LibraryUploadError('bad-request', LIBRARY_UPLOAD_MESSAGES.htmlTooLarge);
       }
 
       let saved: string;

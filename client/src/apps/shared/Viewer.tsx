@@ -148,7 +148,7 @@ export function FileStage({ item, version }: { item: LibraryItem; version?: stri
                 key={frameId}
                 ref={pageFrame}
                 className="lib-frame"
-                sandbox="allow-scripts allow-popups"
+                sandbox="allow-scripts"
                 referrerPolicy="no-referrer"
                 title={item.title}
                 src={ROUTES.libraryPage(item.id)}

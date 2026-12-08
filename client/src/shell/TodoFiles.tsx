@@ -1,5 +1,7 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import {
+  HTML_UPLOAD_MAX_BYTES,
+  HTML_UPLOAD_TYPES,
   LIBRARY_SEARCH_QUERY,
   type LibrarySearchHit,
   MAX_UPLOAD_BYTES,
@@ -50,10 +52,11 @@ export function personalPickWarning(holder?: string): string {
   return `Its name will show on this task for the team, but ${cannotOpen(holder, 'it').replace(/^Only you/, 'only you')}`;
 }
 const TYPES_SENTENCE =
-  'Only PNG, JPG, WebP, GIF, PDF, Word, Excel, PowerPoint, CSV, Markdown and text files can be added.';
+  'Only PNG, JPG, WebP, GIF, PDF, Word, Excel, PowerPoint, CSV, Markdown, text and web page (HTML) files can be added.';
 
 const ACCEPT = TODO_UPLOAD_TYPES.map((e) => `.${e}`).join(',');
 const MAX_MB = Math.round(MAX_UPLOAD_BYTES / (1024 * 1024));
+const HTML_MB = Math.round(HTML_UPLOAD_MAX_BYTES / (1024 * 1024));
 
 /** The extension of a file name, lower case, no dot ('' when there is none). */
 function extOf(name: string): string {
@@ -68,6 +71,8 @@ function checkFiles(files: File[]): { ok: File[]; problems: string[] } {
   for (const f of files) {
     if (!TODO_UPLOAD_TYPES.includes(extOf(f.name)))
       problems.push(`"${f.name}" wasn't added: that type can't be added.`);
+    else if (HTML_UPLOAD_TYPES.includes(extOf(f.name)) && f.size > HTML_UPLOAD_MAX_BYTES)
+      problems.push(`"${f.name}" wasn't added: web pages can be up to ${HTML_MB} MB.`);
     else if (f.size > MAX_UPLOAD_BYTES) problems.push(`"${f.name}" wasn't added: it is over ${MAX_MB} MB.`);
     else ok.push(f);
   }

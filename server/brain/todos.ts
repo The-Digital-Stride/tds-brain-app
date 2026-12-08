@@ -4,6 +4,8 @@ import { isAbsolute, join } from 'node:path';
 import {
   type AskedTodo,
   type ClientInfo,
+  HTML_UPLOAD_MAX_BYTES,
+  HTML_UPLOAD_TYPES,
   type Identity,
   type TeamMember,
   TODO_ASSIGNEE_MAX,
@@ -27,6 +29,7 @@ import {
   type TodoWritten,
 } from '../../shared/contract.ts';
 import { FilesChangeError, PROTECTED_CLIENT_FILES, PROTECTED_NAMES } from '../../shared/files-contract.ts';
+import { LIBRARY_UPLOAD_MESSAGES } from '../../shared/library-upload-contract.ts';
 import { outsideProjectNote } from '../../shared/project-visibility.ts';
 import {
   LEGACY_PROJECTS_SCOPE,
@@ -51,7 +54,13 @@ import {
   type TodoTimelineFields,
 } from '../../shared/todo-updates-contract.ts';
 import { stampDone } from './done-record.ts';
-import { FILES_ADD_CAPABILITY, FILES_SKILL, type FilesSkillRunner, findFilesSkill } from './files-skill.ts';
+import {
+  FILES_ADD_CAPABILITY,
+  FILES_SKILL,
+  type FilesSkillRunner,
+  findFilesSkill,
+  hasAddHtmlCapability,
+} from './files-skill.ts';
 import { asString, parseFrontmatter } from './frontmatter.ts';
 import { type Member, readMembers } from './identity.ts';
 import { idFor, isHiddenCallNote } from './library.ts';
@@ -1035,8 +1044,10 @@ export const TODO_FILES_MESSAGES = {
   notListable: "That file isn't in the library, so it can't be linked. It may have been moved or deleted.",
   full: `A task can have up to ${TODO_ATTACHMENTS_MAX} files. Remove one before adding another.`,
   uploadNotAllowed: "Adding new files to tasks isn't available to you in the app yet.",
-  badType:
-    "That kind of file can't be added to a task. Add a picture, PDF, Word document, spreadsheet, slide deck or text file.",
+  badType: LIBRARY_UPLOAD_MESSAGES.badType,
+  /** As in Files: web pages need the brain's files script v0.7, and are at most 5 MB. */
+  htmlNotYet: LIBRARY_UPLOAD_MESSAGES.htmlNotYet,
+  htmlTooLarge: LIBRARY_UPLOAD_MESSAGES.htmlTooLarge,
   saveFailed: "That file couldn't be saved to the library. Try again.",
   saveRefused: "That file couldn't be saved there in the library.",
 } as const;
@@ -1311,6 +1322,17 @@ export async function uploadTodoFile(
   }
   const dest = uploadDestination(listed, clients, req.name);
   if (!dest) throw new TodoChangeError('bad-request', TODO_FILES_MESSAGES.badType);
+  // Web pages: only where the brain's script takes them, and only up to what the viewer opens. Both before `add`.
+  if (HTML_UPLOAD_TYPES.includes(extOf(req.name))) {
+    if (!(await hasAddHtmlCapability(deps.files).catch(() => false)))
+      throw new TodoChangeError('bad-request', TODO_FILES_MESSAGES.htmlNotYet);
+    const size = await fs.stat(req.stagedPath).then(
+      (s) => s.size,
+      () => 0,
+    );
+    if (size > HTML_UPLOAD_MAX_BYTES)
+      throw new TodoChangeError('bad-request', TODO_FILES_MESSAGES.htmlTooLarge);
+  }
   const by = { name: identity.name, slug: identity.slug };
   let saved: string;
   try {

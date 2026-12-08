@@ -29,7 +29,7 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 
 /**
  * `GET /api/library/page/<id>` replaces the app's policy with this one on an error or a gate refusal
- * (a successful HTML file goes out under `PAGE_PREVIEW_CSP`, plan 2026-11-14-artifacts-in-app R7):
+ * (a successful HTML file goes out under `LIBRARY_PAGE_CSP`, plan 2026-12-08-html-thumbnails-and-uploads, decision 12):
  * the page is sandboxed (no scripts, an opaque origin), may load nothing from anywhere, and only the
  * app itself may frame it.
  */
@@ -46,8 +46,8 @@ export const PDF_CSP = "default-src 'none'; object-src 'self'; frame-ancestors '
 
 /**
  * `GET ROUTES.chatPage(…)` (a page Claude wrote in a chat, plan 2026-11-14-artifacts-in-app, decision 3)
- * replaces the app's policy with this one, on success and on error; so does a successful
- * `GET /api/library/page/<id>` (R7: an HTML file in the brain shown in Documents). The page's scripts run in an
+ * replaces the app's policy with this one, on success and on error. A page opened from Files goes out
+ * under `LIBRARY_PAGE_CSP` instead (the same policy without pop-ups). The page's scripts run in an
  * opaque origin (`sandbox` without `allow-same-origin`): no cookies, no reach into the app or its API.
  * It may load only what claude.ai lets artifacts load (these script, style and font hosts), nothing
  * else: no fetches, no pictures from the web, no forms. Popups it opens stay sandboxed (never
@@ -56,7 +56,8 @@ export const PDF_CSP = "default-src 'none'; object-src 'self'; frame-ancestors '
  *
  * Not a seal: a page can still send its own contents out by navigating itself (its frame) to another
  * site with them in the address. The viewer notices a second load of the frame and replaces it with a
- * notice (security review 2); what a page holds is what Claude wrote in this chat.
+ * notice (security review 2); what a page holds is what Claude wrote in this chat, which is why it may
+ * open pop-ups (still sandboxed) and a page from Files may not.
  */
 export const PAGE_PREVIEW_CSP = [
   'sandbox allow-scripts allow-popups',
@@ -79,6 +80,17 @@ export const PAGE_PREVIEW_CSP = [
  */
 export const PAGE_WRAPPER_CSP = PAGE_PREVIEW_CSP.split('; ')
   .filter((d) => !/^(sandbox|frame-ancestors)(\s|$)/.test(d))
+  .join('; ');
+
+/**
+ * A successful `GET /api/library/page/<id>` goes out under this one (plan 2026-12-08-html-thumbnails-and-uploads,
+ * decision 12): `PAGE_PREVIEW_CSP` with the sandbox losing `allow-popups`. A page in Files may now come from outside
+ * (an upload, a copy from claude.ai), not only from Claude in a chat, so it can't open windows by script or by
+ * middle-click. Its links still open through the app's checked message. Derived from the one constant so the two
+ * can't drift.
+ */
+export const LIBRARY_PAGE_CSP = PAGE_PREVIEW_CSP.split('; ')
+  .map((d) => (d.startsWith('sandbox ') ? 'sandbox allow-scripts' : d))
   .join('; ');
 
 const LIBRARY_FRAME_PREFIXES = ['/api/library/page/', '/api/library/pdf/'];

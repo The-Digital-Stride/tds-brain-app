@@ -195,7 +195,7 @@ describe('library listing', () => {
     const on = await thumbOf(true);
     expect(on('reports/2026-10-summary.pdf')).toBe(true);
     expect(on('plans/q1-plan.docx')).toBe(true);
-    // A web page could draw local files into its picture: it keeps its icon.
+    // Quick Look never draws a web page (it could draw local files into its picture): Chrome does, where given.
     expect(on('landing-pages/boiler/page.html')).toBe(false);
     // Notes and data files keep their icons; so does anything over the size cap.
     expect(on('reports/monthly-report.md')).toBe(false);
@@ -205,6 +205,56 @@ describe('library listing', () => {
     const off = await thumbOf(false);
     expect(off('reports/2026-10-summary.pdf')).toBe(false);
     expect(off('plans/q1-plan.docx')).toBe(false);
+  });
+
+  it('offers a picture of a web page only where Chrome is there, up to 5 MB, never for a shortcut', async () => {
+    const root = tempDir();
+    put(root, 'clients/acme/profile.md', '# Acme');
+    const base = 'clients/acme/projects/site/files/';
+    const tagged = (kind: 'copy' | 'link') =>
+      `<!doctype html>\n${artifactMetaBlock({ url: 'https://claude.ai/artifact/AbC123', copied: '2026-11-23', kind, partial: false })}<p>x</p>`;
+    put(root, `${base}page.html`, '<!doctype html><p>Hi</p>');
+    put(root, `${base}old.htm`, '<p>Hi</p>');
+    put(root, `${base}copy.html`, tagged('copy'));
+    put(root, `${base}exact.html`, Buffer.alloc(5 * 1024 * 1024, 0x20));
+    put(root, `${base}big.html`, Buffer.alloc(5 * 1024 * 1024 + 1, 0x20));
+    // A claude.ai link card and a project link file are shortcuts with their own rows: they keep their icons.
+    put(root, `${base}card.html`, tagged('link'));
+    put(
+      root,
+      `${base}staging.html`,
+      `<!doctype html>${linkMetaBlock({ url: 'https://staging.example.co.uk/login', added: '2026-12-01', type: 'staging', title: 'Staging', note: '' })}<p>x</p>`,
+    );
+    const thumbs = async (over: Partial<LibraryOptions>) => {
+      const l = lib(root, over);
+      const items = byPath((await l.list('client:acme'))?.items ?? []);
+      const fileThumb = async (rel: string) => (await l.file(items.get(rel)?.id ?? ''))?.item.thumb;
+      return { items, fileThumb };
+    };
+    const on = await thumbs({ pageThumbs: true });
+    expect(on.items.get(`${base}card.html`)?.artifact?.kind).toBe('link');
+    expect(on.items.get(`${base}staging.html`)?.link?.title).toBe('Staging');
+    const want: Record<string, boolean> = {
+      'page.html': true,
+      'old.htm': true,
+      'copy.html': true,
+      'exact.html': true,
+      'big.html': false,
+      'card.html': false,
+      'staging.html': false,
+    };
+    for (const [name, yes] of Object.entries(want)) {
+      expect(on.items.get(base + name)?.thumb, name).toBe(yes);
+      // The file the thumbnail route is given says the same.
+      expect(await on.fileThumb(base + name), name).toBe(yes);
+    }
+    for (const over of [{}, { docThumbs: true }, { pageThumbs: false }]) {
+      const off = await thumbs(over);
+      for (const name of Object.keys(want)) {
+        expect(off.items.get(base + name)?.thumb, name).toBe(false);
+        expect(await off.fileThumb(base + name), name).toBe(false);
+      }
+    }
   });
 
   it('lists the personal folder by folder, with Other last', async () => {

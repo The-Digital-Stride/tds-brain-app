@@ -8,13 +8,12 @@ benefit: Find the right file fast, whatever kind it is, without digging through 
 roles: all
 related: [files-on-todos, projects, deleting-files, viewing-a-file, share-with-client, talking-to-claude, home]
 since: 0.36.0
-reviewed: 2026-12-05
+reviewed: 2026-12-08
 ---
 
 ## What it does
 
-Files shows everything in the Brain that you're allowed to see: pictures, PDFs, documents, sheets, decks and saved web links. Pictures and documents used to be two places. They are one now.
-
+Files shows everything in the Brain that you're allowed to see: pictures, PDFs, documents, sheets, decks and saved web links.
 ## Why it helps
 
 - You find the latest version without asking around.
@@ -35,7 +34,8 @@ Files shows everything in the Brain that you're allowed to see: pictures, PDFs, 
 
 ## Good to know
 
-- **Upload** takes up to 10 files, 32 MB each: pictures, PDF, Word, Excel, PowerPoint, CSV, Markdown or text. Pictures and documents each go to the right folder in the chosen client's Files.
+- **Upload** takes up to 10 files, 32 MB each: pictures, PDF, Word, Excel, PowerPoint, CSV, Markdown, text or HTML (web pages, up to 5 MB). Pictures and documents each go to the right folder in the chosen client's Files.
+- In the grid, PDFs, Office files and web pages show a small picture.
 - In **My personal files**, uploads stay on this Mac only.
 - The first box works like **Working on** in the top bar. Pick a client or project and **Working on** follows it. Pick **All work** and it turns off. **All work** shows the newest files from every client, one card each, without your own files. You can't upload there.
 - **My personal files** and shared places leave **Working on** as it is.

@@ -17,17 +17,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
+  HTML_UPLOAD_MAX_BYTES,
   TODO_ATTACHMENTS_MAX,
   TODO_SCRIPT,
   type TodoAction,
   TodoChangeError,
   type TodoItem,
 } from '../../shared/contract.ts';
+import { LIBRARY_UPLOAD_MESSAGES } from '../../shared/library-upload-contract.ts';
 import { FILES_SCRIPT } from './files-skill.ts';
 import { createBrainReaders } from './index.ts';
 import type { ProjectsIndex } from './projects.ts';
 import { copyFixture, person } from './test-helpers.ts';
-import { cleanUploadName, uploadDestination, uploadTodoFile } from './todos.ts';
+import { cleanUploadName, TODO_FILES_MESSAGES, uploadDestination, uploadTodoFile } from './todos.ts';
 
 const sam = person('sam-example', 'scout');
 const made: string[] = [];
@@ -190,8 +192,12 @@ describe('uploadDestination (decision 3)', () => {
     });
   });
 
-  it('refuses types outside TODO_UPLOAD_TYPES, script-carrying ones included', () => {
-    for (const name of ['page.html', 'page.htm', 'icon.svg', 'pic.avif', 'run.exe', 'noext', 'mail.eml']) {
+  it('takes web pages, and refuses the other types outside TODO_UPLOAD_TYPES, script-carrying ones included', () => {
+    for (const name of ['page.html', 'page.htm'])
+      expect(uploadDestination(todo({ client: 'acme-heating' }), CLIENTS, name)?.path, name).toBe(
+        `clients/acme-heating/files/${name}`,
+      );
+    for (const name of ['pic.avif', 'run.exe', 'noext', 'mail.eml']) {
       expect(uploadDestination(todo({ client: 'acme-heating' }), CLIENTS, name), name).toBeNull();
     }
   });
@@ -659,6 +665,54 @@ describe('uploadTodoFile (decision 3)', () => {
         },
       },
     ]);
+  });
+
+  describe('web pages (plan 2026-12-08-html-thumbnails-and-uploads, decisions 8 to 11)', () => {
+    const upload = (brain: ReturnType<typeof setup>['brain'], root: string, path: string) =>
+      brain.uploadTodoFile(
+        {
+          stagedPath: path,
+          name: 'page.html',
+          id: '20261101-renew-contract.md',
+          scope: 'tds',
+          expect: versionOf(root, 'todo/20261101-renew-contract.md'),
+        },
+        sam,
+      );
+
+    it('files a web page when the script lists files-add-html-v1', async () => {
+      const saved = 'clients/acme-heating/files/page.html';
+      const { root, brain, calls } = setup({
+        filesCaps: ['files-add-v1', 'files-add-html-v1'],
+        filesReplies: { add: { out: JSON.stringify({ ok: true, action: 'add', path: saved }) } },
+      });
+      const out = await upload(brain, root, staged('page.html'));
+      expect(out.path).toBe(saved);
+      expect(calls().map((c) => c.command)).toEqual(['add', 'attach']);
+    });
+
+    it('refuses with htmlNotYet when the script does not list it, filing nothing', async () => {
+      const { root, brain, calls } = setup();
+      const got = await codeOf(upload(brain, root, staged('page.html')));
+      expect(got).toEqual({ code: 'bad-request', message: TODO_FILES_MESSAGES.htmlNotYet });
+      expect(calls()).toEqual([]);
+    });
+
+    it('refuses with htmlTooLarge over 5 MB, filing nothing', async () => {
+      const { root, brain, calls } = setup({ filesCaps: ['files-add-v1', 'files-add-html-v1'] });
+      const dir = tempDir('tba-staged-');
+      const big = join(dir, 'page.html');
+      writeFileSync(big, Buffer.alloc(HTML_UPLOAD_MAX_BYTES + 1, 0x61));
+      const got = await codeOf(upload(brain, root, big));
+      expect(got).toEqual({ code: 'bad-request', message: TODO_FILES_MESSAGES.htmlTooLarge });
+      expect(calls()).toEqual([]);
+    });
+
+    it('names web pages in the type message, as the Files one does', () => {
+      expect(TODO_FILES_MESSAGES.htmlNotYet).toBe(LIBRARY_UPLOAD_MESSAGES.htmlNotYet);
+      expect(TODO_FILES_MESSAGES.htmlTooLarge).toBe(LIBRARY_UPLOAD_MESSAGES.htmlTooLarge);
+      expect(TODO_FILES_MESSAGES.badType).toBe(LIBRARY_UPLOAD_MESSAGES.badType);
+    });
   });
 
   it('goes to personal files for a task with no client, and says so', async () => {

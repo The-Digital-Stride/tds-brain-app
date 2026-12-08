@@ -70,6 +70,8 @@ describe('the files a person may choose', () => {
     expect(LIBRARY_ACCEPT).toContain('.pdf');
     expect(LIBRARY_ACCEPT).toContain('.png');
     expect(LIBRARY_ACCEPT).not.toContain('.svg');
+    expect(LIBRARY_ACCEPT).toContain('.html');
+    expect(LIBRARY_ACCEPT).toContain('.htm');
   });
 });
 
@@ -79,7 +81,9 @@ describe('checks before sending', () => {
     await act(() => result.current.upload([f('x.svg'), f('ok.pdf')], LIB));
     expect(uploadFile).toHaveBeenCalledTimes(1);
     expect(result.current.status.text).toContain('"x.svg" wasn\'t added: that type can\'t be added.');
-    expect(result.current.status.text).toContain('Only PNG, JPG, WebP, GIF, PDF, Word');
+    expect(result.current.status.text).toContain(
+      'Only PNG, JPG, WebP, GIF, PDF, Word, Excel, PowerPoint, CSV, Markdown, text and web page (HTML) files can be added.',
+    );
     expect(result.current.status.text).toContain("Added a.pdf to Acme Heating's Files.");
     // Some files were turned away, so it is a warning, not plain good news.
     expect(result.current.status.level).toBe('warn');
@@ -90,6 +94,25 @@ describe('checks before sending', () => {
     await act(() => result.current.upload([f('big.pdf', 33 * 1024 * 1024), f('ok.pdf')], LIB));
     expect(uploadFile).toHaveBeenCalledTimes(1);
     expect(result.current.status.text).toContain('"big.pdf" wasn\'t added: it is over 32 MB.');
+  });
+
+  it('names a web page over 5 MB, before sending, and sends the rest', async () => {
+    const { result } = setup();
+    await act(() =>
+      result.current.upload(
+        [f('big.html', 5 * 1024 * 1024 + 1), f('big.htm', 6 * 1024 * 1024), f('ok.pdf')],
+        LIB,
+      ),
+    );
+    expect(uploadFile).toHaveBeenCalledTimes(1);
+    expect(result.current.status.text).toContain('"big.html" wasn\'t added: web pages can be up to 5 MB.');
+    expect(result.current.status.text).toContain('"big.htm" wasn\'t added: web pages can be up to 5 MB.');
+  });
+
+  it('sends a web page of exactly 5 MB', async () => {
+    const { result } = setup();
+    await act(() => result.current.upload([f('edge.html', 5 * 1024 * 1024)], LIB));
+    expect(uploadFile).toHaveBeenCalledTimes(1);
   });
 
   it('sends nothing when every file is refused, as an error', async () => {

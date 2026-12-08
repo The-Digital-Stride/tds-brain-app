@@ -46,6 +46,7 @@ export const SERVICE_WORDS: Record<string, string> = {
   seo: 'SEO',
   'social-email': 'Social and email',
   hosting: 'Hosting',
+  'website-development': 'Website Development',
 };
 export const KNOWN_SERVICES = Object.keys(SERVICE_WORDS);
 

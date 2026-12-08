@@ -132,7 +132,7 @@ Each piece below exists once; tools compose it and never restyle it. Built in th
 | Panel header band | `.panel-head`: 47px high, padding `0 10px 1px 16px` (the 16px is `--sheet-gutter`, the sheet bar's and the viewer's inset; the dock used 14 and the task panel 18), contents centred, `h2` 14/600 | the five header builds with insets of 14, 16 and 18px |
 | Empty, loading, error line | `StateNote` (`shell/StateNote.tsx`): `kind`, children ("Loading…" is the default), `onRetry` adds a standard "Try again" button. One size: 12px, the `.hint` look | `LibraryNotice`, 12/13/14px variants, "Loading" without the ellipsis |
 | Undo line | `UndoLine` (`shell/UndoLine.tsx`; contract in `docs/plans/2026-11-22-ux-consistency-contract.ts`; styles `.undo-line*` in `patterns.css`): `as="row"` in place of a drawer row, or `as="strip"` at the top of the sheet. Ten seconds, a countdown bar, a quiet small Undo (Actions rule 4) | a hand-built "Undone" or "Removed" line |
-| Copy to clipboard | `useCopy` (`shell/useCopy.ts`): `{ said, copy }`; `said` is "Copied" or "Could not copy" for two seconds | `apps/shared/copy.ts` (kept as a re-export) |
+| Copy to clipboard | `useCopy` (`shell/useCopy.ts`): `{ said, copy, copyLater }`; `said` is "Copied" or "Could not copy" for two seconds. `copy(text)` resolves to whether it worked. Text that must be fetched first (a share link) goes through `copyLater(promise)`, called inside the click before any await, so Safari and Firefox still allow it (`shell/copy-when-ready.ts`); on `'refused'` hold the text in memory and ask for a second press, never show it | `apps/shared/copy.ts` (kept as a re-export) |
 
 ## Controls
 

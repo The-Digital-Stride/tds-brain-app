@@ -79,8 +79,7 @@ export const LIBRARY_UPLOAD_MESSAGES = {
   badType:
     "That type of file can't be added. Only PNG, JPG, WebP, GIF, PDF, Word, Excel, PowerPoint, CSV, Markdown, text and web page (HTML) files can be added.",
   /** The brain's files script is older than v0.7 on this Mac. */
-  htmlNotYet:
-    "Web pages can't be added until the Brain on this Mac has its next update. Try again after it syncs.",
+  htmlNotYet: "Web pages can't be added yet. Try again once the Brain on this Mac has updated.",
   htmlTooLarge: 'That web page is too large to add. Web pages can be up to 5 MB.',
   notAllowed: "You can't add files here.",
   noSuchPlace: "That library couldn't be found. Reload the page and try again.",

@@ -380,9 +380,14 @@ else if (mode === 'ok') fs.copyFileSync(png, out + '/' + name + '.png');
         await (flat ? page : page.composite([{ input: square, left: 60, top: 60 }])).png().toBuffer(),
       );
       const log = join(tools, 'calls.log');
+      const renderer = { command: process.execPath, args: [STAND_IN, mode, log, png] };
+      /** Changes how the stand-in behaves from its next run on. */
+      const setMode = (next: string) => {
+        renderer.args[1] = next;
+      };
       const thumbs = createThumbnailer(tempDir(), {
         brainRoot: root,
-        pageRenderer: { command: process.execPath, args: [STAND_IN, mode, log, png] },
+        pageRenderer: renderer,
         ...extra,
       });
       const entries = (): Entry[] => {
@@ -402,7 +407,7 @@ else if (mode === 'ok') fs.copyFileSync(png, out + '/' + name + '.png');
       );
       writeFileSync(join(root, REPORTS, 'other.htm'), '<!doctype html><h1>Other</h1>');
       const page_ = (name: string) => fileFor(root, name, false, true);
-      return { root, thumbs, entries, runs, page: page_ };
+      return { root, thumbs, entries, runs, page: page_, setMode };
     }
 
     it('makes a 320-wide WebP of a web page as served, under its own cache key, and caches it', async () => {
@@ -481,6 +486,23 @@ else if (mode === 'ok') fs.copyFileSync(png, out + '/' + name + '.png');
       expect(runs()).toBe(3);
       // Pictures of images go on as before.
       expect(await thumbs.get(await fileFor(root, 'logo.png'), 96)).not.toBeNull();
+    }, 15_000);
+
+    it("counts only 'unavailable' in a row: a page that draws in between starts the count again", async () => {
+      const { thumbs, runs, page, setMode } = await setup('hang', { pageRenderTimeoutMs: 300 });
+      const html = await page('summary.html');
+      expect(await thumbs.get(html, 320)).toBeNull();
+      expect(await thumbs.get(html, 320)).toBeNull();
+      setMode('ok');
+      expect(await thumbs.get(await page('other.htm'), 320)).not.toBeNull();
+      setMode('hang');
+      expect(await thumbs.get(html, 320)).toBeNull();
+      expect(await thumbs.get(html, 320)).toBeNull();
+      // Four time-outs in all, but never three in a row: page pictures are still tried.
+      expect(runs()).toBe(5);
+      setMode('ok');
+      expect(await thumbs.get(html, 320)).not.toBeNull();
+      expect(runs()).toBe(6);
     }, 15_000);
 
     it('runs one Chrome at a time, and never holds up pictures of images', async () => {

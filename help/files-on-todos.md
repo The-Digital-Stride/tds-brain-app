@@ -34,7 +34,7 @@ A task can have files and web links. They are listed under its details, in **Fil
 
 ## Good to know
 
-- You can upload PNG, JPG, WebP, GIF, PDF, Word, Excel, PowerPoint, CSV, Markdown, text and HTML files. Each can be up to 32 MB (HTML: 5 MB).
+- You can upload PNG, JPG, WebP, GIF, PDF, Word, Excel, PowerPoint, CSV, Markdown, text and web page (HTML) files. Each can be 32 MB (HTML: 5 MB).
 - An upload goes into the task's client folder, in its Files. This works when the task's client matches a client in the Brain.
 - Otherwise it goes to your personal files. Cortex says so first.
 - A personal file on a team task shows its name to everyone, but only you can open it.

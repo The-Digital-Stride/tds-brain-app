@@ -1044,7 +1044,8 @@ export const TODO_FILES_MESSAGES = {
   notListable: "That file isn't in the library, so it can't be linked. It may have been moved or deleted.",
   full: `A task can have up to ${TODO_ATTACHMENTS_MAX} files. Remove one before adding another.`,
   uploadNotAllowed: "Adding new files to tasks isn't available to you in the app yet.",
-  badType: LIBRARY_UPLOAD_MESSAGES.badType,
+  badType:
+    "That kind of file can't be added to a task. Add a picture, PDF, Word document, spreadsheet, slide deck, text file or web page.",
   /** As in Files: web pages need the brain's files script v0.7, and are at most 5 MB. */
   htmlNotYet: LIBRARY_UPLOAD_MESSAGES.htmlNotYet,
   htmlTooLarge: LIBRARY_UPLOAD_MESSAGES.htmlTooLarge,

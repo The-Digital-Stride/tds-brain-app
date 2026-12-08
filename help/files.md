@@ -14,6 +14,7 @@ reviewed: 2026-12-08
 ## What it does
 
 Files shows everything in the Brain that you're allowed to see: pictures, PDFs, documents, sheets, decks and saved web links.
+
 ## Why it helps
 
 - You find the latest version without asking around.
@@ -35,13 +36,15 @@ Files shows everything in the Brain that you're allowed to see: pictures, PDFs, 
 ## Good to know
 
 - **Upload** takes up to 10 files, 32 MB each: pictures, PDF, Word, Excel, PowerPoint, CSV, Markdown, text or HTML (web pages, up to 5 MB). Pictures and documents each go to the right folder in the chosen client's Files.
-- In the grid, PDFs, Office files and web pages show a small picture.
 - In **My personal files**, uploads stay on this Mac only.
 - The first box works like **Working on** in the top bar. Pick a client or project and **Working on** follows it. Pick **All work** and it turns off. **All work** shows the newest files from every client, one card each, without your own files. You can't upload there.
 - **My personal files** and shared places leave **Working on** as it is.
 - You only see what your role lets you see.
 - To delete a file, point at it and press its bin. It's kept for 30 days. See [Deleting files](help:deleting-files).
 - Old shortcuts and links to Images still work. They open Files on the **Images** tab.
+- In the grid, most PDFs, Office files and web pages show a small picture.
+
+![Northwind's documents in the grid. The web page shows a picture of itself.](images/files-pages.webp)
 
 ![Files showing All work: every client's files in one list, a card for each client.](images/files-all.webp)
 

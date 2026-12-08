@@ -708,10 +708,10 @@ describe('uploadTodoFile (decision 3)', () => {
       expect(calls()).toEqual([]);
     });
 
-    it('names web pages in the type message, as the Files one does', () => {
+    it('refuses web pages in the same words as Files, and names them in its own type message', () => {
       expect(TODO_FILES_MESSAGES.htmlNotYet).toBe(LIBRARY_UPLOAD_MESSAGES.htmlNotYet);
       expect(TODO_FILES_MESSAGES.htmlTooLarge).toBe(LIBRARY_UPLOAD_MESSAGES.htmlTooLarge);
-      expect(TODO_FILES_MESSAGES.badType).toBe(LIBRARY_UPLOAD_MESSAGES.badType);
+      expect(TODO_FILES_MESSAGES.badType).toContain('text file or web page');
     });
   });
 

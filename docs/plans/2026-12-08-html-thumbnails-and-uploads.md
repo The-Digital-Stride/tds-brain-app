@@ -97,6 +97,15 @@ Add files. Ian (2026-12-08): "Can you create thumbnails of html files when uploa
    picture at once, and `inflight` shares the run.
    Plain: an uploaded page gets its picture as soon as the list shows it.
 
+14. **Drawn pictures load two at a time, and only near the screen** (added 2026-12-08, from the scale gate).
+    A browser keeps six connections to the app. A folder of 60 pages with no pictures yet filled all six with
+    picture requests, each held while Chrome drew one page at a time, and an ordinary request waited 36 s. So
+    `Thumb.tsx` asks for a document's picture (web page, PDF, Office) only when its box is on or within 400px of
+    the screen, and `picture-queue.ts` lets two load at once. The tile shows its icon until the picture arrives. A
+    picture that fails gives its turn back fully, so its next go queues again. Pictures of images are unchanged.
+    Plain: opening a big folder of new web pages no longer makes the rest of the app wait; pictures appear a
+    couple at a time, the ones on screen first.
+
 ### Part B: HTML uploads
 
 8. **Where.** Add files in Files, a project's Files tab, and a task's files: one list everywhere, as today
@@ -141,6 +150,9 @@ viewer** (12).
 
 ## Backward compatibility
 
+- Document pictures (PDF and Office too, not only web pages) now load two at a time and when near the screen,
+  with the icon shown until then. Nothing stored changes; a browser without `IntersectionObserver` loads them
+  as before.
 - Old files, new code: nothing stored changes shape. Cached pictures keep their names (`thumb/v1`).
 - New app, old brain script (v0.6): web page uploads are refused with a clear sentence; everything else as today.
 - Old app, new brain script (v0.7): the old app never sends html; `add` for other types is unchanged.
@@ -185,16 +197,20 @@ the builders start: `shared/contract.ts`, `shared/library-upload-contract.ts`, a
 
 ## Gates
 
-- [ ] `pnpm typecheck` · [ ] `pnpm test` · [ ] `pnpm lint` · [ ] `pnpm build`
-- [ ] No unintended large deletions: `git diff origin/main --numstat | awk '$2 > 40'`
-- [ ] Domain gates: security (expert on the plan, reviewer on the diff); UX/UI (design expert on screenshots)
-- [ ] Real-Chrome seal test on its own: `pnpm vitest run server/brain/page-render.real.test.ts`
-- [ ] Scale: 60 pages cold in one folder; a file opened mid-fill shows in under 2 s
-- [ ] Browser check (Playwright, demo brain on the task's port): Files grid shows a page's picture; upload an
-      `.html` into a client's Files, into a project and onto a task; the picture appears; an oversized page is
-      refused in plain words; a page with a meta refresh stays put and shows itself (with scripts off Chrome ignores the refresh; Builder A, real Chrome); in a library page a `target=_blank` link
-      opens a tab on click and Cmd-click; a chat page is unchanged
-- [ ] Help page, picture and What's new note in the branch
+- [x] `pnpm typecheck` · [x] `pnpm test` (436 files, 9,514 tests) · [x] `pnpm lint` · [x] `pnpm build`
+- [x] No unintended large deletions: `git diff origin/main --numstat | awk '$2 > 40'` (none)
+- [x] Domain gates: security (expert on the plan, reviewer on the diff: no findings); UX/UI (design expert on
+      screenshots: signed off with follow-ups, taken)
+- [x] Real-Chrome seal test on its own: `pnpm vitest run server/brain/page-render.real.test.ts` (3 passed)
+- [x] Scale: 60 pages cold in one folder, all drawn (about 0.7 s each). Mid-fill, an app request took 36 s
+      before decision 14 and 35 ms after; a page opened in the viewer mid-fill showed in 0.5 s
+- [x] Browser check (Playwright, demo brain on the task's port): Files grid shows a page's picture; an `.html`
+      uploaded into a client's Files, into a project and onto a task; the picture appears; an oversized page is
+      refused in plain words (Files and a task); a page with a meta refresh shows itself; a page that is blank
+      without scripts keeps its icon; in a library page a script cannot open a window, and a `target=_blank` link
+      opens a tab on click and Cmd-click. Chat pages: unchanged in the diff (`PageStage.tsx`, `ROUTES.chatPage`),
+      not re-checked in the browser
+- [x] Help page, picture (`files-pages`) and What's new note in the branch
 - [ ] Before the release merges, with Ian's yes: copy `tdsapp-files` v0.7 to the brain (diff the brain's copy first)
 
 ## Review outcomes
@@ -211,6 +227,27 @@ the builders start: `shared/contract.ts`, `shared/library-upload-contract.ts`, a
   (decision 3). Should, taken: browser-level `Fetch`, downloads denied, a second main-frame navigation is a
   failure, no pop-ups in the library viewer (decision 12). No findings on the brain script change.
 
-### Final review
+### Final review (2026-12-08)
 
-(Filled at the end.)
+- **Correctness (Opus).** No bugs in the first pass; one missing test, added: time-outs are counted only in a
+  row (`thumbs.test.ts`, fails without `pageUnavailable = 0`). Second pass, on decision 14: one should, fixed
+  with a test: a picture that failed skipped the queue on its next go, so after a restart every failed tile on
+  screen would ask at once.
+- **Security (Opus).** No findings. Re-ran real Chrome against altered copies of the renderer: 0 TCP and 0 UDP
+  as built; 2 TCP connections with the resolver switch removed, so the real test guards it.
+- **UI and copy (Sonnet).** Two nice, both taken: "most PDFs, Office files and web pages"; a lost blank line.
+- **UX/UI expert (Opus), on screenshots.** Signed off with follow-ups. 960 × 1280 stays: text is unreadable at
+  tile size at any sensible width, and a narrower window would draw the phone layout. Taken: the icon shows
+  while a picture waits (an empty box read as a blank page); `htmlNotYet` reworded; a task's own plain
+  wrong-type sentence kept, with "web page" added; What's new says **Grid**; the design-system line corrected.
+  Not this change: the pin and bin have no light backing on dark pictures. That is the live style-order fault
+  below, and should be looked at again once it is fixed.
+- **Lead, in the browser.** The scale gate failed first (36 s for an app request mid-fill) and led to
+  decision 14. Found on the way, not from this branch and live in v0.120.1: `share.css` is bundled before
+  `tokens.css`, so the `features` layer is declared first and loses to `primitives`; task titles are missing
+  from the Tasks drawer rows. To be fixed in its own branch.
+- **Overseer (Fable).** Signed off, nothing blocking. Decision 14 accepted as built: the browser's six
+  connections are the scarce thing, and only the browser can ration them. Chat pages checked by diff only is
+  acceptable (tests pin both sides). Follow-ups, not this merge: the preview panel's picture should jump the
+  queue; log once when page pictures stop after three time-outs, and try again after a cool-down; each tab runs
+  its own queue.

@@ -466,6 +466,12 @@ export interface DayEntryView {
    * for it, and Toolbox is connected.
    */
   projectAddable: boolean;
+  /**
+   * Why "Add to Toolbox" is not offered when it otherwise would be: 'restricted' when the restricted check on the
+   * entry's own project is the only thing in the way. That check fails closed, so the screen gives the reason
+   * only where the project's card says restricted too. Null otherwise.
+   */
+  projectAddBlocked: 'restricted' | null;
   /** The work item is not in Toolbox's active list. */
   workItemClosed: boolean;
   problems: string[];

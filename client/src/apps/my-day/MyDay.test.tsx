@@ -1254,6 +1254,40 @@ describe('Add to Toolbox (entry panel)', () => {
     expect(within(form).queryByRole('button', { name: 'Add to Toolbox' })).toBeNull();
   });
 
+  it('says why a restricted project has no Add button, until a work item is picked', async () => {
+    const line =
+      "New site is restricted, so it can't be added to Toolbox, where everyone would see its name. Pick a work item above, or ask a Toolbox admin.";
+    api.projects.mockResolvedValue({
+      projects: [
+        {
+          key: 'acme/new-site',
+          title: 'New site',
+          client: 'acme',
+          space: 'client',
+          visibility: 'restricted',
+        },
+      ],
+    });
+    const form = await open(unplaced({ projectAddable: false, projectAddBlocked: 'restricted' }));
+    expect(await within(form).findByText(line)).toBeTruthy();
+    expect(within(form).queryByRole('button', { name: 'Add to Toolbox' })).toBeNull();
+    fireEvent.change(within(form).getByLabelText('Work item'), { target: { value: 'wi-3' } });
+    expect(within(form).queryByText(line)).toBeNull();
+  });
+
+  it('offers Add without waiting for the projects list: the server has already checked', async () => {
+    api.projects.mockReturnValue(new Promise(() => {}));
+    const form = await open(unplaced({ projectAddBlocked: null }));
+    expect(within(form).getByRole('button', { name: 'Add to Toolbox' })).toBeTruthy();
+  });
+
+  it("gives no reason when the project's card doesn't say restricted (the server's check fails closed)", async () => {
+    const form = await open(unplaced({ projectAddable: false, projectAddBlocked: 'restricted' }));
+    await waitFor(() => expect(api.projects).toHaveBeenCalled());
+    expect(within(form).queryByText(/is restricted/)).toBeNull();
+    expect(within(form).queryByRole('button', { name: 'Add to Toolbox' })).toBeNull();
+  });
+
   it('hides it when the entry already has a work item, and once one is picked', async () => {
     const form = await open();
     fireEvent.change(within(form).getByLabelText('Work item'), { target: { value: 'wi-3' } });

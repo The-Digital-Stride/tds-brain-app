@@ -522,6 +522,7 @@ function EntryForm({
         <AddToToolbox
           project={entry?.project ?? null}
           eligible={entry?.projectAddable === true}
+          blocked={entry?.projectAddBlocked === 'restricted'}
           picked={workItemId !== null}
           items={workItems}
           fallbackTitle={place}

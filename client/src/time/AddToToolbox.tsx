@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { isRestricted } from '../../../shared/project-visibility.ts';
 import type { ProjectKey } from '../../../shared/projects-contract.ts';
 import type { WorkItemOption } from '../../../shared/time-contract.ts';
 import { topLevel } from '../apps/my-day/workItems.ts';
@@ -37,10 +38,16 @@ export function alreadyHas(clientName: string, names: readonly string[]): string
  * "Add to Toolbox" for a Cortex project with no work item (plan 2026-12-09-cortex-projects-in-toolbox, decisions
  * 9 and 13), shared by the Log time and Start timer form and My day's entry panel. The parent says when it is
  * `eligible` and whether a work item is `picked`; it stays mounted so the answer's message outlives the add.
+ *
+ * A restricted project is never sent to Toolbox (decision 6), so where Add would be offered for one, a line says
+ * why instead. The project's card decides that; `blocked` is for a parent whose `eligible` already left
+ * restricted projects out (My day, where the server works it out). A parent that passes no `blocked` has had no
+ * such check, so the button waits for the projects list: it is never shown and then swapped for the line.
  */
 export function AddToToolbox({
   project,
   eligible,
+  blocked,
   picked,
   items,
   fallbackTitle,
@@ -48,6 +55,8 @@ export function AddToToolbox({
 }: {
   project: ProjectKey | null;
   eligible: boolean;
+  /** Add would be offered but for the restricted check. Absent: the parent hasn't checked, so the card decides. */
+  blocked?: boolean;
   picked: boolean;
   items: readonly WorkItemOption[];
   /** Used when the projects list hasn't the card (a label the screen already has). */
@@ -109,7 +118,10 @@ export function AddToToolbox({
     }
   };
 
-  const show = eligible && !picked && !message;
+  const restricted = card !== undefined && isRestricted(card);
+  const decided = blocked !== undefined || list !== null;
+  const show = eligible && decided && !restricted && !picked && !message;
+  const explain = (eligible || blocked === true) && restricted && !picked && !message;
   return (
     <>
       {show ? (
@@ -155,8 +167,14 @@ export function AddToToolbox({
           )}
         </>
       ) : null}
+      {explain ? (
+        <p className="hint">
+          {title} is restricted, so it can't be added to Toolbox, where everyone would see its name. Pick a
+          work item above, or ask a Toolbox admin.
+        </p>
+      ) : null}
       {/* In the page before the words arrive, so a screen reader hears them; only where Add is offered. */}
-      {eligible || message ? (
+      {(eligible && !restricted) || message ? (
         <p className={message ? 'hint' : 'visually-hidden'} role="status">
           {message}
         </p>

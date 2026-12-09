@@ -940,6 +940,39 @@ describe('Add to Toolbox (Log time and Start timer)', () => {
     expect(api.timeProjectItem).not.toHaveBeenCalled();
   });
 
+  it('says why, with no button, for a restricted project', async () => {
+    api.projects.mockResolvedValue({
+      projects: [
+        {
+          key: 'acme/new-site',
+          title: 'New site',
+          client: 'acme',
+          space: 'client',
+          visibility: 'restricted',
+        },
+      ],
+    });
+    await open();
+    expect(
+      await screen.findByText(
+        "New site is restricted, so it can't be added to Toolbox, where everyone would see its name. Pick a work item above, or ask a Toolbox admin.",
+      ),
+    ).toBeTruthy();
+    expect(addButton()).toBeNull();
+    expect(api.timeProjectItem).not.toHaveBeenCalled();
+  });
+
+  it('waits for the projects list before offering the button, so it is never swapped for the line', async () => {
+    let loaded: (list: unknown) => void = () => {};
+    api.projects.mockReturnValue(new Promise((done) => (loaded = done)));
+    await open();
+    expect(addButton()).toBeNull();
+    await act(async () => {
+      loaded({ projects: [{ key: 'acme/new-site', title: 'New site', client: 'acme', space: 'client' }] });
+    });
+    expect(await screen.findByRole('button', { name: 'Add to Toolbox' })).toBeTruthy();
+  });
+
   it('shows on the Start timer form too', async () => {
     render(<LogTimeForm spot={NEW} mode="start" hold="panel" onClose={() => {}} />);
     await connected();

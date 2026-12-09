@@ -2,6 +2,10 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here; for a pull request merged on GitHub, the Release workflow (`.github/workflows/release.yml`) does the same through a small release PR. See `scripts/bump-version.ts`.
 
+## v0.123.0 — 2026-12-09
+
+- **feat**: fold headings on Files cards, with Collapse all / Open all
+
 ## v0.122.0 — 2026-12-08
 
 - **feat**: add Website Development service

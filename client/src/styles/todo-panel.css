@@ -97,6 +97,7 @@
        space above Due date when the edit fields stack). */
     align-content: start;
     gap: 18px;
+    /* The picker's bar (.todo-body .todo-picker-bar) sits over this 14px bottom padding: change the two together. */
     padding: var(--sp-4) 18px 14px;
   }
   .todo-edit-form {
@@ -177,8 +178,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .todo-file-name,
-  .todo-picker-name {
+  .todo-file-name {
     min-width: 0;
     overflow-wrap: anywhere;
     text-align: left;
@@ -186,6 +186,10 @@
   .todo-file-note {
     font-size: var(--fs-small);
     color: var(--iron);
+  }
+  /* A library file's client sits under its title. */
+  .todo-file-name > .todo-file-note {
+    display: block;
   }
   .todo-file .icon-btn {
     margin-left: auto;
@@ -217,14 +221,31 @@
   .todo-picker-list li {
     display: flex;
     align-items: center;
-    gap: var(--sp-8);
+    gap: var(--sp-10);
   }
+  /* A found file is the shared .line (base.css): the tick, then one label with the type and the title over the
+     client. The label fills the row, so the whole row is the target. */
   .todo-picker-list label {
     display: flex;
+    flex: 1;
     align-items: center;
-    gap: var(--sp-8);
+    gap: var(--sp-10);
     min-width: 0;
     font-size: var(--fs-control);
+    cursor: pointer;
+  }
+  .todo-picker-list :where(.tick:disabled) + label {
+    cursor: default;
+  }
+  /* The rows sit close, as in a project's Add files list. */
+  .todo-picker-list .line {
+    padding: var(--sp-4) var(--sp-8);
+  }
+  /* A row that can't be ticked (already on the task, or the task is full) doesn't lift. */
+  .todo-picker-list .line:has(.tick:disabled):hover {
+    background: none;
+    box-shadow: none;
+    transform: none;
   }
 
   /* Also the facts beside a proposal in Ads Manager's proposal drawer (.am-prop-facts), so the two read alike. */
@@ -679,15 +700,43 @@
     color: var(--iron);
     overflow-wrap: anywhere;
   }
+  /* What is chosen, and Add: stuck to the foot of the panel's scroller while the results scroll under it, so a
+     long list never hides them. Solid, because the picker's own tint would let the rows show through. */
+  .todo-picker-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    display: grid;
+    gap: var(--sp-8);
+    padding: var(--sp-8) var(--sp-10);
+    border-radius: var(--r-9);
+    background: var(--surface);
+    box-shadow: var(--lift-1);
+  }
+  /* In the panel the bar sits on the body's foot, over its 14px bottom padding: no strip of rows shows under it. */
+  .todo-body .todo-picker-bar {
+    bottom: -14px;
+  }
   .todo-picker-chosen {
     display: grid;
     gap: var(--sp-4);
+  }
+  /* A chosen file reads as a found row (type, title over client), with its cross at the end. Past three or so the
+     list scrolls, so the bar never grows over the results. */
+  .todo-picker-chosen .todo-picker-list {
+    max-height: 7.5rem;
+    overflow-y: auto;
+  }
+  /* While the picker is open, a tick box reached with Tab stops clear of the bar (its tallest: about 210px). */
+  .todo-body:has(.todo-picker-bar) {
+    scroll-padding-bottom: 220px;
   }
   /* biome-ignore lint/style/noDescendingSpecificity: the chosen-files list is outside the editor. */
   .todo-picker-chosen li {
     display: flex;
     align-items: center;
     gap: var(--sp-8);
+    min-width: 0;
     font-size: var(--fs-control);
   }
 

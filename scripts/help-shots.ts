@@ -59,7 +59,8 @@ const VIEWPORTS: Record<string, { width: number; height: number }> = {
   'restricted-projects': { width: 1000, height: 460 },
   'todos-drawer': { width: 1000, height: 600 },
   'skills-drawer': { width: 1000, height: 560 },
-  'files-grid': { width: 920, height: 640 },
+  // Wide enough that the search box keeps its whole placeholder beside the controls and the Collapse all button.
+  'files-grid': { width: 960, height: 640 },
   'files-pages': { width: 920, height: 520 },
   'files-all': { width: 1400, height: 820 },
   'share-sheet': { width: 1200, height: 1000 },

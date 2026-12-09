@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROUTES } from '../../../../shared/contract.ts';
 import { openPicker, pickOption } from '../../test/pick.ts';
@@ -214,16 +214,123 @@ describe('FilesSheet on the Images tab', () => {
     expect(container.querySelector('.lib-tile-pic')).toBeNull();
   });
 
-  it('a card hides and shows its images', async () => {
+  // The card's heading button (the shared Fold: a chevron, the name and the count), and what it opens.
+  const head = (el: HTMLElement) => el.querySelector('.fold-head > button') as HTMLButtonElement;
+  const isOpen = (el: HTMLElement) => head(el).getAttribute('aria-expanded') === 'true';
+  const rows = (el: HTMLElement) =>
+    document.getElementById(head(el).getAttribute('aria-controls') ?? '') as HTMLElement;
+
+  it('a card closes and opens from its heading: the shared fold and chevron, no Hide or Show words', async () => {
     render(<FilesSheet />);
     const brand = await card('Brand');
-    fireEvent.click(within(brand).getByRole('button', { name: 'Hide Brand' }));
-    expect(
-      within(brand).getByRole('button', { name: 'Show Brand' }).getAttribute('aria-controls'),
-    ).toBeTruthy();
-    expect(brand.querySelector('ul')?.hasAttribute('hidden')).toBe(true);
-    fireEvent.click(within(brand).getByRole('button', { name: 'Show Brand' }));
-    expect(brand.querySelector('ul')?.hasAttribute('hidden')).toBe(false);
+    const toggle = head(brand);
+    expect(toggle.closest('h3')).toBeTruthy();
+    // The hook library.css styles a folder card by: other cards in a .lib-tray (Projects, My day) must not match.
+    expect(brand.hasAttribute('data-folder')).toBe(true);
+    expect(toggle.querySelector('svg.icon')).toBeTruthy();
+    expect(toggle.textContent).toBe('Brand3');
+    expect(within(brand).queryByRole('button', { name: /^(Hide|Show) Brand/ })).toBeNull();
+    expect(brand.querySelector('details')).toBeNull();
+    expect(isOpen(brand)).toBe(true);
+    expect(rows(brand).contains(brand.querySelector('ul'))).toBe(true);
+    fireEvent.click(toggle);
+    expect(isOpen(brand)).toBe(false);
+    expect(rows(brand).hasAttribute('hidden')).toBe(true);
+    // The other card is left as it was.
+    expect(isOpen(await card('Photography'))).toBe(true);
+    fireEvent.click(toggle);
+    expect(rows(brand).hasAttribute('hidden')).toBe(false);
+  });
+
+  describe('Collapse all / Open all', () => {
+    const all = (name: string) => screen.getByRole('button', { name });
+
+    it('is the icon button the Tasks drawer uses, last in the controls, and says what it did', async () => {
+      render(<FilesSheet />);
+      const brand = await card('Brand');
+      const photos = await card('Photography');
+      const button = all('Collapse all sections');
+      expect(button.classList.contains('icon-btn')).toBe(true);
+      expect(button.getAttribute('data-tip')).toBe('Collapse all sections');
+      expect(button.hasAttribute('aria-pressed')).toBe(false);
+      expect(button.parentElement?.classList.contains('lib-controls')).toBe(true);
+      expect(button.nextElementSibling).toBeNull();
+      fireEvent.click(button);
+      expect(isOpen(brand)).toBe(false);
+      expect(isOpen(photos)).toBe(false);
+      expect(screen.getByText('All sections collapsed.').getAttribute('role')).toBe('status');
+      // The same button, now the opposite command.
+      expect(all('Open all sections')).toBe(button);
+      expect(button.getAttribute('data-tip')).toBe('Open all sections');
+      fireEvent.click(button);
+      expect(isOpen(brand)).toBe(true);
+      expect(isOpen(photos)).toBe(true);
+      expect(screen.getByText('All sections open.')).toBeTruthy();
+      expect(all('Collapse all sections')).toBe(button);
+    });
+
+    it('says Open all while any card is closed, and Collapse all once the last is opened by hand', async () => {
+      render(<FilesSheet />);
+      const brand = await card('Brand');
+      fireEvent.click(head(brand));
+      expect(all('Open all sections')).toBeTruthy();
+      fireEvent.click(head(brand));
+      expect(all('Collapse all sections')).toBeTruthy();
+      // A card closed by hand clears what the button last said.
+      fireEvent.click(all('Collapse all sections'));
+      fireEvent.click(head(brand));
+      expect(screen.queryByText('All sections collapsed.')).toBeNull();
+    });
+
+    it('does not show for a single card', async () => {
+      api.library.mockResolvedValue(listing('client:acme', [logo, mark], ['Brand']));
+      render(<FilesSheet />);
+      await card('Brand');
+      expect(screen.queryByRole('button', { name: /all sections$/ })).toBeNull();
+    });
+
+    it('starting a search opens every card, so no match waits in a closed one', async () => {
+      render(<FilesSheet />);
+      await card('Brand');
+      fireEvent.click(all('Collapse all sections'));
+      fireEvent.change(screen.getByLabelText('Search files'), { target: { value: 'van' } });
+      expect(isOpen(await card('Photography'))).toBe(true);
+      // Closed again while the search is on, it stays closed as the search is typed.
+      fireEvent.click(head(await card('Photography')));
+      fireEvent.change(screen.getByLabelText('Search files'), { target: { value: 'van-' } });
+      expect(isOpen(await card('Photography'))).toBe(false);
+    });
+
+    it('a file chosen from elsewhere opens the card it sits in, and only that one', async () => {
+      render(<FilesSheet />);
+      await card('Brand');
+      fireEvent.click(all('Collapse all sections'));
+      act(() => docsStore.set({ current: van }));
+      expect(isOpen(await card('Photography'))).toBe(true);
+      expect(isOpen(await card('Brand'))).toBe(false);
+      // Closing the card of the chosen file afterwards is the person's choice: it stays closed.
+      fireEvent.click(head(await card('Photography')));
+      expect(isOpen(await card('Photography'))).toBe(false);
+    });
+
+    it('a card closed by hand stays closed when its chosen file leaves the screen and comes back', async () => {
+      render(<FilesSheet />);
+      await card('Brand');
+      const search = screen.getByLabelText('Search files');
+      fireEvent.change(search, { target: { value: 'a' } });
+      act(() => docsStore.set({ current: van }));
+      fireEvent.click(head(await card('Photography')));
+      expect(isOpen(await card('Photography'))).toBe(false);
+      // The search narrows past the chosen file (its card goes), then widens again: the same file, not a new choice.
+      fireEvent.change(search, { target: { value: 'ac' } });
+      expect(screen.queryByRole('region', { name: 'Photography' })).toBeNull();
+      fireEvent.change(search, { target: { value: 'a' } });
+      expect(isOpen(await card('Photography'))).toBe(false);
+      // Chosen afresh (cleared, then chosen again), it opens.
+      act(() => docsStore.set({ current: null }));
+      act(() => docsStore.set({ current: van }));
+      expect(isOpen(await card('Photography'))).toBe(true);
+    });
   });
 
   it('Open on a tile or row shows an image in the viewer drawer; one the app cannot show has no Open', async () => {

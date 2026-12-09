@@ -319,7 +319,7 @@ named here or it isn't one.
 | Close | put a surface away | Dismiss (for pickers) |
 | End chat | stop a chat session | Close chat |
 | Hide / Show | fold in place | |
-| Open all sections / Collapse all sections | the accessible name and tooltip of the one icon button in the Tasks drawer's header that opens or closes every section (Ian, 2026-12-04; an icon button since 2026-12-05) | Expand all, Show all, "groups" |
+| Open all sections / Collapse all sections | the accessible name and tooltip of the one icon button in the Tasks drawer's header that opens or closes every section (Ian, 2026-12-04; an icon button since 2026-12-05); the same button, last in a library's controls, does it for the cards in Files and a project's Files tab (2026-12-09) | Expand all, Show all, "groups" |
 | Dismiss | put a message away | |
 | Cancel | leave without doing it | |
 | Clear filters | a button, everywhere | Show all projects, a Clear link |
@@ -508,14 +508,14 @@ An app is one entry in `client/src/shell/apps.ts` (`AppSlot`): a rail item, a sh
 its own sheet-bar buttons and right-panel body. Apps sit in the rail's Apps group, except Projects, which sits straight under Home (`TOP_APPS` in `Rail.tsx`; Ian 2026-11-24). It builds from the shared pieces and adds no look of
 its own: `.field` for pickers and search, `Seg` for any one-of-many choice (including filters,
 labelled "Name, count"), the `.tray` with one `.card` per group (`.card-head`: title, `.count`, a
-quiet button on the right), `.line` rows or tiles inside the card, `.tick` in `label.tick-hit` for
+quiet button on the right; a library's folder card is headed by the shared `Fold` instead, see `FolderCard` below), `.line` rows or tiles inside the card, `.tick` in `label.tick-hit` for
 picking several (Files ticks on every tab), `.kv` rows and `.chip` tags in the panel, `.btn` for actions, `.glass` for a floating
 action bar. Sheet padding 12px `--sheet-gutter` 16px, gap 8px (see Alignment).
 
 Every app declares `search` (global search); a new list or inventory is searchable from Search or jump to. An app's `AppSlot.search` is a `SearchSource` kept outside its lazy UI chunk (`search.ts` in the app's folder), with a hit that opens the item (`SearchActions`); `client/src/shell/apps.test.ts` fails for a `search: null` that has no reason listed. The palette's groups: Go to (derived from the apps), Tasks, Open chats, Skills (owners and scouts only), Clients, Earlier chats, then the apps' own, async ones last. Six per group, with "6 of N" beside the heading when there are more; "Still looking…" beside it while the server builds more; a hit's second line is the client, the scope name or "My personal files".
 
 Those pieces are already assembled in `client/src/apps/shared`: `LibraryTools` (the "Library" picker
-with All work, each client and its projects, then My files and Shared places, search, the app's own controls (Sort, Layout, Upload) as one `.lib-controls` group on the right that wraps as a whole), `FolderCard` (first 60 items,
+with All work, each client and its projects, then My files and Shared places, search, the app's own controls (Sort, Layout, Upload) as one `.lib-controls` group on the right that wraps as a whole), `FolderCard` (headed by the shared `Fold`: chevron, name, then the count on the right, in the card heading's type, so a card opens and closes like every other section and never with the words Hide / Show (Ian, 2026-12-09); first 60 items,
 then a quiet small `btn` "Show all N"), `SelectionBar`, `ViewButton` (the inline Open), `DetailActions`,
 `LibraryNotice` (loading, failed with "Try again", empty), `Thumb`, `Viewer`, the data hooks and a
 store factory for state the sheet and the panel share, plus `library.css`. A new app writes its row
@@ -529,6 +529,8 @@ lists files uses it too rather than drawing look-alike rows. State comes in thro
 project's Files tab puts its type tabs there), `nested` (inside
 another card, no page padding), `bin={false}`, `takeOut` (a remove action in the bin's place), `note` (extra meta words),
 `pickers` (whose library and which project; left out, neither control shows) and `onOpen` (left out, no Open button and no gap).
+
+Collapse all / Open all in a library (Ian, 2026-12-09) is the Tasks drawer's control, not a new one: one 32px `icon-btn`, last in `.lib-controls` so it is the top-right control, with the `fold` icon and "Collapse all sections" while every card on screen is open, then `unfold` and "Open all sections" (the label and `data-tip` swap; no `aria-pressed`), and a hidden status line that says what happened. It shows only with two cards or more. `LibraryBrowser` holds which cards are closed (by library and card name, for as long as the page is open). Starting a search opens every card, and a file chosen from outside its row (just uploaded, a search hit) opens the card it sits in, so nothing is ever found or chosen out of sight.
 
 | App | What is its own |
 |---|---|

@@ -1,6 +1,7 @@
-import { type ReactNode, type RefObject, useId, useLayoutEffect, useMemo, useState } from 'react';
+import { type ReactNode, type RefObject, useLayoutEffect, useMemo, useState } from 'react';
 import { type LibraryItem, type LibraryScope, ROUTES } from '../../../../shared/contract.ts';
 import { FileStar } from '../../shell/FileStar.tsx';
+import { Fold } from '../../shell/Fold.tsx';
 import { Icon } from '../../shell/Icon.tsx';
 import { SearchSelect } from '../../shell/SearchSelect.tsx';
 import { StateNote } from '../../shell/StateNote.tsx';
@@ -104,55 +105,48 @@ export function LibraryTools({
 }
 
 /**
- * One folder: a raised card in the tray, the same device as Home's cards. Its heading carries the
- * count and a button that hides or shows what is in it. Only the first 60 items are drawn until
- * "Show all" is pressed.
+ * One folder: a raised card in the tray, the same device as Home's cards. Its heading is the shared
+ * `Fold` (a chevron, the name and the count), so it opens and closes like every other section in the
+ * app. `open` and `onToggle` let the host hold the state (for Collapse all / Open all); left out, the
+ * card keeps its own. Only the first 60 items are drawn until "Show all" is pressed.
  */
 export function FolderCard<T extends { id: string }>({
   title,
   items,
   renderItem,
+  open,
+  onToggle,
 }: {
   title: string;
   items: T[];
   renderItem: (item: T) => ReactNode;
+  open?: boolean;
+  onToggle?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(true);
   const [all, setAll] = useState(false);
-  const headId = useId();
-  const listId = useId();
   const shown = all ? items : items.slice(0, FIRST_SHOWN);
   return (
-    <section className="card" aria-labelledby={headId}>
-      <div className="card-head">
-        <h3 id={headId}>{title}</h3>
-        <span className="count">{items.length}</span>
-        <button
-          type="button"
-          className="btn"
-          data-variant="quiet"
-          data-size="small"
-          aria-label={`${open ? 'Hide' : 'Show'} ${title}`}
-          aria-controls={listId}
-          onClick={() => setOpen((o) => !o)}
-        >
-          {open ? 'Hide' : 'Show'}
-        </button>
-      </div>
-      <ul className="lib-list" id={listId} hidden={!open}>
-        {shown.map(renderItem)}
-      </ul>
-      {open && shown.length < items.length ? (
-        <button
-          type="button"
-          className="btn"
-          data-variant="quiet"
-          data-size="small"
-          onClick={() => setAll(true)}
-        >
-          Show all {items.length.toLocaleString('en-GB')} <span className="visually-hidden">in {title}</span>
-        </button>
-      ) : null}
+    <section className="card" data-folder aria-label={title}>
+      <Fold
+        title={title}
+        count={items.length}
+        {...(open === undefined ? {} : { open })}
+        {...(onToggle ? { onToggle } : {})}
+      >
+        <ul className="lib-list">{shown.map(renderItem)}</ul>
+        {shown.length < items.length ? (
+          <button
+            type="button"
+            className="btn"
+            data-variant="quiet"
+            data-size="small"
+            onClick={() => setAll(true)}
+          >
+            Show all {items.length.toLocaleString('en-GB')}{' '}
+            <span className="visually-hidden">in {title}</span>
+          </button>
+        ) : null}
+      </Fold>
     </section>
   );
 }

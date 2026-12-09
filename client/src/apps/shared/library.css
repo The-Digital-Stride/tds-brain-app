@@ -46,12 +46,28 @@
     grid-template-columns: minmax(0, 1fr);
     margin-top: 0;
   }
-  .lib .card-head {
-    padding-bottom: var(--sp-4);
+  /* A folder card's heading is the shared Fold (chevron, name, count), in the card heading's type. `data-folder`
+     marks it: `.lib-tray` also holds the Projects and My day cards, which keep the plain card padding. */
+  .lib .card[data-folder] {
+    padding-top: var(--sp-6);
   }
-  .lib .card-head h3 {
+  .lib .card[data-folder] > .fold {
+    margin-bottom: 0;
+  }
+  .lib .card[data-folder] > .fold > .fold-head {
     margin: 0;
+  }
+  .lib .card[data-folder] > .fold > .fold-head > button {
     font: 600 var(--fs-body) / 1.25 var(--head);
+  }
+  /* The chevron in the same iron as a drawer section's (drawers.css). */
+  .lib .card[data-folder] > .fold > .fold-head .icon {
+    color: var(--iron);
+  }
+  /* The list and "Show all" flow as blocks, as they did before the Fold: its grid would stretch the button. */
+  .lib .card[data-folder] > .fold > .fold-rows:not([hidden]) {
+    display: block;
+    margin-top: var(--sp-2);
   }
 
   /* Items ------------------------------------------------------------------------------------------ */

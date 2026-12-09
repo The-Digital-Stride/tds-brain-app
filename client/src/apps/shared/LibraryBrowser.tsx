@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useRef } from 'react';
+import { type ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { LibraryItem } from '../../../../shared/contract.ts';
 import type { ProjectKey } from '../../../../shared/projects-contract.ts';
 import { Icon } from '../../shell/Icon.tsx';
@@ -141,6 +141,8 @@ const LAYOUTS: { value: 'grid' | 'list'; label: string }[] = [
   { value: 'list', label: 'List' },
 ];
 
+const NONE_CLOSED: ReadonlySet<string> = new Set();
+
 /**
  * The body Documents, Images and a project's Files tab share: filters, sort, layout, summary, folder
  * cards, star, delete with Undo and selection. Loading, state and what a press does stay with the host.
@@ -219,6 +221,55 @@ export function LibraryBrowser({
     label: `${f.label}, ${f.value === 'all' ? found.length : found.filter((i) => typeOf(i) === f.value).length}`,
   }));
   const scopeName = data.scopeName ?? '';
+
+  // Which cards the person closed, by library and card name, and the hidden words that say what the
+  // Collapse all / Open all button just did (cleared by any other change).
+  const [closed, setClosed] = useState<ReadonlySet<string>>(NONE_CLOSED);
+  const [foldSaid, setFoldSaid] = useState('');
+  const cardKey = (group: string) => `${data.scope ?? ''}/${group}`;
+  // "Collapse all" while every card on screen is open, then "Open all".
+  const allOpen = groups.every((g) => !closed.has(cardKey(g.group)));
+  const setCard = (group: string, open: boolean) => {
+    const next = new Set(closed);
+    if (open) next.delete(cardKey(group));
+    else next.add(cardKey(group));
+    setClosed(next);
+    setFoldSaid('');
+  };
+  const setAllCards = (open: boolean) => {
+    const next = new Set(closed);
+    for (const g of groups) {
+      if (open) next.delete(cardKey(g.group));
+      else next.add(cardKey(g.group));
+    }
+    setClosed(next);
+    setFoldSaid(open ? 'All sections open.' : 'All sections collapsed.');
+  };
+  // A file chosen from outside its row (just uploaded, or a search hit) opens the card it sits in, so it is
+  // never chosen out of sight. A layout effect: the host scrolls to the row in the next frame.
+  const currentId = view.current?.id;
+  const currentGroup = currentId
+    ? groups.find((g) => g.items.some((i) => i.id === currentId))?.group
+    : undefined;
+  const currentKey = currentGroup === undefined ? undefined : cardKey(currentGroup);
+  // Once per chosen file: closing its card afterwards is the person's choice, and stays so when the file leaves
+  // the cards on screen (another tab, a search) and comes back.
+  const openedFor = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (currentId === undefined) {
+      openedFor.current = undefined;
+      return;
+    }
+    // Not on screen yet (the list is still loading, or another tab is showing): wait until it is.
+    if (currentKey === undefined || openedFor.current === currentId) return;
+    openedFor.current = currentId;
+    setClosed((was) => {
+      if (!was.has(currentKey)) return was;
+      const next = new Set(was);
+      next.delete(currentKey);
+      return next;
+    });
+  }, [currentId, currentKey]);
 
   const ids = () => groups.flatMap((g) => g.items.map((i) => i.id));
 
@@ -301,7 +352,14 @@ export function LibraryBrowser({
           scope={pickers?.scope}
           onScope={chooseScope}
           query={view.query}
-          onQuery={(query) => onView({ query })}
+          onQuery={(query) => {
+            // Starting a search opens every card (as a search does in Tasks), so no match waits in a closed one.
+            if (query.trim() && !view.query.trim() && closed.size > 0) {
+              setClosed(NONE_CLOSED);
+              setFoldSaid('');
+            }
+            onView({ query });
+          }}
           searchLabel={spec.words.searchLabel}
           placeholder={spec.words.placeholder}
           lead={lead}
@@ -324,7 +382,23 @@ export function LibraryBrowser({
             />
           )}
           {actions}
+          {/* Last, so it is the top-right control: the same icon button as the Tasks drawer's. */}
+          {ready && groups.length >= 2 ? (
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={allOpen ? 'Collapse all sections' : 'Open all sections'}
+              data-tip={allOpen ? 'Collapse all sections' : 'Open all sections'}
+              onClick={() => setAllCards(!allOpen)}
+            >
+              <Icon name={allOpen ? 'fold' : 'unfold'} size={18} />
+            </button>
+          ) : null}
         </LibraryTools>
+        {/* Hidden, so nothing on screen moves under the pointer. */}
+        <span className="visually-hidden" role="status">
+          {foldSaid}
+        </span>
         {pickers && !nested ? <OutsideProjectNote item={view.current ?? null} scope={pickers.scope} /> : null}
 
         {formats ? (
@@ -373,6 +447,8 @@ export function LibraryBrowser({
                 key={`${data.scope ?? ''}/${g.group}`}
                 title={g.group}
                 items={g.items}
+                open={!closed.has(cardKey(g.group))}
+                onToggle={(open) => setCard(g.group, open)}
                 renderItem={(item) => (
                   <spec.Item
                     key={item.id}

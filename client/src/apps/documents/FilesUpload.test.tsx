@@ -151,6 +151,22 @@ describe('Upload in Files', () => {
     expect(docsStore.get().current?.id).toBe(audit.id);
   });
 
+  it('opens a closed card for the uploaded file, so it is not chosen out of sight', async () => {
+    const fresh = doc({ id: 'client:acme.d9', title: 'a', name: 'a.pdf', path: 'clients/acme/files/a.pdf' });
+    api.library.mockImplementation(async (scope: string) => ({
+      ...listing(scope, [audit, fresh], ['Reports']),
+      canUpload: true,
+    }));
+    render(<FilesSheet />);
+    const reports = await screen.findByRole('region', { name: 'Reports' });
+    const head = reports.querySelector('.fold-head > button') as HTMLButtonElement;
+    fireEvent.click(head);
+    expect(head.getAttribute('aria-expanded')).toBe('false');
+    pick(pdf('a.pdf'));
+    await waitFor(() => expect(docsStore.get().current?.id).toBe('client:acme.d9'));
+    expect(head.getAttribute('aria-expanded')).toBe('true');
+  });
+
   it('leaves the choice alone when the person chose another file while the upload ran', async () => {
     const fresh = doc({ id: 'client:acme.d9', title: 'a', name: 'a.pdf', path: 'clients/acme/files/a.pdf' });
     api.library.mockImplementation(async (scope: string) => ({

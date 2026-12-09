@@ -2,6 +2,11 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here; for a pull request merged on GitHub, the Release workflow (`.github/workflows/release.yml`) does the same through a small release PR. See `scripts/bump-version.ts`.
 
+## v0.123.2 — 2026-12-09
+
+- **fix**: tidy the task file picker's rows and keep Add in view
+- **fix**: keep same-titled files together in the task file picker
+
 ## v0.123.1 — 2026-12-09
 
 - **fix**: show each file's type in the task file picker

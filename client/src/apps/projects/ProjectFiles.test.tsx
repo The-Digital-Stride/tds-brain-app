@@ -239,7 +239,7 @@ describe('group order on the Files tab', () => {
     show({ slug: 'site', links: [linked.path] });
     await screen.findByText('From the library');
     const heads = () =>
-      [...document.querySelectorAll('.lib h2, .lib h3')]
+      [...document.querySelectorAll('.lib h2, .lib h3 .fold-title')]
         .map((h) => h.textContent ?? '')
         .filter((t) =>
           ['In the project folder', 'Zz drafts', 'From the library'].some((g) => t.startsWith(g)),

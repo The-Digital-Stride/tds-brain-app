@@ -253,8 +253,10 @@ describe('the All work view', () => {
     api.libraryAll.mockResolvedValue(all());
     docsStore.set({ scope: ALL_SCOPE });
     render(<FilesSheet />);
-    expect(await screen.findByRole('heading', { name: 'Acme Heating Ltd' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Northwind' })).toBeTruthy();
+    // A card's heading is its name and its count (the shared Fold); the card itself is named for the client.
+    expect(await screen.findByRole('heading', { name: /^Acme Heating Ltd\s*1$/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: /^Northwind\s*1$/ })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Acme Heating Ltd' })).toBeTruthy();
     expect(screen.getByText('Acme audit')).toBeTruthy();
     expect(screen.getByText('North plan')).toBeTruthy();
     expect(api.library).not.toHaveBeenCalled();

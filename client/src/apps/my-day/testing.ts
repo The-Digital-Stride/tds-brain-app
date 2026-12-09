@@ -20,6 +20,8 @@ export function entry(over: Partial<DayEntryView> = {}): DayEntryView {
     missing: false,
     fromToolbox: false,
     placeLabel: 'Acme website',
+    project: null,
+    projectAddable: false,
     workItemClosed: false,
     problems: [],
     titleHint: null,

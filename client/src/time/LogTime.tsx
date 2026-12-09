@@ -12,6 +12,7 @@ import { projectOf, tasksFor, topLevel } from '../apps/my-day/workItems.ts';
 import { Confirm } from '../shell/Confirm.tsx';
 import { Icon } from '../shell/Icon.tsx';
 import { useSheetHold } from '../shell/useSheetHold.ts';
+import { AddToToolbox } from './AddToToolbox.tsx';
 import { useTimeAllowed, useTimeVisible } from './access.ts';
 import { rememberableItem, time, useTime } from './store.ts';
 import { minutesWords } from './words.ts';
@@ -188,8 +189,11 @@ function Form({
   // Never a monthly task: the memory is the project, and an old or odd value is swapped for its project.
   const rememberedRaw = spot.project ? (s.links[spot.project] ?? null) : null;
   const remembered = rememberedRaw === null ? null : rememberableItem(rememberedRaw, s.workItems);
+  // This Mac's remembered link wins; else a top-level item that carries the project's key (decision 11).
+  const keyed = spot.project ? topLevel(s.workItems).find((w) => w.cortexKey === spot.project) : undefined;
+  const preset = remembered ?? keyed?.id ?? null;
   const [description, setDescription] = useState(spot.title);
-  const [workItemId, setWorkItemId] = useState<string | null>(remembered);
+  const [workItemId, setWorkItemId] = useState<string | null>(preset);
   const [picked, setPicked] = useState(false);
   const [remember, setRemember] = useState(true);
   const [date, setDate] = useState(today);
@@ -202,14 +206,15 @@ function Form({
   const [saving, setSaving] = useState(false);
   const [askingCancel, setAskingCancel] = useState(false);
   const descBox = useRef<HTMLInputElement>(null);
+  const itemBox = useRef<HTMLSelectElement>(null);
   const startBox = useRef<HTMLInputElement>(null);
   const minutesBox = useRef<HTMLInputElement>(null);
   const dateBox = useRef<HTMLInputElement>(null);
 
   // Memory arrives a moment after the form opens: use it unless the person has already picked.
   useEffect(() => {
-    if (!picked) setWorkItemId(remembered);
-  }, [remembered, picked]);
+    if (!picked) setWorkItemId(preset);
+  }, [preset, picked]);
   useEffect(() => {
     if (!s.workItemsLoaded) void time.loadWorkItems();
   }, [s.workItemsLoaded]);
@@ -218,11 +223,7 @@ function Form({
   }, []);
 
   const dirty =
-    description !== spot.title ||
-    workItemId !== remembered ||
-    date !== today ||
-    start !== '' ||
-    minutes !== '';
+    description !== spot.title || workItemId !== preset || date !== today || start !== '' || minutes !== '';
   useEffect(() => {
     onDirty?.(dirty);
     return () => onDirty?.(false);
@@ -376,6 +377,7 @@ function Form({
         <label htmlFor={`${id}-item`}>Work item</label>
         <select
           id={`${id}-item`}
+          ref={itemBox}
           className="field"
           value={project?.id ?? workItemId ?? ''}
           onChange={(e) => pickItem(e.target.value)}
@@ -384,6 +386,26 @@ function Form({
           {orphan ? <option value={workItemId ?? ''}>Closed in Toolbox</option> : null}
           <ProjectOptions projects={options} items={items} />
         </select>
+        <AddToToolbox
+          project={spot.project}
+          eligible={
+            spot.project !== null &&
+            !spot.project.startsWith('personal/') &&
+            s.connected === true &&
+            s.workItemsLoaded &&
+            s.linksLoaded &&
+            rememberedRaw === null &&
+            keyed === undefined
+          }
+          picked={workItemId !== null}
+          items={items}
+          fallbackTitle={spot.at.startsWith('project:') ? spot.title : null}
+          onAdded={(id) => {
+            setPicked(true);
+            setWorkItemId(id);
+            setTimeout(() => itemBox.current?.focus(), 0);
+          }}
+        />
       </div>
       {taskOptions.length > 0 ? (
         <div className="form-field">

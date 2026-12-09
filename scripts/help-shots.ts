@@ -81,6 +81,7 @@ const VIEWPORTS: Record<string, { width: number; height: number }> = {
   'timer-bar': { width: 1000, height: 420 },
   'connection-strip': { width: 1000, height: 360 },
   'log-time': { width: 1000, height: 700 },
+  'log-time-add': { width: 1000, height: 720 },
   'help-drawer': { width: 1000, height: 760 },
   'guide-sheet': { width: 1000, height: 780 },
   'settings-todos-switch': { width: 1000, height: 1100 },
@@ -919,6 +920,21 @@ const SCENES: Record<string, Scene> = {
     await form.getByLabel('Work item', { exact: true }).selectOption({ label: 'Brightside Dental' });
     await form.getByLabel('Sub-item (optional)').selectOption({ label: 'November SEO' });
     await form.getByLabel('Minutes').fill('45');
+    await sleep(300);
+  },
+
+  // Log time on a project Cortex has no work item for yet (no demo work item carries a project's key, and nothing is
+  // remembered): the quiet line and Add to Toolbox show until a work item is picked (plan 2026-12-09).
+  async 'log-time-add'(page) {
+    await page.locator('button.rail-item[aria-label="Projects"]').click();
+    await page
+      .getByRole('button', { name: /^Boiler quote pack/ })
+      .first()
+      .click();
+    await page.getByRole('button', { name: 'Log time', exact: true }).click();
+    const form = page.locator('form.timelog-form');
+    await form.waitFor();
+    await form.getByRole('button', { name: 'Add to Toolbox' }).waitFor();
     await sleep(300);
   },
 

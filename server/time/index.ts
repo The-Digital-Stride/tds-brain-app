@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import type { ChatScope } from '../../shared/chat-places-contract.ts';
 import type { AppSettings } from '../../shared/install-contract.ts';
 import { parseProjectKey } from '../../shared/projects.ts';
-import type { ProjectKey } from '../../shared/projects-contract.ts';
+import { INTERNAL_CLIENT, type ProjectKey } from '../../shared/projects-contract.ts';
 import {
   type AddEntryRequest,
   type ChatInput,
@@ -31,10 +31,13 @@ import {
   type LogTimeAnswer,
   type LogTimeRequest,
   MAX_CHANGE_AGE_DAYS,
+  type ProjectItemAnswer,
+  type ProjectItemRequest,
   type ProjectLinkRequest,
   type ProjectLinksAnswer,
   type StoredDay,
   TIME_WORK_ITEMS_FILE,
+  type TimeLinksFile,
   type TimeService,
   type TimeServiceError,
   type TimeStatus,
@@ -52,7 +55,7 @@ import { createConnectFlow } from './connect.ts';
 import { createConnection } from './connection.ts';
 import { createDayStore, emptyDraft, isWorkDate, londonDate } from './day-store.ts';
 import { type DayViewOptions, dayView, suggestAllowed } from './day-view.ts';
-import { applyRemember, assign, createLinksStore } from './links.ts';
+import { applyRemember, assign, createLinksStore, emptyLinks, fillUnassigned } from './links.ts';
 import { type CaptureBlock, canAutoRefresh, mergeCapture } from './merge-capture.ts';
 import { buildMergeMap, type MergeMap, NO_MERGES, repointDraft, repointId, repointLinks } from './repoint.ts';
 import {
@@ -97,6 +100,36 @@ const NOT_SENT_BY_KIND: Record<string, string> = {
   'too-large': 'Not sent: the day is too large for Toolbox. Remove or shorten some entries.',
 };
 
+// "Add to Toolbox" (plan 2026-12-09-cortex-projects-in-toolbox, decisions 5, 6 and 14).
+const MSG_ADD_UNKNOWN = 'That project was not understood.';
+const MSG_ADD_PERSONAL = "A personal project can't be added to Toolbox.";
+const MSG_ADD_RESTRICTED =
+  "This project is restricted, so it can't be added to Toolbox from Cortex. Ask a Toolbox admin.";
+const MSG_ADD_NO_TITLE = "That project isn't in Cortex any more, so it can't be added to Toolbox.";
+const MSG_ADD_NOT_CONNECTED = 'Connect to Toolbox first, then add the project.';
+const MSG_ADD_NO_CLIENT = ' It has no client yet: an admin can set one in Toolbox.';
+const NOT_ADDED_BY_KIND: Record<string, string> = {
+  off: 'Toolbox needs an update before projects can be added from Cortex.',
+  forbidden: "Your Toolbox account can't add work items. Ask a Toolbox admin.",
+  unauthorised: MSG_ADD_NOT_CONNECTED,
+  network: "Not added: Toolbox couldn't be reached. Try again.",
+  server: 'Not added: Toolbox had a problem. Try again.',
+  'rate-limited': 'Not added: Toolbox is busy. Try again in a few minutes.',
+  'too-large': 'Not added: Toolbox had a problem. Try again.',
+  error: "Not added: Toolbox didn't accept this project. An admin can add it on Toolbox's Work items page.",
+};
+/** Toolbox's limit on a work item's name. */
+const MAX_ITEM_NAME = 200;
+
+/** A project title as a work item name: one line, no control characters, within Toolbox's limit. */
+function itemName(title: string): string {
+  const flat = title
+    .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return flat.length > MAX_ITEM_NAME ? flat.slice(0, MAX_ITEM_NAME).trimEnd() : flat;
+}
+
 /** The parts of a chat-places / chat-kinds store this service reads. */
 export interface TimeServiceDeps {
   dataDir: string;
@@ -118,6 +151,11 @@ export interface TimeServiceDeps {
   chatTitles?: () => Promise<Map<string, ChatTitleSource>>;
   /** A project card says `visibility: restricted`. Absent or failing counts as restricted (no one-click use). */
   projectRestricted?: (key: ProjectKey) => Promise<boolean>;
+  /**
+   * The space of the card a key resolves to. A key can resolve through a moved-project alias, so the key's own
+   * first part isn't proof the card isn't personal. Failing counts as personal ("Add to Toolbox" is refused).
+   */
+  projectSpace?: (key: ProjectKey) => Promise<'client' | 'personal' | 'legacy' | null>;
   clientNames: () => Promise<Map<string, string>>;
   /**
    * Decision 33: one answer from a side copy of a chat (`ChatSummaryService.ask` in
@@ -435,10 +473,12 @@ export function createTimeService(deps: TimeServiceDeps): TimeServiceWithToolbox
   }
 
   async function view(draft: DayDraft, list: WireWorkItem[], extraNotes: string[] = []): Promise<DayView> {
-    const [names, titles, chatOpts] = await Promise.all([
+    const [names, titles, chatOpts, saved] = await Promise.all([
       deps.clientNames(),
       projectTitles(draft),
       chatOptions(draft),
+      // Unreadable links: not known, so "Add to Toolbox" isn't offered (it fails closed).
+      savedLinks().catch(() => null),
     ]);
     const labelFor = (place: ChatPlace): string | null => {
       if (place.project) return titles.get(place.project) ?? null;
@@ -448,8 +488,23 @@ export function createTimeService(deps: TimeServiceDeps): TimeServiceWithToolbox
       connected: connection.connectedOrigin() !== null,
       captureNotes: [...extraNotes, ...(captureNotes.get(draft.workDate) ?? [])],
       workItemsKnown: items !== null,
+      ...(saved ? { projectLinks: saved.projects } : {}),
       ...chatOpts,
     });
+  }
+
+  /** This Mac's links with every merged item on its keeper. */
+  async function savedLinks(): Promise<TimeLinksFile> {
+    return repointLinks(await links.read(), merges).links;
+  }
+
+  /**
+   * The fill-in for timer and Log time entries (decision 12), read outside the day's queue and run inside it.
+   * Links that can't be read fill nothing.
+   */
+  async function fillIn(list: WireWorkItem[]): Promise<(d: DayDraft) => DayDraft> {
+    const saved = await savedLinks().catch(() => emptyLinks());
+    return (d) => fillUnassigned(d, saved, list, now());
   }
 
   /**
@@ -651,7 +706,8 @@ export function createTimeService(deps: TimeServiceDeps): TimeServiceWithToolbox
       };
       const taskId = typeof req.taskId === 'string' && req.taskId !== '' ? req.taskId : null;
       const { draft, entry } = await edit(req.date, (d) => {
-        const result = addEntry(d, values, now(), newId);
+        // The entry keeps its project (plan 2026-12-09-cortex-projects-in-toolbox, decision 9).
+        const result = addEntry(d, values, now(), newId, place);
         if (!result.ok || taskId === null) return result;
         const id = result.entry.id;
         const entries = result.draft.entries.map((e) =>
@@ -684,6 +740,48 @@ export function createTimeService(deps: TimeServiceDeps): TimeServiceWithToolbox
           : rememberableItem(merges.get(req.workItemId) ?? req.workItemId, items ?? []),
       );
       return savedProjectLinks();
+    },
+
+    async projectItem(req: ProjectItemRequest): Promise<ProjectItemAnswer> {
+      // Only the key is read from the request: the name, kind and client come from the brain (decision 5).
+      const key = typeof req?.project === 'string' ? req.project : null;
+      const parsed = key === null ? null : parseProjectKey(key);
+      if (key === null || parsed === null) throw serviceError('bad-request', MSG_ADD_UNKNOWN);
+      // Decision 6: personal and restricted projects never leave the Mac; an unreadable card counts as restricted.
+      if (parsed.client === 'personal') throw serviceError('bad-request', MSG_ADD_PERSONAL);
+      // The card the key resolves to (it may be an alias of a moved project) must not be personal either.
+      const space = deps.projectSpace ? await deps.projectSpace(key).catch(() => 'personal' as const) : null;
+      if (space === 'personal') throw serviceError('bad-request', MSG_ADD_PERSONAL);
+      const restricted = deps.projectRestricted ? await deps.projectRestricted(key).catch(() => true) : true;
+      if (restricted) throw serviceError('bad-request', MSG_ADD_RESTRICTED);
+      const title = await deps.projectTitle(key).catch(() => null);
+      const name = title === null ? '' : itemName(title);
+      if (name === '') throw serviceError('bad-request', MSG_ADD_NO_TITLE);
+      if (connection.connectedOrigin() === null) throw serviceError('bad-request', MSG_ADD_NOT_CONNECTED);
+      const names = await deps.clientNames().catch(() => new Map<string, string>());
+      // Cleaned as the name is: the client name is only a hint, and Toolbox refuses hidden characters in it.
+      const clientName = itemName(names.get(parsed.client) ?? '') || null;
+      const answer = await client.cortexProject({
+        cortexKey: key,
+        name,
+        kind: parsed.client === INTERNAL_CLIENT ? 'internal' : 'project',
+        clientName,
+      });
+      if (!answer.ok) {
+        log(`A project could not be added to Toolbox (${answer.kind}).`);
+        throw serviceError('bad-request', NOT_ADDED_BY_KIND[answer.kind] ?? NOT_ADDED_BY_KIND.server ?? '');
+      }
+      if (!answer.value.ok) throw serviceError('bad-request', answer.value.message);
+      const { item, created } = answer.value;
+      // Everyone's list changed: fetch it again. If that fails, the new item is still offered from now on.
+      await workItemsList(true);
+      if (!(items ?? []).some((w) => w.id === item.id)) items = [...(items ?? []), item];
+      const noClient = clientName !== null && item.clientName === null ? MSG_ADD_NO_CLIENT : '';
+      return {
+        workItemId: item.id,
+        workItems: { items: items ?? [], stale, fetchedAt: itemsFetchedAt },
+        message: `${created ? `Added ${name} to Toolbox.` : `${name} is already in Toolbox.`}${noClient}`,
+      };
     },
 
     async connect() {
@@ -732,11 +830,13 @@ export function createTimeService(deps: TimeServiceDeps): TimeServiceWithToolbox
         if (answer.ok) stored = answer.value;
       }
       const merge = canAutoRefresh(first) ? await capture(workDate, list) : null;
+      const fill = await fillIn(list);
       const final = await save(workDate, (cur) => {
         let next = stored ? adoptStoredDay(cur, stored, now(), merges) : cur;
         // Only a day never confirmed, with nothing pending or under review, refreshes on its own (decision 24).
         if (merge && canAutoRefresh(next)) next = merge(next);
-        return next;
+        // Timer and Log time entries with no work item take their project's (it checks the day itself).
+        return fill(next);
       });
       return view(final, list, note ? [note] : []);
     },
@@ -745,7 +845,8 @@ export function createTimeService(deps: TimeServiceDeps): TimeServiceWithToolbox
       checkDay(workDate);
       const list = await workItemsList(true);
       const merge = await capture(workDate, list);
-      const final = await save(workDate, merge);
+      const fill = await fillIn(list);
+      const final = await save(workDate, (d) => fill(merge(d)));
       return view(final, list);
     },
 

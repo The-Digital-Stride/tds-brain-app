@@ -6,6 +6,7 @@ import type {
   EntryPatchRequest,
   TimeStatus,
   WorkItemOption,
+  WorkItemsAnswer,
 } from '../../../../shared/time-contract.ts';
 import { api } from '../../api.ts';
 
@@ -137,6 +138,30 @@ export const myDay = {
     const reloaded = await statusRead;
     if (opts.open && state.date === null && state.status) set({ date: state.status.today });
     return reloaded;
+  },
+
+  /** Takes a work items list another screen already has (the answer to an "Add to Toolbox"). */
+  applyWorkItems(answer: WorkItemsAnswer): void {
+    set({
+      workItems: answer.items,
+      workItemsStale: answer.stale === true,
+      workItemsFetchedAt: answer.fetchedAt ?? null,
+    });
+  },
+
+  /**
+   * Reads the open day again without closing the panel (other entries for a project just added to Toolbox fill
+   * in on the server). A failure leaves the day as it was.
+   */
+  async reloadDay(): Promise<void> {
+    const date = state.date;
+    if (!date) return;
+    try {
+      const day = await api.timeDay(date);
+      if (state.date === date) set({ day });
+    } catch {
+      // The day on screen stays.
+    }
   },
 
   async loadWorkItems(refresh = false): Promise<void> {

@@ -19,12 +19,17 @@ const api = vi.hoisted(() => ({
   timeWorkItems: vi.fn(),
   timeDay: vi.fn(),
   timeConnect: vi.fn(),
+  timeProjectItem: vi.fn(),
+  projects: vi.fn(),
 }));
 const who = vi.hoisted(() => ({ role: 'owner' as string }));
 vi.mock('../api.ts', () => ({ api }));
 const openSettings = vi.hoisted(() => vi.fn());
 vi.mock('../store.tsx', () => ({
-  useStore: () => ({ boot: { identity: { role: who.role } }, openSettings }),
+  useStore: () => ({
+    boot: { identity: { role: who.role }, clients: [{ slug: 'acme', name: 'Acme Ltd' }] },
+    openSettings,
+  }),
 }));
 
 const {
@@ -44,6 +49,7 @@ const TimerBar = (props: { inert?: boolean }) => (
 );
 const { LogTimeForm, TimeButtons, TimeLogged } = await import('./LogTime.tsx');
 const { time } = await import('./store.ts');
+const { projectsStore } = await import('../state/projects.ts');
 const { myDay } = await import('../apps/my-day/store.ts');
 const { TIME_ROLES } = await import('./access.ts');
 const { APPS } = await import('../shell/apps.ts');
@@ -78,6 +84,7 @@ const idleAnswer = (over = {}) => ({ timer: { state: 'idle' }, saved: [], overla
 beforeEach(() => {
   time.reset();
   myDay.reset();
+  projectsStore.reset();
   openSettings.mockReset();
   for (const fn of Object.values(api)) fn.mockReset();
   who.role = 'owner';
@@ -90,6 +97,9 @@ beforeEach(() => {
     fetchedAt: null,
   });
   api.timeDay.mockResolvedValue({});
+  api.projects.mockResolvedValue({
+    projects: [{ key: 'acme/new-site', title: 'New site', client: 'acme', space: 'client' }],
+  });
 });
 afterEach(() => {
   cleanup();
@@ -884,5 +894,251 @@ describe('watching the Toolbox connection', () => {
     expect(strip()).toBeNull();
     expect(container.innerHTML).toBe('');
     expect(api.timeStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('Add to Toolbox (Log time and Start timer)', () => {
+  const NEW = { at: 'project:acme/new-site', project: 'acme/new-site', taskId: null, title: 'New site' };
+  const NOTE = 'Added New site to Toolbox.';
+  const added = (over = {}) => ({
+    workItemId: 'wi-new',
+    message: NOTE,
+    workItems: {
+      items: [
+        ...WORK_ITEMS,
+        {
+          id: 'wi-new',
+          name: 'New site',
+          kind: 'project',
+          cortexKey: 'acme/new-site',
+          clientId: null,
+          parentId: null,
+          month: null,
+        },
+      ],
+      stale: false,
+      fetchedAt: null,
+    },
+    ...over,
+  });
+  const open = async (spot: typeof NEW = NEW, name = 'Log time') => {
+    render(<Harness spot={spot as never} />);
+    await connected();
+    fireEvent.click(await screen.findByRole('button', { name }));
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Acme retainer' })).toBeTruthy());
+  };
+  const addButton = () => screen.queryByRole('button', { name: 'Add to Toolbox' });
+
+  it('shows the quiet line and button for a project with no work item, and starts nothing by itself', async () => {
+    await open();
+    expect(
+      await screen.findByText(
+        "Cortex has no work item for New site yet. Pick one above if it's already in Toolbox, or add it below.",
+      ),
+    ).toBeTruthy();
+    expect(addButton()).toBeTruthy();
+    expect(api.timeProjectItem).not.toHaveBeenCalled();
+  });
+
+  it('shows on the Start timer form too', async () => {
+    render(<LogTimeForm spot={NEW} mode="start" hold="panel" onClose={() => {}} />);
+    await connected();
+    expect(await screen.findByRole('button', { name: 'Add to Toolbox' })).toBeTruthy();
+  });
+
+  it('is hidden for a personal project', async () => {
+    await open({ ...NEW, at: 'project:personal/diary', project: 'personal/diary' });
+    expect(addButton()).toBeNull();
+  });
+
+  it('is hidden when this Mac remembers a work item for the project', async () => {
+    api.timeProjectLinks.mockResolvedValue({ projects: { 'acme/new-site': 'wi-1' } });
+    await open();
+    await waitFor(() => expect((screen.getByLabelText('Work item') as HTMLSelectElement).value).toBe('wi-1'));
+    expect(addButton()).toBeNull();
+  });
+
+  it('is hidden when a listed work item carries the key, and that item is preset', async () => {
+    api.timeWorkItems.mockResolvedValue({
+      items: [
+        ...WORK_ITEMS,
+        {
+          id: 'wi-key',
+          name: 'New site build',
+          kind: 'project',
+          cortexKey: 'acme/new-site',
+          clientId: null,
+          parentId: null,
+          month: null,
+        },
+      ],
+      stale: false,
+      fetchedAt: null,
+    });
+    await open();
+    await waitFor(() =>
+      expect((screen.getByLabelText('Work item') as HTMLSelectElement).value).toBe('wi-key'),
+    );
+    expect(addButton()).toBeNull();
+  });
+
+  it('stays hidden when the work item is cleared back to empty with a remembered link', async () => {
+    api.timeProjectLinks.mockResolvedValue({ projects: { 'acme/new-site': 'wi-1' } });
+    await open();
+    await waitFor(() => expect((screen.getByLabelText('Work item') as HTMLSelectElement).value).toBe('wi-1'));
+    fireEvent.change(screen.getByLabelText('Work item'), { target: { value: '' } });
+    expect((screen.getByLabelText('Work item') as HTMLSelectElement).value).toBe('');
+    expect(addButton()).toBeNull();
+  });
+
+  it('stays hidden when the work item is cleared back to empty with a keyed item listed', async () => {
+    api.timeWorkItems.mockResolvedValue({
+      items: [
+        ...WORK_ITEMS,
+        {
+          id: 'wi-key',
+          name: 'New site build',
+          kind: 'project',
+          cortexKey: 'acme/new-site',
+          clientId: null,
+          parentId: null,
+          month: null,
+        },
+      ],
+      stale: false,
+      fetchedAt: null,
+    });
+    await open();
+    await waitFor(() =>
+      expect((screen.getByLabelText('Work item') as HTMLSelectElement).value).toBe('wi-key'),
+    );
+    fireEvent.change(screen.getByLabelText('Work item'), { target: { value: '' } });
+    expect((screen.getByLabelText('Work item') as HTMLSelectElement).value).toBe('');
+    expect(addButton()).toBeNull();
+  });
+
+  it('the remembered link wins over a keyed item', async () => {
+    api.timeProjectLinks.mockResolvedValue({ projects: { 'acme/new-site': 'wi-1' } });
+    api.timeWorkItems.mockResolvedValue({
+      items: [
+        ...WORK_ITEMS,
+        {
+          id: 'wi-key',
+          name: 'New site build',
+          kind: 'project',
+          cortexKey: 'acme/new-site',
+          clientId: null,
+          parentId: null,
+          month: null,
+        },
+      ],
+      stale: false,
+      fetchedAt: null,
+    });
+    await open();
+    await waitFor(() => expect((screen.getByLabelText('Work item') as HTMLSelectElement).value).toBe('wi-1'));
+  });
+
+  it('is hidden once a work item is picked in the form', async () => {
+    await open();
+    expect(await screen.findByRole('button', { name: 'Add to Toolbox' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Work item'), { target: { value: 'wi-3' } });
+    expect(addButton()).toBeNull();
+  });
+
+  it('is hidden while Toolbox is not connected', async () => {
+    api.timeStatus.mockResolvedValue(
+      status({ connection: { state: 'not-connected', pending: false } as never }),
+    );
+    render(<Harness spot={NEW as never} />);
+    await connected();
+    expect(screen.queryByRole('button', { name: 'Log time' })).toBeNull();
+    expect(addButton()).toBeNull();
+  });
+
+  it('asks first, naming what Toolbox already has for the client (six at most)', async () => {
+    api.timeWorkItems.mockResolvedValue({
+      items: ['G', 'F', 'E', 'D', 'C', 'B', 'A'].map((n) => ({
+        id: `x-${n}`,
+        name: `Item ${n}`,
+        kind: 'project',
+        cortexKey: null,
+        clientId: null,
+        clientName: 'ACME ltd',
+        parentId: null,
+        month: null,
+      })),
+      stale: false,
+      fetchedAt: null,
+    });
+    render(<Harness spot={NEW as never} />);
+    await connected();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log time' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to Toolbox' }));
+    const box = screen.getByRole('group', { name: 'Add to Toolbox' });
+    expect(box.textContent).toContain(
+      "Add New site to Toolbox? It's shared: everyone's time on this project goes to it unless they've picked another. Only a Toolbox admin can remove it.",
+    );
+    expect(box.textContent).toContain(
+      'Toolbox already has these for Acme Ltd: Item A, Item B, Item C, Item D, Item E, Item F and 1 more.',
+    );
+    expect(api.timeProjectItem).not.toHaveBeenCalled();
+    // Cancel puts focus back on Add.
+    fireEvent.click(within(box).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add to Toolbox' })),
+    );
+    expect(api.timeProjectItem).not.toHaveBeenCalled();
+  });
+
+  it('leaves the "already has" sentence out when there is nothing to name', async () => {
+    await open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to Toolbox' }));
+    expect(screen.getByRole('group', { name: 'Add to Toolbox' }).textContent).not.toContain('already has');
+  });
+
+  it('adds, selects the new work item, focuses the field and shows the message', async () => {
+    api.timeProjectItem.mockResolvedValue(added());
+    await open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to Toolbox' }));
+    const box = screen.getByRole('group', { name: 'Add to Toolbox' });
+    fireEvent.click(within(box).getAllByRole('button')[0] as HTMLElement);
+    await waitFor(() => expect(api.timeProjectItem).toHaveBeenCalledWith({ project: 'acme/new-site' }));
+    expect((await screen.findByRole('status')).textContent).toBe(NOTE);
+    expect((screen.getByLabelText('Work item') as HTMLSelectElement).value).toBe('wi-new');
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Work item')));
+    expect(addButton()).toBeNull();
+    expect(time.get().workItems.some((w) => w.id === 'wi-new')).toBe(true);
+    expect(myDay.get().workItems.some((w) => w.id === 'wi-new')).toBe(true);
+  });
+
+  it('shows the error message when it fails, and leaves Add there with focus back on it', async () => {
+    api.timeProjectItem.mockRejectedValue(new Error('Toolbox needs an update first.'));
+    await open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to Toolbox' }));
+    const box = screen.getByRole('group', { name: 'Add to Toolbox' });
+    fireEvent.click(within(box).getAllByRole('button')[0] as HTMLElement);
+    expect((await screen.findByRole('alert')).textContent).toBe('Toolbox needs an update first.');
+    const again = screen.getByRole('button', { name: 'Add to Toolbox' });
+    await waitFor(() => expect(document.activeElement).toBe(again));
+  });
+
+  it('keeps the confirm open and busy while the add runs, and sends it once', async () => {
+    let finish: (answer: unknown) => void = () => {};
+    api.timeProjectItem.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add to Toolbox' }));
+    const box = screen.getByRole('group', { name: 'Add to Toolbox' });
+    const action = within(box).getAllByRole('button')[0] as HTMLElement;
+    fireEvent.click(action);
+    await waitFor(() => expect(action.getAttribute('aria-disabled')).toBe('true'));
+    expect(action.textContent).toContain('Adding');
+    // A second press, and Cancel, do nothing while it runs.
+    fireEvent.click(action);
+    fireEvent.click(within(box).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('group', { name: 'Add to Toolbox' })).toBeTruthy();
+    expect(api.timeProjectItem).toHaveBeenCalledTimes(1);
+    finish(added());
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Add to Toolbox' })).toBeNull());
   });
 });

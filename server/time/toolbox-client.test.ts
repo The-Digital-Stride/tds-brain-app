@@ -464,6 +464,113 @@ describe('submitDay', () => {
   });
 });
 
+describe('cortexProject (plan 2026-12-09-cortex-projects-in-toolbox, decisions 1, 2 and 14)', () => {
+  const REQ = {
+    cortexKey: 'acme/web',
+    name: 'Website rebuild',
+    kind: 'project' as const,
+    clientName: 'Acme',
+  };
+  const ROW = {
+    id: 'f'.repeat(24),
+    name: 'Website rebuild',
+    kind: 'project',
+    cortexKey: 'acme/web',
+    clientId: 'c1',
+    parentId: null,
+    month: null,
+    clientName: 'Acme',
+  };
+
+  it('posts the request as JSON with the token to /api/time/cortex-projects', async () => {
+    const { c, seen } = client(() => json(200, { item: ROW, created: true }));
+    await c.cortexProject(REQ);
+    const call = seen[0] as Seen;
+    expect(call.url).toBe(`${ORIGIN}/api/time/cortex-projects`);
+    expect(call.init.method).toBe('POST');
+    expect(call.init.redirect).toBe('error');
+    expect(headersOf(call.init).authorization).toBe(`Bearer ${TOKEN}`);
+    expect(headersOf(call.init)['content-type']).toBe('application/json');
+    expect(JSON.parse(String(call.init.body))).toEqual(REQ);
+  });
+
+  it('a 200 answers the checked item and whether it was made now', async () => {
+    const made = client(() => json(200, { item: ROW, created: true }));
+    expect(await made.c.cortexProject(REQ)).toEqual({
+      ok: true,
+      value: { ok: true, item: ROW, created: true },
+    });
+    const again = client(() => json(200, { item: { ...ROW, clientName: null }, created: false }));
+    expect(await again.c.cortexProject(REQ)).toEqual({
+      ok: true,
+      value: { ok: true, item: { ...ROW, clientName: null }, created: false },
+    });
+  });
+
+  it.each([
+    ['no item', { created: true }],
+    ['a broken item', { item: { ...ROW, kind: 'nope' }, created: true }],
+    ['no created flag', { item: ROW }],
+    ['an item for another project', { item: { ...ROW, cortexKey: 'acme/other' }, created: true }],
+    ['a task, not a top-level item', { item: { ...ROW, parentId: 'a'.repeat(24) }, created: true }],
+    ['not JSON', null],
+  ])('a 200 with %s is server', async (_label, body) => {
+    const { c } = client(() => (body === null ? new Response('<html>', { status: 200 }) : json(200, body)));
+    expect(await c.cortexProject(REQ)).toEqual({ ok: false, kind: 'server' });
+  });
+
+  it("a 409 refusal comes back in band with Toolbox's message, as plain text and capped", async () => {
+    const plain = client(() =>
+      json(409, { error: 'refused', message: 'The work item for this project is archived.' }),
+    );
+    expect(await plain.c.cortexProject(REQ)).toEqual({
+      ok: true,
+      value: { ok: false, message: 'The work item for this project is archived.' },
+    });
+    const messy = client(() =>
+      json(409, { error: 'refused', message: `Line one\x00\n\tline two ${'x'.repeat(600)}` }),
+    );
+    const answer = await messy.c.cortexProject(REQ);
+    if (!answer.ok || answer.value.ok) throw new Error('expected an in-band refusal');
+    expect(answer.value.message.startsWith('Line one line two x')).toBe(true);
+    expect([...answer.value.message].some((ch) => (ch.codePointAt(0) ?? 0) < 32)).toBe(false);
+    expect(answer.value.message.length).toBeLessThanOrEqual(300);
+  });
+
+  it('a 409 with no usable message still refuses in band, with a plain one', async () => {
+    const { c } = client(() => json(409, { error: 'refused', message: 7 }));
+    const answer = await c.cortexProject(REQ);
+    expect(answer.ok && !answer.value.ok && answer.value.message.length > 0).toBe(true);
+  });
+
+  it('404 (an older Toolbox, or the tool off) is off; 403 is forbidden; 401 marks the connection lost', async () => {
+    expect(await client(() => json(404, { error: 'Not found' })).c.cortexProject(REQ)).toEqual({
+      ok: false,
+      kind: 'off',
+    });
+    expect(
+      await client(() => json(403, { error: 'forbidden', message: 'Not allowed' })).c.cortexProject(REQ),
+    ).toEqual({ ok: false, kind: 'forbidden' });
+    const lost = client(() => json(401, { error: 'unauthorised' }));
+    expect(await lost.c.cortexProject(REQ)).toEqual({ ok: false, kind: 'unauthorised' });
+    expect(lost.lost).toEqual(['unauthorised']);
+    expect(await client(() => json(429, {})).c.cortexProject(REQ)).toEqual({
+      ok: false,
+      kind: 'rate-limited',
+    });
+    expect(await client(() => json(500, {})).c.cortexProject(REQ)).toEqual({ ok: false, kind: 'server' });
+    expect(
+      await client(() => json(400, { error: 'invalid', problems: [] })).c.cortexProject(REQ),
+    ).toMatchObject({ ok: false, kind: 'error', status: 400 });
+  });
+
+  it('not connected: unauthorised, nothing sent', async () => {
+    const { c, seen } = client(() => json(200, { item: ROW, created: true }), { origin: null });
+    expect(await c.cortexProject(REQ)).toEqual({ ok: false, kind: 'unauthorised' });
+    expect(seen).toHaveLength(0);
+  });
+});
+
 describe('against a real socket', () => {
   let server: Server;
   let origin: string;

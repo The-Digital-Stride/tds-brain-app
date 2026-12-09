@@ -95,7 +95,9 @@ export const samePlace = (a: ChatPlace | null, b: ChatPlace | null): boolean =>
 /**
  * "Remember for" applies at once (decision 27): the day's other live entries with the same place whose
  * work item the person hasn't picked take `workItemId` (billable from its kind unless they set billable).
- * Not a person's edit, so nothing is marked edited and no change is recorded.
+ * Not a person's edit, so nothing is marked edited and no change is recorded. An entry whose certainty is
+ * `manual` is never touched (plan 2026-12-09-cortex-projects-in-toolbox, decision 10): a Log time or timer
+ * entry whose work item was picked in the form records no edit, so without this it would be re-pointed silently.
  */
 export function applyRemember(
   draft: DayDraft,
@@ -107,7 +109,13 @@ export function applyRemember(
   const certainty: Certainty = place.project ? 'certain' : 'strong';
   let touched = false;
   const entries = draft.entries.map((e): DraftEntry => {
-    if (e.deleted || !samePlace(e.place, place) || e.edited.includes('workItemId')) return e;
+    if (
+      e.deleted ||
+      e.certainty === 'manual' ||
+      !samePlace(e.place, place) ||
+      e.edited.includes('workItemId')
+    )
+      return e;
     const billable = e.edited.includes('billable')
       ? e.values.billable
       : defaultBillable(workItemId, workItems);
@@ -119,6 +127,50 @@ export function applyRemember(
       certainty,
       values: { ...e.values, workItemId, billable },
       captured: e.captured ? { ...e.captured, workItemId, billable } : null,
+    };
+  });
+  if (!touched) return draft;
+  const next = { ...draft, entries, updatedAt: now.toISOString() };
+  return { ...next, status: statusAfterEdit(next) };
+}
+
+/**
+ * Fill in timer and Log time entries (plan 2026-12-09-cortex-projects-in-toolbox, decision 12): an entry capture
+ * doesn't manage (`captured === null`) that has a project, is `unassigned` with no work item and no work item
+ * edit, and isn't deleted, takes its project's work item, but only a project-level match (this Mac's link for the
+ * project, or a keyed item: `certain`), never the client-level suggestion. Only on a day never confirmed with no
+ * send waiting, checked here because Refresh also runs on confirmed days. Not a person's edit: nothing is marked
+ * edited and no change is recorded. Returns the same draft when nothing changed. Pure.
+ */
+export function fillUnassigned(
+  draft: DayDraft,
+  links: TimeLinksFile,
+  workItems: readonly WireWorkItem[],
+  now: Date = new Date(),
+): DayDraft {
+  if (draft.revision !== 0 || draft.pending !== null) return draft;
+  let touched = false;
+  const entries = draft.entries.map((e): DraftEntry => {
+    if (
+      e.deleted ||
+      e.captured !== null ||
+      !e.place?.project ||
+      e.certainty !== 'unassigned' ||
+      e.values.workItemId !== null ||
+      e.edited.includes('workItemId')
+    )
+      return e;
+    const found = assign(e.place, links, workItems);
+    if (found.workItemId === null || found.certainty !== 'certain') return e;
+    touched = true;
+    return {
+      ...e,
+      certainty: found.certainty,
+      values: {
+        ...e.values,
+        workItemId: found.workItemId,
+        billable: e.edited.includes('billable') ? e.values.billable : found.billable,
+      },
     };
   });
   if (!touched) return draft;

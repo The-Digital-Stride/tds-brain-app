@@ -9,6 +9,7 @@
  * Never logs bodies, tokens, codes or verifiers.
  */
 import type {
+  CortexProjectResult,
   DayErrorCode,
   DayProblem,
   DayResult,
@@ -54,6 +55,13 @@ const WORK_ITEM_KINDS = new Set(['retainer', 'project', 'internal']);
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 /** Always with tasks and the merge list (plan 2026-11-29-time-monday-cortex, decision 1). */
 export const WORK_ITEMS_PATH = '/api/time/work-items?tasks=1';
+/** Make a work item for a Cortex project (plan 2026-12-09-cortex-projects-in-toolbox, decision 1). */
+export const CORTEX_PROJECTS_PATH = '/api/time/cortex-projects';
+/** The longest refusal from Toolbox shown as it is; longer ones are cut. */
+const REFUSAL_MAX = 300;
+/** Shown when Toolbox refuses (409) without a message Cortex can use. */
+export const REFUSED_FALLBACK =
+  "Toolbox didn't add this project. An admin can check it on Toolbox's Work items page.";
 
 /** Why the client reports the connection lost: a 401, or no token in the Keychain for a live connection. */
 export type UnauthorisedCause = 'unauthorised' | 'missing-token';
@@ -183,6 +191,17 @@ function mergeList(raw: unknown): WireMerge[] | null {
     out.push({ from, into });
   }
   return out;
+}
+
+/** Toolbox's refusal as one line of plain text (control characters and runs of space collapsed), capped. */
+function plainMessage(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const flat = v
+    .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (flat === '') return null;
+  return flat.length > REFUSAL_MAX ? `${flat.slice(0, REFUSAL_MAX - 1).trimEnd()}…` : flat;
 }
 
 function storedEntry(v: unknown): StoredEntry | null {
@@ -401,6 +420,36 @@ export function createToolboxClient(deps: ToolboxClientDeps): TimeToolboxClient 
       }
       const value: WireWorkItemList = { items: workItemList(items), merged };
       return { ok: true, value };
+    },
+
+    async cortexProject(req) {
+      const answer = await authed('cortex-projects', 'POST', CORTEX_PROJECTS_PATH, req);
+      if (!('answered' in answer)) return answer;
+      const body = answer.body;
+      if (answer.status === 200) {
+        // The item must be the top-level one for the key asked; anything else is a broken answer.
+        const item = isRecord(body) ? workItem(body.item) : null;
+        if (
+          !item ||
+          !isRecord(body) ||
+          typeof body.created !== 'boolean' ||
+          item.cortexKey !== req.cortexKey ||
+          item.parentId !== null
+        ) {
+          log('Toolbox cortex-projects: the answer was malformed.');
+          return { ok: false, kind: 'server' };
+        }
+        const value: CortexProjectResult = { ok: true, item, created: body.created };
+        return { ok: true, value };
+      }
+      if (answer.status === 409 && isRecord(body) && body.error === 'refused') {
+        const value: CortexProjectResult = {
+          ok: false,
+          message: plainMessage(body.message) ?? REFUSED_FALLBACK,
+        };
+        return { ok: true, value };
+      }
+      return failureFor(answer.status, body);
     },
 
     async readDay(workDate) {

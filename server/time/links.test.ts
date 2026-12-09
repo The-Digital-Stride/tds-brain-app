@@ -9,7 +9,7 @@ import {
   type WireWorkItem,
 } from '../../shared/time-contract.ts';
 import { emptyDraft } from './day-store.ts';
-import { applyRemember, assign, createLinksStore, emptyLinks, parseLinks } from './links.ts';
+import { applyRemember, assign, createLinksStore, emptyLinks, fillUnassigned, parseLinks } from './links.ts';
 import { buildMergeMap } from './repoint.ts';
 
 const dirs: string[] = [];
@@ -263,6 +263,21 @@ describe('applyRemember', () => {
     expect(out.changes).toEqual([]);
   });
 
+  // Plan 2026-12-09-cortex-projects-in-toolbox, decision 10 (pre-review blocker): a Log time or timer entry
+  // whose work item was picked in the form has no edit recorded, only certainty 'manual'.
+  it('never re-points a manual entry, even one with no recorded edit', () => {
+    const manual = e(1, {
+      source: 'manual',
+      certainty: 'manual',
+      captured: null,
+      values: v({ workItemId: ADMIN }),
+    });
+    const draft = { ...emptyDraft('2026-11-20', new Date()), entries: [manual, e(2)] };
+    const out = applyRemember(draft, { client: 'acme', project: 'acme/web' }, WEB, ITEMS);
+    expect(out.entries[0]).toEqual(manual);
+    expect(out.entries[1]?.values.workItemId).toBe(WEB);
+  });
+
   it('a client place assigns as strong', () => {
     const draft = {
       ...emptyDraft('2026-11-20', new Date()),
@@ -273,5 +288,112 @@ describe('applyRemember', () => {
       certainty: 'strong',
       values: { workItemId: RETAINER, billable: true },
     });
+  });
+});
+
+// Plan 2026-12-09-cortex-projects-in-toolbox, decision 12: timer and Log time entries fill in later.
+describe('fillUnassigned', () => {
+  const v = (over: Partial<EntryValues> = {}): EntryValues => ({
+    startAt: '2026-11-20T09:00:00.000Z',
+    minutes: 30,
+    workItemId: null,
+    description: 'Report',
+    billable: false,
+    ...over,
+  });
+  /** A timer or Log time entry with no work item, on a Cortex project. */
+  const placed = (n: number, over: Partial<DraftEntry> = {}): DraftEntry => ({
+    id: `00000000-0000-4000-8000-00000000000${n}`,
+    source: 'manual',
+    certainty: 'unassigned',
+    values: v(),
+    captured: null,
+    edited: [],
+    place: { client: 'beta', project: 'beta/app' },
+    missing: false,
+    fromToolbox: false,
+    confirmed: null,
+    deleted: false,
+    ...over,
+  });
+  const day = (entries: DraftEntry[], over: Partial<ReturnType<typeof emptyDraft>> = {}) => ({
+    ...emptyDraft('2026-11-20', new Date('2026-11-20T08:00:00.000Z')),
+    entries,
+    ...over,
+  });
+  const at = new Date('2026-11-20T18:00:00.000Z');
+
+  it('fills an unassigned placed entry from a keyed item: certain, billable from its kind, no change, no edit', () => {
+    const draft = day([placed(1)]);
+    const out = fillUnassigned(draft, emptyLinks(), ITEMS, at);
+    expect(out.entries[0]).toMatchObject({
+      certainty: 'certain',
+      values: v({ workItemId: KEYED, billable: true }),
+      edited: [],
+    });
+    expect(out.changes).toEqual([]);
+    expect(out.updatedAt).toBe(at.toISOString());
+  });
+
+  it("fills from this Mac's project link too, and keeps a billable the person set", () => {
+    const links = { ...emptyLinks(), projects: { 'acme/web': ADMIN } };
+    const draft = day([
+      placed(1, { place: { client: 'acme', project: 'acme/web' } }),
+      placed(2, {
+        place: { client: 'beta', project: 'beta/app' },
+        edited: ['billable'],
+        values: v({ billable: false }),
+      }),
+    ]);
+    const out = fillUnassigned(draft, links, ITEMS, at);
+    expect(out.entries[0]?.values).toEqual(v({ workItemId: ADMIN, billable: false }));
+    expect(out.entries[1]?.values).toEqual(v({ workItemId: KEYED, billable: false }));
+  });
+
+  it('leaves alone a manual entry, an edited one, a deleted one, a chat one and one with no project', () => {
+    const entries = [
+      placed(1, { certainty: 'manual', values: v({ workItemId: ADMIN }) }),
+      placed(2, { edited: ['workItemId'] }),
+      placed(3, { deleted: true }),
+      placed(4, {
+        source: 'cortex-chat',
+        captured: { ...v(), chatId: 'c4', captureKey: 'k', endAt: 'x', claudeMinutes: 0, prompts: 1 },
+      }),
+      placed(5, { place: { client: 'beta', project: null } }),
+      placed(6, { place: null }),
+    ];
+    const draft = day(entries);
+    const links = { ...emptyLinks(), clients: { beta: RETAINER } };
+    expect(fillUnassigned(draft, links, ITEMS, at)).toBe(draft);
+  });
+
+  it('never uses a client-level suggestion', () => {
+    const links = { ...emptyLinks(), clients: { acme: RETAINER } };
+    const draft = day([placed(1, { place: { client: 'acme', project: 'acme/other' } })]);
+    expect(fillUnassigned(draft, links, ITEMS, at)).toBe(draft);
+  });
+
+  it('leaves a confirmed day (revision > 0) and a day with a send waiting alone', () => {
+    const confirmed = day([placed(1)], { revision: 2, status: 'confirmed' });
+    expect(fillUnassigned(confirmed, emptyLinks(), ITEMS, at)).toBe(confirmed);
+    const pending = day([placed(1)], {
+      pending: {
+        submissionId: '6f1c2f9e-1d2c-4a43-9a51-7d7d3c1f0a11',
+        body: {
+          version: 1,
+          submissionId: '6f1c2f9e-1d2c-4a43-9a51-7d7d3c1f0a11',
+          workDate: '2026-11-20',
+          baseRevision: 0,
+          entries: [],
+          changes: [],
+        },
+      },
+    });
+    expect(fillUnassigned(pending, emptyLinks(), ITEMS, at)).toBe(pending);
+  });
+
+  it('an older draft (entries with no place) reads as before', () => {
+    const draft = day([placed(1, { place: null })]);
+    expect(fillUnassigned(draft, emptyLinks(), ITEMS, at)).toBe(draft);
   });
 });

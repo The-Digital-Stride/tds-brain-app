@@ -3,9 +3,10 @@
 import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { Identity } from '../../shared/contract.ts';
+import { type Identity, SESSION_COOKIE } from '../../shared/contract.ts';
 import { type DayView, TIME_ROUTES, type TimeService } from '../../shared/time-contract.ts';
 import { handleApi, type RouteContext } from './routes.ts';
+import { checkRequest, cookieValueFor } from './security.ts';
 
 const ID = '3f2a9c1e-5b7d-4e8f-9a0b-1c2d3e4f5a6b';
 const DATE = '2026-11-27';
@@ -57,6 +58,11 @@ function fake(): TimeService {
     deleteEntry: rec('deleteEntry', DAY),
     confirm: rec('confirm', { outcome: 'confirmed', day: DAY, repeated: false }),
     suggest: rec('suggest', { suggestion: 'Planned the launch' }),
+    projectItem: rec('projectItem', {
+      workItemId: 'f'.repeat(24),
+      workItems: { items: [], stale: false, fetchedAt: null },
+      message: 'Added Website rebuild to Toolbox.',
+    }),
   } as unknown as TimeService;
 }
 
@@ -338,5 +344,76 @@ describe('Suggest from chat (decision 33)', () => {
     failWith = { code: 'bad-request', message: 'This chat is personal or in a restricted project.' };
     expect((await send(TIME_ROUTES.suggest(DATE, ID), 'POST')).status).toBe(400);
     expect(logged).toEqual([]);
+  });
+});
+
+// Plan 2026-12-09-cortex-projects-in-toolbox: "Add to Toolbox". The browser sends the project key and nothing else.
+describe('add a project to Toolbox (POST project-item)', () => {
+  it('passes only the project key to the service and answers its result', async () => {
+    const reply = await send(TIME_ROUTES.projectItem, 'POST', { project: 'acme/web' });
+    expect(reply.status).toBe(200);
+    expect(reply.json.message).toBe('Added Website rebuild to Toolbox.');
+    expect(calls).toEqual([['projectItem', { project: 'acme/web' }]]);
+  });
+
+  it.each([
+    ['a name', { project: 'acme/web', name: 'Made up' }],
+    ['a kind', { project: 'acme/web', kind: 'internal' }],
+    ['a client name', { project: 'acme/web', clientName: 'Acme' }],
+    ['no project', {}],
+    ['a null project', { project: null }],
+    ['a key that is not one', { project: 'Not A Key' }],
+    ['a project as a number', { project: 7 }],
+    ['a list', ['acme/web']],
+  ])('refuses a body with %s, calling nothing', async (_label, body) => {
+    const reply = await send(TIME_ROUTES.projectItem, 'POST', body);
+    expect(reply.status).toBe(400);
+    expect(reply.json.error?.code).toBe('bad-request');
+    expect(calls).toEqual([]);
+  });
+
+  it('is POST only', async () => {
+    expect((await send(TIME_ROUTES.projectItem, 'GET')).status).toBe(405);
+    expect(calls).toEqual([]);
+  });
+
+  it('is for owners and scouts only: anyone else gets the same 404 as no route', async () => {
+    for (const r of ['team', 'unknown'] as const) {
+      role = r;
+      expect((await send(TIME_ROUTES.projectItem, 'POST', { project: 'acme/web' })).status).toBe(404);
+    }
+    role = 'scout';
+    expect((await send(TIME_ROUTES.projectItem, 'POST', { project: 'acme/web' })).status).toBe(200);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('a refusal from the service is a 400 with its plain message', async () => {
+    failWith = { code: 'bad-request', message: "A personal project can't be added to Toolbox." };
+    const reply = await send(TIME_ROUTES.projectItem, 'POST', { project: 'personal/notes' });
+    expect(reply.status).toBe(400);
+    expect(reply.json.error).toEqual({
+      code: 'bad-request',
+      message: "A personal project can't be added to Toolbox.",
+    });
+  });
+
+  it('passes the real request gate: a same-origin JSON POST is let through, a cross-site or non-JSON one is not', () => {
+    const PORT = 3877;
+    const TOKEN = 'project-item-token';
+    const gate = (headers: Record<string, string | undefined>) =>
+      checkRequest(
+        { method: 'POST', path: TIME_ROUTES.projectItem, headers },
+        { port: PORT, launchToken: TOKEN },
+      ).action;
+    const good = {
+      host: `127.0.0.1:${PORT}`,
+      cookie: `${SESSION_COOKIE}=${cookieValueFor(TOKEN)}`,
+      'sec-fetch-site': 'same-origin',
+      origin: `http://127.0.0.1:${PORT}`,
+      'content-type': 'application/json',
+    };
+    expect(gate(good)).toBe('allow');
+    expect(gate({ ...good, 'content-type': 'text/plain' })).toBe('reject');
+    expect(gate({ ...good, 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' })).toBe('reject');
   });
 });

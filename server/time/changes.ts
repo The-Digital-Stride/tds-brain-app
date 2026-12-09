@@ -7,6 +7,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  type ChatPlace,
   type DayDraft,
   type DayStatus,
   type DraftEntry,
@@ -237,12 +238,16 @@ function withEntries(draft: DayDraft, entries: DraftEntry[], changes: LocalChang
   return { ...next, status: statusAfterEdit(next) };
 }
 
-/** Add entry: a manual entry with a new lower-case UUID. */
+/**
+ * Add entry: a manual entry with a new lower-case UUID. `place` is the timer's or Log time's project
+ * (plan 2026-12-09-cortex-projects-in-toolbox, decision 9); none for an entry added in My day.
+ */
 export function addEntry(
   draft: DayDraft,
   raw: EntryValues,
   now: Date,
   newId: () => string = randomUUID,
+  place: ChatPlace | null = null,
 ): EditResult {
   const checked = checkValues(raw, draft.workDate);
   if (typeof checked === 'string') return refuse('bad-request', checked);
@@ -253,7 +258,7 @@ export function addEntry(
     values: checked,
     captured: null,
     edited: [],
-    place: null,
+    place: place ? { client: place.client, project: place.project } : null,
     missing: false,
     fromToolbox: false,
     confirmed: null,

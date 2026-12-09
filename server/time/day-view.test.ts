@@ -322,3 +322,78 @@ describe('dayView: chat titles and the chat link (decisions 32 and A)', () => {
     expect(v.entries[0]).toMatchObject({ titleHint: null, hintAcceptable: false, chatId: null });
   });
 });
+
+// Plan 2026-12-09-cortex-projects-in-toolbox, contract part 3: the entry's project and "Add to Toolbox".
+describe('dayView: project and projectAddable', () => {
+  const PLACE = { client: 'beta', project: 'beta/app' };
+  const open = (over: Partial<DraftEntry> = {}) =>
+    entry(1, {
+      certainty: 'unassigned',
+      values: values({ workItemId: null, billable: false }),
+      place: PLACE,
+      ...over,
+    });
+  const addOpts = {
+    connected: true,
+    workItemsKnown: true,
+    restricted: () => false,
+    projectLinks: {} as Record<string, string>,
+  };
+  const view = (e: DraftEntry, o: Parameters<typeof dayView>[4] = addOpts, items = ITEMS) =>
+    dayView(day([e]), items, labelFor, NOW, o).entries[0];
+
+  it("names the entry's project and offers Add when nothing books it yet", () => {
+    expect(view(open())).toMatchObject({ project: 'beta/app', projectAddable: true });
+  });
+
+  it('a timer or Log time entry with a place gets a place label too', () => {
+    const v = view(open({ place: { client: 'acme', project: 'acme/web' } }));
+    expect(v).toMatchObject({ placeLabel: 'Acme website', evidence: null });
+  });
+
+  it('no project: null and not addable, as for an older draft', () => {
+    expect(view(open({ place: null }))).toMatchObject({
+      project: null,
+      projectAddable: false,
+      placeLabel: null,
+    });
+    expect(view(open({ place: { client: 'beta', project: null } }))).toMatchObject({
+      project: null,
+      projectAddable: false,
+    });
+  });
+
+  it('a personal project is null and never addable', () => {
+    expect(view(open({ place: { client: null, project: 'personal/notes' } }))).toMatchObject({
+      project: null,
+      projectAddable: false,
+    });
+  });
+
+  it('a restricted project keeps its key but is not addable; no restricted check fails closed', () => {
+    expect(view(open(), { ...addOpts, restricted: () => true })).toMatchObject({
+      project: 'beta/app',
+      projectAddable: false,
+    });
+    const { restricted: _r, ...noCheck } = addOpts;
+    expect(view(open(), noCheck)?.projectAddable).toBe(false);
+  });
+
+  it('not addable when the entry has a work item, an item has the key, or this Mac remembers one', () => {
+    expect(view(open({ values: values({ workItemId: WEB }) }))?.projectAddable).toBe(false);
+    const keyed = [...ITEMS, { ...(ITEMS[0] as WireWorkItem), id: CLOSED, cortexKey: 'beta/app' }];
+    expect(view(open(), addOpts, keyed)?.projectAddable).toBe(false);
+    expect(view(open(), { ...addOpts, projectLinks: { 'beta/app': WEB } })?.projectAddable).toBe(false);
+  });
+
+  it("not addable when Toolbox isn't connected, the list isn't known, or this Mac's links weren't read", () => {
+    expect(view(open(), { ...addOpts, connected: false })?.projectAddable).toBe(false);
+    expect(view(open(), { ...addOpts, workItemsKnown: false })?.projectAddable).toBe(false);
+    const { projectLinks: _p, ...noLinks } = addOpts;
+    expect(view(open(), noLinks)?.projectAddable).toBe(false);
+  });
+
+  it("a chat whose place can't be told now is not addable (fails closed)", () => {
+    expect(view(open(), { ...addOpts, placeNow: () => undefined })?.projectAddable).toBe(false);
+  });
+});

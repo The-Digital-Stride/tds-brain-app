@@ -11,6 +11,8 @@ import type {
   EntryPatchRequest,
   EntryValues,
   LogTimeRequest,
+  ProjectItemAnswer,
+  ProjectItemRequest,
   ProjectLinksAnswer,
   TimerAnswer,
   TimerState,
@@ -42,14 +44,26 @@ export const DEMO_WORK_ITEMS: WireWorkItem[] = [
   item('demo-tds-admin', 'TDS Admin', 'internal'),
 ];
 
+/**
+ * A made-up Cortex project with no work item in Toolbox, so the screen can show "Add to Toolbox"
+ * (plan 2026-12-09-cortex-projects-in-toolbox). Its key is the help demo brain's project.
+ */
+export const DEMO_ADDABLE_PROJECT = 'acme-heating/boiler-quote-pack';
+/** The demo's Cortex projects: title and client name, as the brain would give them. */
+const DEMO_PROJECTS: Record<string, { title: string; clientName: string }> = {
+  [DEMO_ADDABLE_PROJECT]: { title: 'Boiler quote pack', clientName: 'Acme Heating' },
+};
+
 interface Sample {
   id: string;
   at: string;
   minutes: number;
-  workItemId: string;
+  workItemId: string | null;
   description: string;
   billable: boolean;
   place: string | null;
+  /** A Cortex project key (a timer or Log time entry), else null. */
+  project?: string;
 }
 
 const SAMPLES: Sample[] = [
@@ -91,22 +105,32 @@ const SAMPLES: Sample[] = [
   },
 ];
 
+interface DemoEntry {
+  values: EntryValues;
+  /** The place label shown (a project title or client name), or null. */
+  place: string | null;
+  /** The entry's Cortex project, for a timer or Log time entry; null for a chat entry or none. */
+  project: string | null;
+}
+
 const error = (code: TimeServiceError['code'], message: string): TimeServiceError => ({ code, message });
 /** November is on GMT, so a London clock time is the same instant at offset +00:00. */
 const iso = (date: string, hhmm: string) => `${date}T${hhmm}:00+00:00`;
 
-function entryView(id: string, values: EntryValues, place: string | null, confirmed: boolean): DayEntryView {
+function entryView(id: string, e: DemoEntry, confirmed: boolean, projectAddable: boolean): DayEntryView {
+  const { values, place, project } = e;
   const end = values.startAt
     ? new Date(Date.parse(values.startAt) + values.minutes * 60_000).toISOString()
     : null;
+  const chat = place !== null && project === null;
   return {
     id,
-    source: place ? 'cortex-chat' : 'manual',
-    certainty: place ? 'strong' : 'manual',
+    source: chat ? 'cortex-chat' : 'manual',
+    certainty: values.workItemId === null ? 'unassigned' : chat ? 'strong' : 'manual',
     values,
     endAt: end,
     edited: [],
-    evidence: place ? `Cortex chat: ${place}` : null,
+    evidence: chat ? `Cortex chat: ${place}` : null,
     titleHint: null,
     hintAcceptable: false,
     suggestAllowed: false,
@@ -115,14 +139,22 @@ function entryView(id: string, values: EntryValues, place: string | null, confir
     missing: false,
     fromToolbox: confirmed,
     placeLabel: place,
+    project: project?.startsWith('personal/') ? null : project,
+    projectAddable,
     workItemClosed: false,
     problems: [],
   };
 }
 
 export function createDemoTime(): TimeService {
-  const entries = new Map<string, { values: EntryValues; place: string | null }>();
+  const entries = new Map<string, DemoEntry>();
   let confirmed = false;
+  // This demo's own copy: "Add to Toolbox" adds to it, never to DEMO_WORK_ITEMS.
+  let workItems: WireWorkItem[] = [...DEMO_WORK_ITEMS];
+  const keyedItem = (project: string) =>
+    workItems.find((w) => w.parentId === null && w.cortexKey === project)?.id ?? null;
+  const labelOf = (project: string | null | undefined) =>
+    project ? (DEMO_PROJECTS[project]?.title ?? null) : null;
   const seed = () => {
     entries.clear();
     for (const s of SAMPLES) {
@@ -135,6 +167,7 @@ export function createDemoTime(): TimeService {
           billable: s.billable,
         },
         place: s.place,
+        project: s.project ?? null,
       });
     }
     confirmed = false;
@@ -156,7 +189,7 @@ export function createDemoTime(): TimeService {
   const view = (workDate: string): DayView => {
     const rows = workDate === DEMO_TODAY ? [...entries.entries()] : [];
     const list = rows
-      .map(([id, e]) => entryView(id, e.values, e.place, confirmed))
+      .map(([id, e]) => entryView(id, e, confirmed, addable(e)))
       .sort((a, b) => (a.values.startAt ?? '').localeCompare(b.values.startAt ?? ''));
     const totals = new Map<string, { workItemId: string | null; minutes: number; billableMinutes: number }>();
     for (const e of list) {
@@ -198,6 +231,13 @@ export function createDemoTime(): TimeService {
     saved,
     overlapsChat: false,
   });
+  // As the real view: a project that isn't personal, no work item, none keyed in the list, none remembered.
+  const addable = (e: DemoEntry): boolean =>
+    e.project !== null &&
+    !e.project.startsWith('personal/') &&
+    e.values.workItemId === null &&
+    !Object.hasOwn(links, e.project) &&
+    keyedItem(e.project) === null;
   const nextId = () => `6f1d2a10-0003-4a00-8000-${String(entries.size + 1000).padStart(12, '0')}`;
 
   const known = (id: string) => {
@@ -213,10 +253,52 @@ export function createDemoTime(): TimeService {
     setAddress: async () => status(),
     callback: async () => ({ ok: false, reason: 'state' }),
     workItems: async (): Promise<WorkItemsAnswer> => ({
-      items: DEMO_WORK_ITEMS,
+      items: workItems,
       stale: false,
       fetchedAt: FETCHED_AT,
     }),
+    // Like the real thing (server/time/index.ts projectItem), in memory: the name comes from the project.
+    projectItem: async (req: ProjectItemRequest): Promise<ProjectItemAnswer> => {
+      const key = typeof req?.project === 'string' ? req.project : '';
+      if (key.startsWith('personal/')) {
+        throw error('bad-request', "A personal project can't be added to Toolbox.");
+      }
+      const known = Object.hasOwn(DEMO_PROJECTS, key) ? DEMO_PROJECTS[key] : undefined;
+      if (!known) {
+        throw error('bad-request', "That project isn't in Cortex any more, so it can't be added to Toolbox.");
+      }
+      let id = keyedItem(key);
+      const created = id === null;
+      if (id === null) {
+        id = `demo-cortex-${key.replace(/[^a-z0-9]+/g, '-')}`;
+        workItems = [
+          ...workItems,
+          {
+            id,
+            name: known.title,
+            kind: 'project',
+            cortexKey: key,
+            clientId: null,
+            parentId: null,
+            month: null,
+            clientName: known.clientName,
+          },
+        ];
+      }
+      // The day's entries on the project fill in, as they do on the real day's next load.
+      if (!confirmed) {
+        for (const e of entries.values()) {
+          if (e.project === key && e.values.workItemId === null) {
+            e.values = { ...e.values, workItemId: id, billable: true };
+          }
+        }
+      }
+      return {
+        workItemId: id,
+        workItems: { items: workItems, stale: false, fetchedAt: FETCHED_AT },
+        message: created ? `Added ${known.title} to Toolbox.` : `${known.title} is already in Toolbox.`,
+      };
+    },
     timer: async (): Promise<TimerState> => timer ?? { state: 'idle' },
     startTimer: async (req): Promise<TimerState> => {
       if (timer) throw error('bad-request', 'A timer is already running. Stop it first.');
@@ -230,7 +312,7 @@ export function createDemoTime(): TimeService {
         startedAt: new Date().toISOString(),
         label,
         project: req.project,
-        workItemId: req.workItemId ?? (req.project ? (links[req.project] ?? null) : null),
+        workItemId: req.workItemId ?? (req.project ? (links[req.project] ?? keyedItem(req.project)) : null),
         taskId: req.taskId ?? null,
         pausedAt: null,
         pausedMs: 0,
@@ -265,7 +347,8 @@ export function createDemoTime(): TimeService {
           description: demoDescription,
           billable: timer.workItemId !== null,
         },
-        place: null,
+        place: labelOf(timer.project),
+        project: timer.project,
       });
       confirmed = false;
       timer = null;
@@ -283,7 +366,8 @@ export function createDemoTime(): TimeService {
             description: req.description,
             billable: req.workItemId !== null,
           },
-          place: null,
+          place: labelOf(req.project),
+          project: req.project ?? null,
         });
         confirmed = false;
       }
@@ -303,6 +387,7 @@ export function createDemoTime(): TimeService {
         entries.set(`6f1d2a10-0002-4a00-8000-${String(entries.size).padStart(12, '0')}`, {
           values: req.values,
           place: null,
+          project: null,
         });
         confirmed = false;
       }

@@ -177,6 +177,13 @@ describe('changesForSave', () => {
 });
 
 describe('addEntry', () => {
+  // Plan 2026-12-09-cortex-projects-in-toolbox, decision 9: timer and Log time entries keep their project.
+  it('keeps the place it is given, and none by default (as before)', () => {
+    const place = { client: 'acme', project: 'acme/web' };
+    expect(ok(addEntry(day([]), values(), NOW, () => E2, place)).entry.place).toEqual(place);
+    expect(ok(addEntry(day([]), values(), NOW, () => E2)).entry.place).toBeNull();
+  });
+
   it('adds a manual entry with a create change while never confirmed', () => {
     const r = ok(addEntry(day([]), values({ workItemId: WI_PROJECT }), NOW, () => E2));
     expect(r.entry).toMatchObject({

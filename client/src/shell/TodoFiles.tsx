@@ -22,6 +22,7 @@ import {
 } from '../../../shared/todo-updates-contract.ts';
 import { api, discardUpload, uploadFile } from '../api.ts';
 import { TypeBadge, TypeWord } from '../apps/shared/TypeBadge.tsx';
+import { namesakesTogether } from '../state/library-pick-order.ts';
 import {
   hostOf,
   type StagedTodoFiles as StagedFiles,
@@ -888,7 +889,8 @@ function LibraryPicker({
         ([a, b]) => {
           if (!current) return;
           setFailed(false);
-          setHits([...b.hits, ...a.hits]);
+          // Documents, then pictures, as the search ranked them; files that share a title side by side.
+          setHits(namesakesTogether([...b.hits, ...a.hits]));
         },
         () => {
           if (!current) return;

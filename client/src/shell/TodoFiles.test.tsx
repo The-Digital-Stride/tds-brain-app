@@ -679,7 +679,14 @@ describe('picking from the library, again', () => {
     expect(rows.every((r) => r.classList.contains('line'))).toBe(true);
     expect(found.querySelector('svg')).toBeNull();
     const badges = [...found.querySelectorAll('.lib-type')];
-    expect(badges.map((b) => b.textContent)).toEqual(['MD', 'HTML', 'MD']);
+    // Files that share a title sit together: by client, then type (Acme's HTML and MD, then Northwind's MD).
+    expect(badges.map((b) => b.textContent)).toEqual(['HTML', 'MD', 'MD']);
+    expect(rows.map((r) => r.querySelector('.line-meta')?.textContent)).toEqual([
+      ', HTML, Acme',
+      ', MD, Acme',
+      ', MD, Northwind, already added',
+      'Acme',
+    ]);
     for (const b of badges) {
       expect(b.getAttribute('aria-hidden')).toBe('true');
       expect(b.parentElement?.tagName).toBe('LABEL');
@@ -687,7 +694,7 @@ describe('picking from the library, again', () => {
     }
     const first = rows[0] as HTMLElement;
     expect(first.querySelector('.line-text > .line-title')?.textContent).toBe('Postcodes report');
-    expect(first.querySelector('.line-text > .line-title + .line-meta')?.textContent).toBe(', MD, Acme');
+    expect(first.querySelector('.line-text > .line-title + .line-meta')?.textContent).toBe(', HTML, Acme');
     // The tick box's name says the title, the type, then the client: "Postcodes report, MD, Acme".
     expect(within(found).getByRole('checkbox', { name: /Postcodes report\s*,\s*MD,\s*Acme/ })).toBeTruthy();
     // A file already on the task keeps its client, so it can be told from its namesakes.

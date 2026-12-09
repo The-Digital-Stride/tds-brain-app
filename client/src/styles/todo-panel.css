@@ -165,6 +165,18 @@
     flex: none;
     color: var(--iron);
   }
+  /* The type of a file shown by its title (a title leaves the extension out): the Files row's fixed slot, so
+     titles line up. Here because the panel loads with the app and library.css does not. */
+  .todo-file > .lib-type,
+  .todo-picker-list .lib-type {
+    flex: none;
+    box-sizing: border-box;
+    width: 52px;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .todo-file-name,
   .todo-picker-name {
     min-width: 0;

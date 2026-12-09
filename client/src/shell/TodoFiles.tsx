@@ -22,6 +22,7 @@ import {
 } from '../../../shared/todo-updates-contract.ts';
 import { api, discardUpload, uploadFile } from '../api.ts';
 import { TypeBadge, TypeWord } from '../apps/shared/TypeBadge.tsx';
+import { namesakesTogether } from '../state/library-pick-order.ts';
 import {
   hostOf,
   type StagedTodoFiles as StagedFiles,
@@ -79,9 +80,34 @@ function FileType({ ext }: { ext: string | undefined }) {
     </>
   );
 }
-/** " (PDF)" for a button's name, so two chosen files with one title can be told apart; '' with no extension. */
-function typeInWords(ext: string | undefined): string {
-  return ext ? ` (${ext.toUpperCase()})` : '';
+/**
+ * " (PDF, Acme Heating)" for a button's name: several files often share one title (every client has a "Terms"),
+ * so the type and where the file lives tell them apart. '' when neither is known.
+ */
+function typeInWords(ext: string | undefined, place?: string): string {
+  const parts = [ext?.toUpperCase(), place].filter(Boolean);
+  return parts.length > 0 ? ` (${parts.join(', ')})` : '';
+}
+
+/**
+ * A library file as the picker lists it: its type in the Files row's slot, then the shared `.line` text, the
+ * title over where the file lives. Every title and every place starts on one x, however long the title is.
+ * `note` is added to the second line ("Acme Heating, already added").
+ */
+function PickedFile({ hit, note }: { hit: LibrarySearchHit; note?: string }) {
+  const ext = hit.item.ext;
+  return (
+    <>
+      {ext ? <TypeBadge ext={ext} /> : null}
+      <span className="line-text">
+        <span className="line-title">{hit.item.title || hit.item.name}</span>
+        <span className="line-meta">
+          {ext ? <span className="visually-hidden">{`, ${ext.toUpperCase()}, `}</span> : null}
+          {note ? `${hit.scope.name}, ${note}` : hit.scope.name}
+        </span>
+      </span>
+    </>
+  );
 }
 
 /** Splits chosen files into those that can be added and the sentences about those that can't (type, size). */
@@ -863,7 +889,8 @@ function LibraryPicker({
         ([a, b]) => {
           if (!current) return;
           setFailed(false);
-          setHits([...b.hits, ...a.hits]);
+          // Documents, then pictures, as the search ranked them; files that share a title side by side.
+          setHits(namesakesTogether([...b.hits, ...a.hits]));
         },
         () => {
           if (!current) return;
@@ -924,34 +951,13 @@ function LibraryPicker({
           <p className="todo-note">{hits.length} found</p>
         )}
       </div>
-      {picked.size > 0 ? (
-        <div className="todo-picker-chosen">
-          <span className="label">Chosen:</span>
-          <ul className="todo-picker-list" aria-label="Chosen files">
-            {[...picked.values()].map((h) => (
-              <li key={h.item.path}>
-                <FileType ext={h.item.ext} />
-                <span className="todo-picker-name">{h.item.title || h.item.name}</span>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label={`Remove ${h.item.title || h.item.name}${typeInWords(h.item.ext)} from the chosen files`}
-                  onClick={() => toggle(h)}
-                >
-                  <Icon name="close" size={14} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
       {hits && hits.length > 0 ? (
         <ul className="todo-picker-list" aria-label="Files found">
           {hits.map((h) => {
             const already = linked.has(h.item.path);
             const id = `${uid}-${h.item.id}`;
             return (
-              <li key={h.item.id}>
+              <li key={h.item.id} className="line">
                 <input
                   id={id}
                   type="checkbox"
@@ -961,35 +967,51 @@ function LibraryPicker({
                   onChange={() => toggle(h)}
                 />
                 <label htmlFor={id}>
-                  <Icon name={h.item.kind === 'image' ? 'image' : 'doc'} size={14} />
-                  {h.item.ext ? <TypeBadge ext={h.item.ext} /> : null}
-                  <span className="todo-picker-name">{h.item.title || h.item.name}</span>
-                  <span className="todo-file-note">
-                    {h.item.ext ? (
-                      <span className="visually-hidden">{`, ${h.item.ext.toUpperCase()}, `}</span>
-                    ) : null}
-                    {already ? 'Already added' : h.scope.name}
-                  </span>
+                  <PickedFile hit={h} {...(already ? { note: 'already added' } : {})} />
                 </label>
               </li>
             );
           })}
         </ul>
       ) : null}
-      <div className="todo-actions">
-        <button
-          type="button"
-          className="btn"
-          data-variant="primary"
-          data-size="small"
-          disabled={picked.size === 0}
-          onClick={submit}
-        >
-          {picked.size > 1 ? `Add ${picked.size} files` : 'Add file'}
-        </button>
-        <button type="button" className="btn" data-variant="quiet" data-size="small" onClick={onCancel}>
-          Close
-        </button>
+      {/* Under the results, so a tick never pushes the list down under the pointer; and stuck to the foot of the
+          panel's scroller, so what is chosen and Add stay in view under a long list (as a project's Add files). */}
+      <div className="todo-picker-bar">
+        {picked.size > 0 ? (
+          <div className="todo-picker-chosen">
+            <span className="label">Chosen:</span>
+            <ul className="todo-picker-list" aria-label="Chosen files">
+              {[...picked.values()].map((h) => (
+                <li key={h.item.path}>
+                  <PickedFile hit={h} />
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={`Remove ${h.item.title || h.item.name}${typeInWords(h.item.ext, h.scope.name)} from the chosen files`}
+                    onClick={() => toggle(h)}
+                  >
+                    <Icon name="close" size={14} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <div className="todo-actions">
+          <button
+            type="button"
+            className="btn"
+            data-variant="primary"
+            data-size="small"
+            disabled={picked.size === 0}
+            onClick={submit}
+          >
+            {picked.size > 1 ? `Add ${picked.size} files` : 'Add file'}
+          </button>
+          <button type="button" className="btn" data-variant="quiet" data-size="small" onClick={onCancel}>
+            Close
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -1072,17 +1094,22 @@ export function StagedTodoFiles({
     name: string,
     note: string | null,
     drop: () => StagedFiles,
-    ext?: string,
+    /** A library file: its type, and where it lives as the row's note. */
+    lib?: { ext: string | undefined; place: string },
   ) => (
     <li key={key} className="todo-file">
       <Icon name={icon} size={16} />
-      <FileType ext={ext} />
-      <span className="todo-file-name">{name}</span>
-      {note ? <span className="todo-file-note">{note}</span> : null}
+      <FileType ext={lib?.ext} />
+      <span className="todo-file-name">
+        {name}
+        {/* Under the title, as in the picker: beside it, a long title left the client as a ragged column. */}
+        {lib ? <span className="todo-file-note">{lib.place}</span> : null}
+      </span>
+      {!lib && note ? <span className="todo-file-note">{note}</span> : null}
       <button
         type="button"
         className="icon-btn"
-        aria-label={`Remove ${name}${typeInWords(ext)}`}
+        aria-label={`Remove ${name}${lib ? typeInWords(lib.ext, lib.place) : ''}`}
         data-tip="Remove"
         aria-disabled={busy ? true : undefined}
         onClick={() => {
@@ -1114,7 +1141,7 @@ export function StagedTodoFiles({
               h.item.title || h.item.name,
               null,
               () => ({ ...value, picks: value.picks.filter((p) => p !== h) }),
-              h.item.ext,
+              { ext: h.item.ext, place: h.scope.name },
             ),
           )}
           {value.uploads.map((f) =>

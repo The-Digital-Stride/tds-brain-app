@@ -24,7 +24,7 @@ A task can have files and web links. They are listed under its details, in **Fil
 ## How to use it
 
 1. Open a task, or press **Add a task**. Press **Add a file**.
-2. Choose **From the library**. Search for a name. Each file found shows its type, such as PDF. Tick one or more, then press **Add file**.
+2. Choose **From the library**. Search for a name. Each file found shows its type, such as PDF, and its client. Tick one or more, then press **Add file**.
 3. Or choose **Upload** to pick files from your Mac.
 4. For a web page, press **Add a link** and paste the address.
 5. In a new task, the files wait in the form. They go on when you press **Add a task**.

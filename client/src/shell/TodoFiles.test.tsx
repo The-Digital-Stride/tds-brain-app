@@ -628,8 +628,8 @@ describe('picking from the library, again', () => {
     ]);
   });
 
-  it('shows the type of each file found and chosen, so two files with one title can be told apart', async () => {
-    const typed = (id: string, ext: string): LibrarySearchHit =>
+  it('lists each file found as its type, then its title over its client; chosen files go under the results', async () => {
+    const typed = (id: string, ext: string, client = 'Acme'): LibrarySearchHit =>
       ({
         item: {
           id,
@@ -637,16 +637,35 @@ describe('picking from the library, again', () => {
           name: `report.${ext}`,
           title: 'Postcodes report',
           ext,
-          path: `clients/acme/files/report.${ext}`,
+          path: `clients/${client.toLowerCase()}/files/report.${ext}`,
         },
-        scope: { id: 'acme', name: 'Acme' },
+        scope: { id: client.toLowerCase(), name: client },
       }) as LibrarySearchHit;
+    setStore(
+      todo({
+        attachments: [
+          {
+            path: 'clients/northwind/files/report.md',
+            name: 'report.md',
+            kind: 'document',
+            libraryId: 'northwind.1',
+            personal: false,
+            holder: null,
+          },
+        ],
+      }),
+    );
     apiMock.librarySearch.mockImplementation(async (_q: string, kind: string) => ({
       hits:
         kind === 'document'
-          ? [typed('d1', 'md'), typed('d2', 'html'), hit('d3', 'Notes', 'clients/acme/files/Notes')]
+          ? [
+              typed('d1', 'md'),
+              typed('d2', 'html'),
+              typed('d4', 'md', 'Northwind'),
+              hit('d3', 'Notes', 'clients/acme/files/Notes'),
+            ]
           : [],
-      total: 3,
+      total: 4,
       partial: false,
     }));
     mount();
@@ -654,20 +673,49 @@ describe('picking from the library, again', () => {
     toLibrary();
     search('report');
     const found = await screen.findByRole('list', { name: 'Files found' });
-    // The Files row's badge, after the icon and before the title; a file with no extension has none.
+    // Each row is the shared line: the tick, then a label with the Files badge and the title over the client.
+    // No kind icon: the badge says the type. A file with no extension has no badge.
+    const rows = [...found.querySelectorAll(':scope > li')];
+    expect(rows.every((r) => r.classList.contains('line'))).toBe(true);
+    expect(found.querySelector('svg')).toBeNull();
     const badges = [...found.querySelectorAll('.lib-type')];
-    expect(badges.map((b) => b.textContent)).toEqual(['MD', 'HTML']);
+    // Files that share a title sit together: by client, then type (Acme's HTML and MD, then Northwind's MD).
+    expect(badges.map((b) => b.textContent)).toEqual(['HTML', 'MD', 'MD']);
+    expect(rows.map((r) => r.querySelector('.line-meta')?.textContent)).toEqual([
+      ', HTML, Acme',
+      ', MD, Acme',
+      ', MD, Northwind, already added',
+      'Acme',
+    ]);
     for (const b of badges) {
       expect(b.getAttribute('aria-hidden')).toBe('true');
-      expect(b.nextElementSibling?.className).toBe('todo-picker-name');
+      expect(b.parentElement?.tagName).toBe('LABEL');
+      expect(b.nextElementSibling?.className).toBe('line-text');
     }
-    // The tick box's name says the type too, between the title and the client: "Postcodes report, MD, Acme".
+    const first = rows[0] as HTMLElement;
+    expect(first.querySelector('.line-text > .line-title')?.textContent).toBe('Postcodes report');
+    expect(first.querySelector('.line-text > .line-title + .line-meta')?.textContent).toBe(', HTML, Acme');
+    // The tick box's name says the title, the type, then the client: "Postcodes report, MD, Acme".
     expect(within(found).getByRole('checkbox', { name: /Postcodes report\s*,\s*MD,\s*Acme/ })).toBeTruthy();
+    // A file already on the task keeps its client, so it can be told from its namesakes.
+    const added = within(found).getByRole('checkbox', {
+      name: /Postcodes report\s*,\s*MD,\s*Northwind, already added/,
+    }) as HTMLInputElement;
+    expect(added.disabled && added.checked).toBe(true);
     fireEvent.click(within(found).getByRole('checkbox', { name: /Postcodes report\s*,\s*HTML,\s*Acme/ }));
+    // Chosen files sit under the results, so a tick never pushes the list down; each says its type and client.
     const chosen = screen.getByRole('list', { name: 'Chosen files' });
+    expect(found.compareDocumentPosition(chosen) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect([...chosen.querySelectorAll('.lib-type')].map((b) => b.textContent)).toEqual(['HTML']);
+    expect(chosen.querySelector('.line-title + .line-meta')?.textContent).toBe(', HTML, Acme');
+    // Chosen files and Add share the bar that stays in view under a long list.
     expect(
-      within(chosen).getByRole('button', { name: 'Remove Postcodes report (HTML) from the chosen files' }),
+      chosen.closest('.todo-picker-bar')?.contains(screen.getByRole('button', { name: 'Add file' })),
+    ).toBe(true);
+    expect(
+      within(chosen).getByRole('button', {
+        name: 'Remove Postcodes report (HTML, Acme) from the chosen files',
+      }),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Add file' }));
     await waitFor(() =>
@@ -1289,7 +1337,7 @@ describe('files chosen in the Add form', () => {
     expect(within(block).getByText('Brief.pdf')).toBeTruthy();
     // Nothing is sent until the task is added, and each row comes off again.
     expect(changeTodos).not.toHaveBeenCalled();
-    for (const name of ['The brief', 'quote.pdf', 'Brief.pdf'])
+    for (const name of ['The brief', 'quote.pdf', 'Brief.pdf (Acme)'])
       fireEvent.click(within(block).getByRole('button', { name: `Remove ${name}` }));
     expect(within(block).queryByRole('list')).toBeNull();
   });
@@ -1320,9 +1368,11 @@ describe('files chosen in the Add form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add file' }));
     const row = within(block).getByText('Postcodes report').closest('li') as HTMLElement;
     expect(row.querySelector(':scope > .lib-type')?.textContent).toBe('MD');
+    // Where it lives is the row's note, as a link's site is.
+    expect(row.querySelector('.todo-file-note')?.textContent).toBe('Acme');
     // An upload is shown by its file name, which already ends in the type.
     expect(within(block).getByText('quote.pdf').closest('li')?.querySelector('.lib-type')).toBeNull();
-    fireEvent.click(within(block).getByRole('button', { name: 'Remove Postcodes report (MD)' }));
+    fireEvent.click(within(block).getByRole('button', { name: 'Remove Postcodes report (MD, Acme)' }));
     expect(within(block).queryByText('Postcodes report')).toBeNull();
   });
 

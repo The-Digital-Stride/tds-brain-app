@@ -8,7 +8,7 @@ benefit: The brief, the logo or the quote sits with the job, so nobody goes look
 roles: all
 related: [todos, adding-todos, asked-of-others, personal-todos, files, task-updates]
 since: 0.44.0
-reviewed: 2026-12-08
+reviewed: 2026-12-09
 ---
 
 ## What it does
@@ -18,13 +18,13 @@ A task can have files and web links. They are listed under its details, in **Fil
 ## Why it helps
 
 - Everything for the job is in one place.
-- You don't have to save a task first and come back to it.
+- You don't have to save a task first.
 - Removing a file from a task never deletes it.
 
 ## How to use it
 
 1. Open a task, or press **Add a task**. Press **Add a file**.
-2. Choose **From the library**. Search for a name, tick one or more files, then press **Add file**.
+2. Choose **From the library**. Search for a name. Each file found shows its type, such as PDF. Tick one or more, then press **Add file**.
 3. Or choose **Upload** to pick files from your Mac.
 4. For a web page, press **Add a link** and paste the address.
 5. In a new task, the files wait in the form. They go on when you press **Add a task**.
@@ -35,7 +35,7 @@ A task can have files and web links. They are listed under its details, in **Fil
 ## Good to know
 
 - You can upload PNG, JPG, WebP, GIF, PDF, Word, Excel, PowerPoint, CSV, Markdown, text and web page (HTML) files. Each can be 32 MB (HTML: 5 MB).
-- An upload goes into the task's client folder, in its Files. This works when the task's client matches a client in the Brain.
+- An upload goes into the Files of the task's client, if that client is in the Brain.
 - Otherwise it goes to your personal files. Cortex says so first.
 - A personal file on a team task shows its name to everyone, but only you can open it.
 - If one file can't be added, Cortex says which one and how many went on.

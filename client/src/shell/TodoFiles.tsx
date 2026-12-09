@@ -21,6 +21,7 @@ import {
   type TodoLink,
 } from '../../../shared/todo-updates-contract.ts';
 import { api, discardUpload, uploadFile } from '../api.ts';
+import { TypeBadge, TypeWord } from '../apps/shared/TypeBadge.tsx';
 import {
   hostOf,
   type StagedTodoFiles as StagedFiles,
@@ -62,6 +63,25 @@ const HTML_MB = Math.round(HTML_UPLOAD_MAX_BYTES / (1024 * 1024));
 function extOf(name: string): string {
   const i = name.lastIndexOf('.');
   return i > 0 ? name.slice(i + 1).toLowerCase() : '';
+}
+
+/**
+ * The type of a library file, beside its title: a title leaves the extension out, so two files with one title
+ * (a report as Markdown and as a web page) would otherwise look the same. The label is the Files row's badge;
+ * screen readers get the hidden word. Nothing for a file with no extension.
+ */
+function FileType({ ext }: { ext: string | undefined }) {
+  if (!ext) return null;
+  return (
+    <>
+      <TypeBadge ext={ext} />
+      <TypeWord ext={ext} />
+    </>
+  );
+}
+/** " (PDF)" for a button's name, so two chosen files with one title can be told apart; '' with no extension. */
+function typeInWords(ext: string | undefined): string {
+  return ext ? ` (${ext.toUpperCase()})` : '';
 }
 
 /** Splits chosen files into those that can be added and the sentences about those that can't (type, size). */
@@ -910,11 +930,12 @@ function LibraryPicker({
           <ul className="todo-picker-list" aria-label="Chosen files">
             {[...picked.values()].map((h) => (
               <li key={h.item.path}>
+                <FileType ext={h.item.ext} />
                 <span className="todo-picker-name">{h.item.title || h.item.name}</span>
                 <button
                   type="button"
                   className="icon-btn"
-                  aria-label={`Remove ${h.item.title || h.item.name} from the chosen files`}
+                  aria-label={`Remove ${h.item.title || h.item.name}${typeInWords(h.item.ext)} from the chosen files`}
                   onClick={() => toggle(h)}
                 >
                   <Icon name="close" size={14} />
@@ -941,8 +962,14 @@ function LibraryPicker({
                 />
                 <label htmlFor={id}>
                   <Icon name={h.item.kind === 'image' ? 'image' : 'doc'} size={14} />
+                  {h.item.ext ? <TypeBadge ext={h.item.ext} /> : null}
                   <span className="todo-picker-name">{h.item.title || h.item.name}</span>
-                  <span className="todo-file-note">{already ? 'Already added' : h.scope.name}</span>
+                  <span className="todo-file-note">
+                    {h.item.ext ? (
+                      <span className="visually-hidden">{`, ${h.item.ext.toUpperCase()}, `}</span>
+                    ) : null}
+                    {already ? 'Already added' : h.scope.name}
+                  </span>
                 </label>
               </li>
             );
@@ -1045,15 +1072,17 @@ export function StagedTodoFiles({
     name: string,
     note: string | null,
     drop: () => StagedFiles,
+    ext?: string,
   ) => (
     <li key={key} className="todo-file">
       <Icon name={icon} size={16} />
+      <FileType ext={ext} />
       <span className="todo-file-name">{name}</span>
       {note ? <span className="todo-file-note">{note}</span> : null}
       <button
         type="button"
         className="icon-btn"
-        aria-label={`Remove ${name}`}
+        aria-label={`Remove ${name}${typeInWords(ext)}`}
         data-tip="Remove"
         aria-disabled={busy ? true : undefined}
         onClick={() => {
@@ -1085,6 +1114,7 @@ export function StagedTodoFiles({
               h.item.title || h.item.name,
               null,
               () => ({ ...value, picks: value.picks.filter((p) => p !== h) }),
+              h.item.ext,
             ),
           )}
           {value.uploads.map((f) =>

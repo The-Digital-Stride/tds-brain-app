@@ -628,6 +628,55 @@ describe('picking from the library, again', () => {
     ]);
   });
 
+  it('shows the type of each file found and chosen, so two files with one title can be told apart', async () => {
+    const typed = (id: string, ext: string): LibrarySearchHit =>
+      ({
+        item: {
+          id,
+          kind: 'document',
+          name: `report.${ext}`,
+          title: 'Postcodes report',
+          ext,
+          path: `clients/acme/files/report.${ext}`,
+        },
+        scope: { id: 'acme', name: 'Acme' },
+      }) as LibrarySearchHit;
+    apiMock.librarySearch.mockImplementation(async (_q: string, kind: string) => ({
+      hits:
+        kind === 'document'
+          ? [typed('d1', 'md'), typed('d2', 'html'), hit('d3', 'Notes', 'clients/acme/files/Notes')]
+          : [],
+      total: 3,
+      partial: false,
+    }));
+    mount();
+    await openFirst();
+    toLibrary();
+    search('report');
+    const found = await screen.findByRole('list', { name: 'Files found' });
+    // The Files row's badge, after the icon and before the title; a file with no extension has none.
+    const badges = [...found.querySelectorAll('.lib-type')];
+    expect(badges.map((b) => b.textContent)).toEqual(['MD', 'HTML']);
+    for (const b of badges) {
+      expect(b.getAttribute('aria-hidden')).toBe('true');
+      expect(b.nextElementSibling?.className).toBe('todo-picker-name');
+    }
+    // The tick box's name says the type too, between the title and the client: "Postcodes report, MD, Acme".
+    expect(within(found).getByRole('checkbox', { name: /Postcodes report\s*,\s*MD,\s*Acme/ })).toBeTruthy();
+    fireEvent.click(within(found).getByRole('checkbox', { name: /Postcodes report\s*,\s*HTML,\s*Acme/ }));
+    const chosen = screen.getByRole('list', { name: 'Chosen files' });
+    expect([...chosen.querySelectorAll('.lib-type')].map((b) => b.textContent)).toEqual(['HTML']);
+    expect(
+      within(chosen).getByRole('button', { name: 'Remove Postcodes report (HTML) from the chosen files' }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add file' }));
+    await waitFor(() =>
+      expect(changeTodos).toHaveBeenCalledWith([
+        expect.objectContaining({ kind: 'attach', path: 'clients/acme/files/report.html' }),
+      ]),
+    );
+  });
+
   it('asks once before linking a personal file to a team task', async () => {
     apiMock.librarySearch.mockImplementation(async (_q: string, kind: string) => ({
       hits: kind === 'document' ? [hit('p1', 'Mine.pdf', 'personal/files/Mine.pdf')] : [],
@@ -1243,6 +1292,38 @@ describe('files chosen in the Add form', () => {
     for (const name of ['The brief', 'quote.pdf', 'Brief.pdf'])
       fireEvent.click(within(block).getByRole('button', { name: `Remove ${name}` }));
     expect(within(block).queryByRole('list')).toBeNull();
+  });
+
+  it('shows the type of a library file that waits in the form, and none on an upload', async () => {
+    searchFinds({
+      item: {
+        id: 'd1',
+        kind: 'document',
+        name: 'report.md',
+        title: 'Postcodes report',
+        ext: 'md',
+        path: 'clients/acme/files/report.md',
+      },
+      scope: { id: 'acme', name: 'Acme' },
+    } as LibrarySearchHit);
+    mount();
+    const form = await openForm();
+    const block = within(form)
+      .getByRole('heading', { name: 'Files and links' })
+      .closest('section') as HTMLElement;
+    addFile();
+    pickFiles([file('quote.pdf')]);
+    addFile();
+    fireEvent.click(screen.getByRole('button', { name: 'From the library' }));
+    fireEvent.change(await screen.findByLabelText('Search the library'), { target: { value: 'report' } });
+    fireEvent.click(await screen.findByLabelText(/Postcodes report/));
+    fireEvent.click(screen.getByRole('button', { name: 'Add file' }));
+    const row = within(block).getByText('Postcodes report').closest('li') as HTMLElement;
+    expect(row.querySelector(':scope > .lib-type')?.textContent).toBe('MD');
+    // An upload is shown by its file name, which already ends in the type.
+    expect(within(block).getByText('quote.pdf').closest('li')?.querySelector('.lib-type')).toBeNull();
+    fireEvent.click(within(block).getByRole('button', { name: 'Remove Postcodes report (MD)' }));
+    expect(within(block).queryByText('Postcodes report')).toBeNull();
   });
 
   it('says each choice, and who can open an upload, to a screen reader', async () => {

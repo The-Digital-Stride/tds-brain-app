@@ -54,6 +54,7 @@ function fakeToolbox(opts: {
   submit?: (body: DaySubmission, n: number) => SubmitAnswer | Promise<SubmitAnswer>;
   stored?: () => StoredDay | null;
   workItems?: () => { status: number; json: unknown };
+  cortexProject?: (body: unknown) => { status: number; json: unknown } | 'network';
 }) {
   const calls: Call[] = [];
   let submits = 0;
@@ -66,6 +67,12 @@ function fakeToolbox(opts: {
       new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
     if (url.pathname === '/api/time/work-items') {
       const answer = opts.workItems?.() ?? { status: 200, json: { items: [ITEM], merged: [] } };
+      return json(answer.status, answer.json);
+    }
+    if (url.pathname === '/api/time/cortex-projects' && method === 'POST') {
+      // An older Toolbox has no such route.
+      const answer = opts.cortexProject?.(body) ?? { status: 404, json: { error: 'Not found' } };
+      if (answer === 'network') throw new TypeError('fetch failed');
       return json(answer.status, answer.json);
     }
     if (url.pathname.startsWith('/api/time/days/') && method === 'GET') {
@@ -1077,5 +1084,285 @@ describe('TimeService: checking the connection in the background', () => {
     await time.status();
     await settle();
     expect(readCalls(toolbox.calls).length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+// Plan 2026-12-09-cortex-projects-in-toolbox: "Add to Toolbox" (decisions 3, 5, 6 and 14) and the fill-in (12).
+describe('TimeService: add a Cortex project to Toolbox', () => {
+  const KEY = 'acme/web';
+  const ADDED: WireWorkItem = {
+    id: 'ffffffffffffffffffffffff',
+    name: 'Website rebuild',
+    kind: 'project',
+    cortexKey: KEY,
+    clientId: 'c1',
+    parentId: null,
+    month: null,
+    clientName: 'Acme',
+  };
+  const brain = {
+    projectTitle: async (key: string) =>
+      key === KEY || key === 'the-digital-stride/ops' ? 'Website rebuild' : null,
+    projectRestricted: async () => false,
+    clientNames: async () => new Map([['acme', 'Acme']]),
+  };
+  /** A Toolbox that adds the item: the list holds it once it has been added. */
+  function adding(over: { item?: WireWorkItem; created?: boolean; listFails?: boolean } = {}) {
+    let added = false;
+    return fakeToolbox({
+      workItems: () =>
+        added && over.listFails
+          ? { status: 500, json: {} }
+          : { status: 200, json: { items: added ? [ITEM, over.item ?? ADDED] : [ITEM], merged: [] } },
+      cortexProject: () => {
+        added = true;
+        return { status: 200, json: { item: over.item ?? ADDED, created: over.created ?? true } };
+      },
+    });
+  }
+  const posts = (toolbox: ReturnType<typeof fakeToolbox>) =>
+    toolbox.calls.filter((c) => c.path === '/api/time/cortex-projects');
+
+  it('refuses a key it cannot read, a personal project and a restricted one, before any Toolbox call', async () => {
+    const toolbox = adding();
+    const time = service({ fetch: toolbox.fetchFn, ...brain });
+    await expect(time.projectItem({ project: 'Not a key' })).rejects.toMatchObject({ code: 'bad-request' });
+    await expect(time.projectItem({ project: 'personal/notes' })).rejects.toMatchObject({
+      code: 'bad-request',
+    });
+    const restricted = service({ fetch: toolbox.fetchFn, ...brain, projectRestricted: async () => true });
+    await expect(restricted.projectItem({ project: KEY })).rejects.toMatchObject({ code: 'bad-request' });
+    // Failing closed: no check, or a check that fails, counts as restricted.
+    const { projectRestricted: _r, ...noCheck } = brain;
+    await expect(
+      service({ fetch: toolbox.fetchFn, ...noCheck }).projectItem({ project: KEY }),
+    ).rejects.toMatchObject({
+      code: 'bad-request',
+    });
+    const failing = service({
+      fetch: toolbox.fetchFn,
+      ...brain,
+      projectRestricted: async () => {
+        throw new Error('unreadable card');
+      },
+    });
+    await expect(failing.projectItem({ project: KEY })).rejects.toMatchObject({ code: 'bad-request' });
+    expect(posts(toolbox)).toEqual([]);
+  });
+
+  it('refuses a key whose card is personal (or unreadable) by projectSpace, before any Toolbox call', async () => {
+    const toolbox = adding();
+    const spaces: string[] = [];
+    const personal = service({
+      fetch: toolbox.fetchFn,
+      ...brain,
+      projectSpace: async (key: string) => {
+        spaces.push(key);
+        return 'personal';
+      },
+    });
+    await expect(personal.projectItem({ project: KEY })).rejects.toMatchObject({
+      code: 'bad-request',
+      message: expect.stringMatching(/personal/i),
+    });
+    expect(spaces).toEqual([KEY]);
+    const failing = service({
+      fetch: toolbox.fetchFn,
+      ...brain,
+      projectSpace: async () => {
+        throw new Error('unreadable card');
+      },
+    });
+    await expect(failing.projectItem({ project: KEY })).rejects.toMatchObject({
+      code: 'bad-request',
+      message: expect.stringMatching(/personal/i),
+    });
+    expect(posts(toolbox)).toEqual([]);
+    const client = service({ fetch: toolbox.fetchFn, ...brain, projectSpace: async () => 'client' });
+    expect((await client.projectItem({ project: KEY })).workItemId).toBe(ADDED.id);
+    expect(posts(toolbox)).toHaveLength(1);
+  });
+
+  it('refuses a project with no title, and when Toolbox is not connected, before any call', async () => {
+    const toolbox = adding();
+    const time = service({ fetch: toolbox.fetchFn, ...brain });
+    await expect(time.projectItem({ project: 'acme/unknown' })).rejects.toMatchObject({
+      code: 'bad-request',
+    });
+    rmSync(dataDir, { recursive: true, force: true });
+    mkdirSync(dataDir, { recursive: true });
+    const offline = service({ connected: false, fetch: toolbox.fetchFn, ...brain });
+    await expect(offline.projectItem({ project: KEY })).rejects.toMatchObject({ code: 'bad-request' });
+    expect(posts(toolbox)).toEqual([]);
+  });
+
+  it('sends the title from the brain, never a name from the request, with the kind and the client name', async () => {
+    const toolbox = adding();
+    const time = service({ fetch: toolbox.fetchFn, ...brain });
+    await time.projectItem({ project: KEY, name: 'Made up', kind: 'internal' } as unknown as {
+      project: string;
+    });
+    expect(posts(toolbox)[0]?.body).toEqual({
+      cortexKey: KEY,
+      name: 'Website rebuild',
+      kind: 'project',
+      clientName: 'Acme',
+    });
+  });
+
+  it('cleans hidden characters out of the client name, which is only a hint, so Toolbox never refuses the add for it', async () => {
+    const toolbox = adding();
+    const time = service({
+      fetch: toolbox.fetchFn,
+      ...brain,
+      clientNames: async () => new Map([['acme', 'Acme\u{200b} Ltd\n']]),
+    });
+    await time.projectItem({ project: KEY });
+    expect(posts(toolbox)[0]?.body).toMatchObject({ clientName: 'Acme Ltd' });
+  });
+
+  it("the agency's own projects go as internal; a client with no name goes as null", async () => {
+    const toolbox = fakeToolbox({
+      cortexProject: () => ({
+        status: 200,
+        json: { item: { ...ADDED, cortexKey: 'the-digital-stride/ops', kind: 'internal' }, created: true },
+      }),
+    });
+    const time = service({ fetch: toolbox.fetchFn, ...brain });
+    await time.projectItem({ project: 'the-digital-stride/ops' });
+    expect(posts(toolbox)[0]?.body).toEqual({
+      cortexKey: 'the-digital-stride/ops',
+      name: 'Website rebuild',
+      kind: 'internal',
+      clientName: null,
+    });
+  });
+
+  it('answers the item, the list fetched again, and a plain message', async () => {
+    const toolbox = adding();
+    const time = service({ fetch: toolbox.fetchFn, ...brain });
+    await time.workItems(false);
+    const answer = await time.projectItem({ project: KEY });
+    expect(answer.workItemId).toBe(ADDED.id);
+    expect(answer.message).toBe('Added Website rebuild to Toolbox.');
+    expect(answer.workItems.items.map((w) => w.id)).toEqual([ITEM.id, ADDED.id]);
+    expect(answer.workItems.stale).toBe(false);
+    const order = toolbox.calls.map((c) => c.path).filter((p) => p !== '/api/time/days/2026-11-28');
+    expect(order.slice(-2)).toEqual(['/api/time/cortex-projects', '/api/time/work-items']);
+  });
+
+  it('says when it was already there, and when Toolbox found no client for it', async () => {
+    const again = service({ fetch: adding({ created: false }).fetchFn, ...brain });
+    expect((await again.projectItem({ project: KEY })).message).toBe(
+      'Website rebuild is already in Toolbox.',
+    );
+    const noClient = service({ fetch: adding({ item: { ...ADDED, clientName: null } }).fetchFn, ...brain });
+    expect((await noClient.projectItem({ project: KEY })).message).toBe(
+      'Added Website rebuild to Toolbox. It has no client yet: an admin can set one in Toolbox.',
+    );
+  });
+
+  it('keeps the new item in the list when fetching the list again fails', async () => {
+    const time = service({ fetch: adding({ listFails: true }).fetchFn, ...brain });
+    await time.workItems(false);
+    const answer = await time.projectItem({ project: KEY });
+    expect(answer.workItems.items.map((w) => w.id)).toContain(ADDED.id);
+    expect(answer.workItems.stale).toBe(true);
+  });
+
+  it.each([
+    [
+      { status: 404, json: { error: 'Not found' } },
+      'Toolbox needs an update before projects can be added from Cortex.',
+    ],
+    [
+      { status: 403, json: { error: 'forbidden', message: 'x' } },
+      "Your Toolbox account can't add work items. Ask a Toolbox admin.",
+    ],
+    [
+      { status: 409, json: { error: 'refused', message: 'That work item is archived in Toolbox.' } },
+      'That work item is archived in Toolbox.',
+    ],
+    ['network' as const, "Not added: Toolbox couldn't be reached. Try again."],
+    [{ status: 500, json: {} }, 'Not added: Toolbox had a problem. Try again.'],
+    [{ status: 429, json: {} }, 'Not added: Toolbox is busy. Try again in a few minutes.'],
+  ])('maps a Toolbox answer to a plain message (%j)', async (answer, message) => {
+    const time = service({ fetch: fakeToolbox({ cortexProject: () => answer }).fetchFn, ...brain });
+    await expect(time.projectItem({ project: KEY })).rejects.toEqual({ code: 'bad-request', message });
+  });
+
+  it('offers Add on a Log time entry with no work item, then fills it in once the project is in Toolbox', async () => {
+    const toolbox = adding();
+    const time = service({
+      fetch: toolbox.fetchFn,
+      ...brain,
+      readTranscripts: async () => ({ chats: [], notes: [] }),
+    });
+    const logged = await time.logTime({
+      date: DAY,
+      start: '11:00',
+      minutes: 30,
+      description: 'Wireframes',
+      workItemId: null,
+      project: KEY,
+    });
+    expect(logged.day.entries[0]).toMatchObject({
+      project: KEY,
+      projectAddable: true,
+      placeLabel: 'Website rebuild',
+    });
+    await time.projectItem({ project: KEY });
+    const day = await time.day(DAY);
+    expect(day.entries[0]).toMatchObject({
+      certainty: 'certain',
+      values: { workItemId: ADDED.id, billable: true },
+      edited: [],
+      projectAddable: false,
+    });
+    const saved = JSON.parse(readFileSync(join(dataDir, TIME_DAYS_DIR, `${DAY}.json`), 'utf8')) as DayDraft;
+    expect(saved.entries[0]?.values.workItemId).toBe(ADDED.id);
+    // No change recorded beyond the create: the fill-in is not the person's edit.
+    expect(saved.changes.map((c) => c.action)).toEqual(['create']);
+  });
+
+  it('Refresh fills in too', async () => {
+    const toolbox = adding();
+    const time = service({
+      fetch: toolbox.fetchFn,
+      ...brain,
+      readTranscripts: async () => ({ chats: [], notes: [] }),
+    });
+    await time.logTime({
+      date: DAY,
+      start: '11:00',
+      minutes: 30,
+      description: 'x',
+      workItemId: null,
+      project: KEY,
+    });
+    await time.projectItem({ project: KEY });
+    expect((await time.refresh(DAY)).entries[0]?.values.workItemId).toBe(ADDED.id);
+  });
+
+  it('Refresh never fills in on a confirmed day', async () => {
+    const toolbox = adding();
+    const time = service({
+      fetch: toolbox.fetchFn,
+      ...brain,
+      readTranscripts: async () => ({ chats: [], notes: [] }),
+    });
+    await time.logTime({
+      date: DAY,
+      start: '11:00',
+      minutes: 30,
+      description: 'x',
+      workItemId: null,
+      project: KEY,
+    });
+    await time.confirm(DAY).catch(() => undefined);
+    await time.projectItem({ project: KEY });
+    const after = await time.refresh(DAY);
+    expect(after.revision).toBeGreaterThan(0);
+    expect(after.entries[0]?.values.workItemId).toBeNull();
   });
 });

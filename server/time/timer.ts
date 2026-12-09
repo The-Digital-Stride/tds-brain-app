@@ -16,6 +16,7 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { parseProjectKey } from '../../shared/projects.ts';
 import {
+  type ChatPlace,
   type DayDraft,
   type DraftEntry,
   type EntryValues,
@@ -132,6 +133,18 @@ function endOfWorked(t: TimerFile, endMs: number, minutes: number): number {
 export function rememberableItem(workItemId: string, list: readonly WireWorkItem[]): string {
   const item = list.find((w) => w.id === workItemId);
   return item && item.parentId !== null && item.month !== null ? item.parentId : workItemId;
+}
+
+/** A project's place: its client, or none for a personal project (plan 2026-12-09-cortex-projects-in-toolbox). */
+export function placeOfProject(project: string | null): ChatPlace | null {
+  const parsed = project === null ? null : parseProjectKey(project);
+  if (project === null || parsed === null) return null;
+  return { client: parsed.client === 'personal' ? null : parsed.client, project };
+}
+
+/** The listed top-level work item whose Toolbox key is this project (decision 11), or null. */
+export function keyedItem(project: string, list: readonly WireWorkItem[]): string | null {
+  return list.find((w) => w.parentId === null && w.cortexKey === project)?.id ?? null;
 }
 
 /** A London clock time `HH:MM` on a date as an instant (ms), or null when it doesn't exist that day. */
@@ -396,6 +409,8 @@ export function createTimer(deps: TimerDeps): TimerService {
     }
     const list = await deps.workItems().catch(() => [] as WireWorkItem[]);
     const billable = defaultBillable(t.workItemId, list);
+    // The entry keeps the timer's project (decision 9), so the row names it and "Remember for" is offered.
+    const place = placeOfProject(t.project);
     const saved: TimerSaved[] = [];
     let overlap = false;
     for (const span of spans) {
@@ -423,7 +438,7 @@ export function createTimer(deps: TimerDeps): TimerService {
           problem.already = true;
           return null;
         }
-        const result = addEntry(draft, values, now(), () => id);
+        const result = addEntry(draft, values, now(), () => id, place);
         if (!result.ok) {
           problem.message = result.message;
           return null;
@@ -527,12 +542,11 @@ export function createTimer(deps: TimerDeps): TimerService {
           if (workItemId === null) {
             const known = (await deps.links.read()).projects;
             const remembered = Object.hasOwn(known, project) ? (known[project] ?? null) : null;
+            const list = await deps.workItems().catch(() => [] as WireWorkItem[]);
             // A chat's "Remember for" can hold a monthly task: use its project, so last month's task never
-            // follows into this month.
-            workItemId =
-              remembered === null
-                ? null
-                : rememberableItem(remembered, await deps.workItems().catch(() => [] as WireWorkItem[]));
+            // follows into this month. With nothing remembered on this Mac, a work item Toolbox holds for the
+            // project (its key) is used (plan 2026-12-09-cortex-projects-in-toolbox, decision 11).
+            workItemId = remembered === null ? keyedItem(project, list) : rememberableItem(remembered, list);
           } else if (req.remember !== false) {
             const list = await deps.workItems().catch(() => [] as WireWorkItem[]);
             await deps.links.remember(

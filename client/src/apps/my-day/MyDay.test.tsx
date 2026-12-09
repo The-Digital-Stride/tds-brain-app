@@ -18,6 +18,8 @@ const api = vi.hoisted(() => ({
   timeSuggest: vi.fn(),
   timeTimer: vi.fn(),
   timeProjectLinks: vi.fn(),
+  timeProjectItem: vi.fn(),
+  projects: vi.fn(),
 }));
 const openSettings = vi.hoisted(() => vi.fn());
 const openPast = vi.hoisted(() => vi.fn());
@@ -25,7 +27,11 @@ const dispatch = vi.hoisted(() => vi.fn());
 const shellModes = vi.hoisted(() => ({ panelOverlays: false }));
 vi.mock('../../api.ts', () => ({ api }));
 vi.mock('../../store.tsx', () => ({
-  useStore: () => ({ openSettings, openPast, boot: { identity: { role: 'owner' } } }),
+  useStore: () => ({
+    openSettings,
+    openPast,
+    boot: { identity: { role: 'owner' }, clients: [{ slug: 'acme', name: 'Acme Ltd' }] },
+  }),
 }));
 // A small stand-in for the shell's panel hold: typed work makes guardPanel ask instead of run.
 const hold = vi.hoisted(() => ({ dirty: false, asking: false, held: null as null | (() => void) }));
@@ -45,6 +51,7 @@ const { MyDayPanel } = await import('./MyDayPanel.tsx');
 const { TimerBar, TimerStatus } = await import('../../time/TimerBar.tsx');
 const { time } = await import('../../time/store.ts');
 const { myDay } = await import('./store.ts');
+const { projectsStore } = await import('../../state/projects.ts');
 
 const ID = entry().id;
 const screenUi = () => (
@@ -59,6 +66,7 @@ const screenUi = () => (
 beforeEach(() => {
   myDay.reset();
   time.reset();
+  projectsStore.reset();
   for (const fn of Object.values(api)) fn.mockReset();
   openSettings.mockReset();
   openPast.mockReset();
@@ -80,6 +88,9 @@ beforeEach(() => {
   api.timeTimer.mockResolvedValue({ state: 'idle' });
   api.timeProjectLinks.mockResolvedValue({ projects: {} });
   api.timeDay.mockResolvedValue(day());
+  api.projects.mockResolvedValue({
+    projects: [{ key: 'acme/new-site', title: 'New site', client: 'acme', space: 'client' }],
+  });
   api.timeWorkItems.mockResolvedValue({ items: WORK_ITEMS, fetchedAt: '2026-11-28T08:00:00Z' });
 });
 afterEach(() => {
@@ -710,6 +721,26 @@ describe('chat titles and the chat link (decisions 32 and A)', () => {
   const fromChat = (over: Parameters<typeof entry>[0] = {}) =>
     entry({ chatId: CHAT, titleHint: 'Homepage audit', hintAcceptable: true, ...over });
 
+  it("says a non-chat row's project once when the work item has the same name, and both when they differ", async () => {
+    const plain = (id: string, placeLabel: string) => entry({ id, evidence: null, chatId: null, placeLabel });
+    api.timeDay.mockResolvedValue(
+      day({
+        entries: [
+          plain('b0000000-0000-4000-8000-0000000000a1', 'Acme retainer'),
+          {
+            ...plain('b0000000-0000-4000-8000-0000000000a2', 'Acme website'),
+            values: { ...entry().values, startAt: '2026-11-27T13:00:00+00:00', description: 'Other' },
+          },
+        ],
+      }),
+    );
+    await shown();
+    const [same, differ] = screen.getAllByRole('listitem') as [HTMLElement, HTMLElement];
+    const meta = (row: HTMLElement) => row.querySelector('.line-meta')?.textContent;
+    expect(meta(same)).toBe('Acme retainer · Billable');
+    expect(meta(differ)).toBe('Acme retainer · Billable · Acme website');
+  });
+
   it("keeps a chat row's meta short: the place name only, and Billable only when it is", async () => {
     const unbilled = fromChat({
       id: 'b0000000-0000-4000-8000-000000000002',
@@ -1162,5 +1193,183 @@ describe('projects and tasks', () => {
     withTasks(false);
     const f = await open();
     expect(f.queryByText(/Couldn't refresh/)).toBeNull();
+  });
+});
+
+describe('Add to Toolbox (entry panel)', () => {
+  const NOTE = 'Added New site to Toolbox.';
+  const NEW_ITEM = {
+    id: 'wi-new',
+    name: 'New site',
+    kind: 'project' as const,
+    cortexKey: 'acme/new-site',
+    clientId: null,
+    parentId: null,
+    month: null,
+  };
+  const added = () => ({
+    workItemId: 'wi-new',
+    message: NOTE,
+    workItems: { items: [...WORK_ITEMS, NEW_ITEM], stale: false, fetchedAt: null },
+  });
+  const unplaced = (over = {}) =>
+    entry({
+      project: 'acme/new-site',
+      projectAddable: true,
+      placeLabel: 'New site',
+      certainty: 'unassigned',
+      values: {
+        startAt: '2026-11-27T09:00:00+00:00',
+        minutes: 45,
+        workItemId: null,
+        description: 'Timer work',
+        billable: false,
+      },
+      ...over,
+    });
+  const open = async (e = unplaced()) => {
+    api.timeDay.mockResolvedValue(day({ entries: [e] }));
+    render(screenUi());
+    fireEvent.click(await screen.findByText('Timer work'));
+    return screen.findByRole('form', { name: 'Edit entry' });
+  };
+
+  it('offers Add under the Work item field when the server says it is addable', async () => {
+    const form = await open();
+    expect(
+      within(form).getByText(
+        "Cortex has no work item for New site yet. Pick one above if it's already in Toolbox, or add it below.",
+      ),
+    ).toBeTruthy();
+    expect(within(form).getByRole('button', { name: 'Add to Toolbox' })).toBeTruthy();
+  });
+
+  it.each([
+    ['a personal project', { project: null, projectAddable: false }],
+    ['a project this Mac remembers a work item for', { projectAddable: false }],
+    ['a project whose key is on a listed work item', { projectAddable: false }],
+    ['Toolbox not connected', { projectAddable: false }],
+  ])('hides it for %s', async (_name, over) => {
+    const form = await open(unplaced(over));
+    expect(within(form).queryByRole('button', { name: 'Add to Toolbox' })).toBeNull();
+  });
+
+  it('hides it when the entry already has a work item, and once one is picked', async () => {
+    const form = await open();
+    fireEvent.change(within(form).getByLabelText('Work item'), { target: { value: 'wi-3' } });
+    expect(within(form).queryByRole('button', { name: 'Add to Toolbox' })).toBeNull();
+    cleanup();
+    const again = await open(
+      unplaced({
+        values: {
+          startAt: '2026-11-27T09:00:00+00:00',
+          minutes: 45,
+          workItemId: 'wi-3',
+          description: 'Timer work',
+          billable: true,
+        },
+      }),
+    );
+    expect(within(again).queryByRole('button', { name: 'Add to Toolbox' })).toBeNull();
+  });
+
+  it('names what Toolbox already has for the client in the confirm', async () => {
+    api.timeWorkItems.mockResolvedValue({
+      items: [...WORK_ITEMS, { ...WORK_ITEMS[0], id: 'wi-x', name: 'Acme SEO', clientName: 'Acme Ltd' }],
+      fetchedAt: '2026-11-28T08:00:00Z',
+    });
+    const form = await open();
+    fireEvent.click(within(form).getByRole('button', { name: 'Add to Toolbox' }));
+    const box = within(form).getByRole('group', { name: 'Add to Toolbox' });
+    expect(box.textContent).toContain(
+      "Add New site to Toolbox? It's shared: everyone's time on this project",
+    );
+    expect(box.textContent).toContain('Toolbox already has these for Acme Ltd: Acme SEO.');
+  });
+
+  it('adds, selects the new item, reloads the day, keeps the panel open and shows the message', async () => {
+    api.timeProjectItem.mockResolvedValue(added());
+    const form = await open();
+    fireEvent.click(within(form).getByRole('button', { name: 'Add to Toolbox' }));
+    const box = within(form).getByRole('group', { name: 'Add to Toolbox' });
+    const days = api.timeDay.mock.calls.length;
+    fireEvent.click(within(box).getAllByRole('button')[0] as HTMLElement);
+    await waitFor(() => expect(api.timeProjectItem).toHaveBeenCalledWith({ project: 'acme/new-site' }));
+    expect((await within(form).findByRole('status')).textContent).toBe(NOTE);
+    expect((within(form).getByLabelText('Work item') as HTMLSelectElement).value).toBe('wi-new');
+    await waitFor(() => expect(api.timeDay.mock.calls.length).toBe(days + 1));
+    expect(screen.getByRole('form', { name: 'Edit entry' })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(within(form).getByLabelText('Work item')));
+    expect(within(form).queryByRole('button', { name: 'Add to Toolbox' })).toBeNull();
+  });
+
+  const addAndReload = async (kind: 'project' | 'internal') => {
+    const item = { ...NEW_ITEM, kind };
+    api.timeProjectItem.mockResolvedValue({
+      ...added(),
+      workItems: { items: [...WORK_ITEMS, item], stale: false, fetchedAt: null },
+    });
+    const form = await open();
+    // The server fills the entry in when the day is read again.
+    api.timeDay.mockResolvedValue(
+      day({
+        entries: [
+          unplaced({
+            projectAddable: false,
+            values: {
+              startAt: '2026-11-27T09:00:00+00:00',
+              minutes: 45,
+              workItemId: 'wi-new',
+              description: 'Timer work',
+              billable: kind === 'project',
+            },
+          }),
+        ],
+      }),
+    );
+    const days = api.timeDay.mock.calls.length;
+    fireEvent.click(within(form).getByRole('button', { name: 'Add to Toolbox' }));
+    const box = within(form).getByRole('group', { name: 'Add to Toolbox' });
+    fireEvent.click(within(box).getAllByRole('button')[0] as HTMLElement);
+    await waitFor(() => expect(api.timeDay.mock.calls.length).toBe(days + 1));
+    await within(form).findByRole('status');
+    return form;
+  };
+
+  it('ticks Billable for the new project item, so the panel is not dirty and Save sends nothing', async () => {
+    const form = await addAndReload('project');
+    await waitFor(() =>
+      expect((within(form).getByLabelText('Billable') as HTMLInputElement).checked).toBe(true),
+    );
+    await waitFor(() => expect(hold.dirty).toBe(false));
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    // With one entry, a clean Save closes the form: proof the press was handled, and that it sent nothing.
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit entry' })).toBeNull());
+    expect(api.timeChangeEntry).not.toHaveBeenCalled();
+  });
+
+  it('leaves Billable unticked for a new internal item', async () => {
+    const form = await addAndReload('internal');
+    expect((within(form).getByLabelText('Work item') as HTMLSelectElement).value).toBe('wi-new');
+    expect((within(form).getByLabelText('Billable') as HTMLInputElement).checked).toBe(false);
+    await waitFor(() => expect(hold.dirty).toBe(false));
+  });
+
+  it('shows the error message when adding fails', async () => {
+    api.timeProjectItem.mockRejectedValue(new Error('Toolbox needs an update first.'));
+    const form = await open();
+    fireEvent.click(within(form).getByRole('button', { name: 'Add to Toolbox' }));
+    const box = within(form).getByRole('group', { name: 'Add to Toolbox' });
+    fireEvent.click(within(box).getAllByRole('button')[0] as HTMLElement);
+    expect((await within(form).findByRole('alert')).textContent).toBe('Toolbox needs an update first.');
+  });
+
+  it('shows the project on a timer or Log time row', async () => {
+    api.timeDay.mockResolvedValue(
+      day({ entries: [unplaced({ source: 'timer', evidence: null, projectAddable: false })] }),
+    );
+    render(screenUi());
+    await screen.findByText('Timer work');
+    expect(screen.getByText('New site')).toBeTruthy();
   });
 });

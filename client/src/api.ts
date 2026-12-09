@@ -138,6 +138,8 @@ import {
   type EntryPatchRequest,
   type LogTimeAnswer,
   type LogTimeRequest,
+  type ProjectItemAnswer,
+  type ProjectItemRequest,
   type ProjectLinkRequest,
   type ProjectLinksAnswer,
   type SuggestAnswer,
@@ -542,6 +544,8 @@ export const api = {
   timeTimerAnswer: (req: TimerAnswerRequest) => request<TimerAnswer>('POST', TIME_ROUTES.timerAnswer, req),
   timeLog: (req: LogTimeRequest) => request<LogTimeAnswer>('POST', TIME_ROUTES.log, req),
   timeProjectLinks: () => request<ProjectLinksAnswer>('GET', TIME_ROUTES.projectLinks),
+  timeProjectItem: (req: ProjectItemRequest) =>
+    request<ProjectItemAnswer>('POST', TIME_ROUTES.projectItem, req),
   timeSetProjectLink: (req: ProjectLinkRequest) =>
     request<ProjectLinksAnswer>('POST', TIME_ROUTES.projectLinks, req),
   getSetupCandidates: () => request<SetupCandidatesResponse>('GET', SETUP_ROUTES.candidates),

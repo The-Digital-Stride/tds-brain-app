@@ -51,7 +51,10 @@ export function EntryRow({
   // Only "Billable" is said: not billable is the quiet default. Where a chat row came from: its place's name,
   // or "Cortex chat" only when there's no chat button to say it.
   const fromChat = entry.evidence !== null;
-  const whereWords = fromChat ? (entry.placeLabel ?? (chatId ? null : entry.evidence)) : null;
+  // A timer or Log time entry keeps its project too (plan 2026-12-09-cortex-projects-in-toolbox, decision 9).
+  const where = fromChat ? (entry.placeLabel ?? (chatId ? null : entry.evidence)) : entry.placeLabel;
+  // A work item added from Cortex has the project's own name: said once, not twice.
+  const whereWords = where !== null && where === itemWords ? null : where;
   // "Edited" ends the meta line rather than adding a line of its own (design review, 2026-11-28).
   const editedWords = entry.edited.length > 0 ? 'Edited' : null;
   const meta = [itemWords, v.billable ? 'Billable' : null, whereWords, editedWords].filter(

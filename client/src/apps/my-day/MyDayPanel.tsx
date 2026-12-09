@@ -4,6 +4,7 @@ import { MAX_DESCRIPTION_LENGTH, MINUTES_PER_DAY } from '../../../../shared/time
 import { Confirm } from '../../shell/Confirm.tsx';
 import { Icon } from '../../shell/Icon.tsx';
 import { useShell } from '../../shell/ShellProvider.tsx';
+import { AddToToolbox } from '../../time/AddToToolbox.tsx';
 import { useUnsavedWork } from '../../tools/ad-manager/unsaved.ts';
 import { ProjectOptions } from './ProjectOptions.tsx';
 import { myDay, useMyDay } from './store.ts';
@@ -518,6 +519,21 @@ function EntryForm({
           <p className="hint">This work item is closed in Toolbox. Pick another.</p>
         ) : null}
         {stale ? <p className="hint">{staleText(londonClock(fetchedAt), canRefresh)}</p> : null}
+        <AddToToolbox
+          project={entry?.project ?? null}
+          eligible={entry?.projectAddable === true}
+          picked={workItemId !== null}
+          items={workItems}
+          fallbackTitle={place}
+          onAdded={(newId, item) => {
+            setWorkItemId(newId);
+            // As picking it would: billable follows the item's kind, set here and now. The server fills this
+            // entry in too when the day is read again, and an unticked box would then save it as not billable.
+            if (!billableTouched) setBillable(item ? item.kind !== 'internal' : true);
+            void myDay.reloadDay();
+            setTimeout(() => workItemBox.current?.focus(), 0);
+          }}
+        />
       </div>
       {taskOptions.length > 0 ? (
         <div className="form-field">

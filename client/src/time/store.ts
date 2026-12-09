@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { ProjectKey } from '../../../shared/projects-contract.ts';
 import type {
+  ProjectItemAnswer,
   TimerAnswerRequest,
   TimerStartRequest,
   TimerState,
@@ -29,6 +30,8 @@ export interface TimeState {
   earliest: string | null;
   /** Cortex project key to Toolbox item (`links.projects`). */
   links: Record<string, string>;
+  /** The links have been read at least once. Until then "Add to Toolbox" isn't offered: a link may exist. */
+  linksLoaded: boolean;
   workItems: WorkItemOption[];
   workItemsLoaded: boolean;
   /** The last Log time success, and which control it was for (`at`), so only that one shows it. */
@@ -47,6 +50,7 @@ const initial = (): TimeState => ({
   today: null,
   earliest: null,
   links: {},
+  linksLoaded: false,
   workItems: [],
   workItemsLoaded: false,
   logged: null,
@@ -156,7 +160,7 @@ export const time = {
 
   async loadLinks(): Promise<void> {
     try {
-      set({ links: (await api.timeProjectLinks()).projects });
+      set({ links: (await api.timeProjectLinks()).projects, linksLoaded: true });
     } catch {
       // The form simply opens with nothing picked.
     }
@@ -169,6 +173,17 @@ export const time = {
     } catch {
       set({ workItemsLoaded: true });
     }
+  },
+
+  /**
+   * "Add to Toolbox": the server makes (or finds) the project's work item and answers the list again, which goes
+   * into both stores. Throws with the server's plain message when it is refused.
+   */
+  async addProject(project: ProjectKey): Promise<ProjectItemAnswer> {
+    const answer = await api.timeProjectItem({ project });
+    set({ workItems: answer.workItems.items, workItemsLoaded: true });
+    myDay.applyWorkItems(answer.workItems);
+    return answer;
   },
 
   /** Starts a timer; true when it is running. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createDemoTime, DEMO_TODAY, DEMO_WORK_ITEMS } from './demo.ts';
+import { createDemoTime, DEMO_ADDABLE_PROJECT, DEMO_TODAY, DEMO_WORK_ITEMS } from './demo.ts';
 
 describe('the demo My day', () => {
   it('is connected and made up: 4 entries today, a retainer with tasks, totals that add up', async () => {
@@ -11,7 +11,9 @@ describe('the demo My day', () => {
     expect(day.entries).toHaveLength(4);
     expect(day.totals.reduce((n, t) => n + t.minutes, 0)).toBe(day.totalMinutes);
     const ids = new Set(DEMO_WORK_ITEMS.map((i) => i.id));
-    for (const e of day.entries) expect(ids.has(e.values.workItemId ?? '')).toBe(true);
+    for (const e of day.entries) {
+      if (e.values.workItemId !== null) expect(ids.has(e.values.workItemId)).toBe(true);
+    }
     expect(
       DEMO_WORK_ITEMS.some((i) => i.kind === 'retainer' && DEMO_WORK_ITEMS.some((t) => t.parentId === i.id)),
     ).toBe(true);
@@ -64,5 +66,90 @@ describe('the demo timer and Log time', () => {
     expect(answer.day.entries).toHaveLength(5);
     expect((await time.projectLinks()).projects).toEqual({ 'acme/seo': 'demo-northwind' });
     expect((await time.setProjectLink({ project: 'acme/seo', workItemId: null })).projects).toEqual({});
+  });
+});
+
+// Plan 2026-12-09-cortex-projects-in-toolbox: the demo shows "Add to Toolbox" and answers it like the real thing.
+describe('the demo: Cortex projects in Toolbox', () => {
+  /** Log time on the demo project with no work item: the entry that offers "Add to Toolbox". */
+  const logOpen = (time: ReturnType<typeof createDemoTime>) =>
+    time.logTime({
+      date: DEMO_TODAY,
+      start: '15:00',
+      minutes: 30,
+      description: 'Priced the boiler options',
+      workItemId: null,
+      project: DEMO_ADDABLE_PROJECT,
+    });
+
+  it('the seeded day offers no Add; every entry has the two new fields', async () => {
+    const day = await createDemoTime().day(DEMO_TODAY);
+    for (const e of day.entries) {
+      expect(e).toHaveProperty('project');
+      expect(e.projectAddable).toBe(false);
+    }
+  });
+
+  it('Log time on the project with no work item makes an entry that offers Add', async () => {
+    const time = createDemoTime();
+    const day = (await logOpen(time)).day;
+    const open = day.entries.filter((e) => e.projectAddable);
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({
+      project: DEMO_ADDABLE_PROJECT,
+      placeLabel: 'Boiler quote pack',
+      values: { workItemId: null },
+      evidence: null,
+    });
+  });
+
+  it('a timer on the project, started and stopped, keeps its project and offers Add', async () => {
+    const time = createDemoTime();
+    await time.startTimer({ project: DEMO_ADDABLE_PROJECT, workItemId: null, label: 'Quote' });
+    const { saved } = await time.stopTimer();
+    const entry = (await time.day(DEMO_TODAY)).entries.find((e) => e.id === saved[0]?.entryId);
+    expect(entry).toMatchObject({ project: DEMO_ADDABLE_PROJECT, projectAddable: true });
+  });
+
+  it('adds a keyed item to the list, fills the entry, and says so; a repeat says it is already there', async () => {
+    const time = createDemoTime();
+    await logOpen(time);
+    const answer = await time.projectItem({ project: DEMO_ADDABLE_PROJECT });
+    expect(answer.message).toBe('Added Boiler quote pack to Toolbox.');
+    const added = answer.workItems.items.find((w) => w.id === answer.workItemId);
+    expect(added).toMatchObject({
+      cortexKey: DEMO_ADDABLE_PROJECT,
+      parentId: null,
+      name: 'Boiler quote pack',
+    });
+    expect((await time.workItems(false)).items.map((w) => w.id)).toContain(answer.workItemId);
+    const day = await time.day(DEMO_TODAY);
+    expect(day.entries.some((e) => e.projectAddable)).toBe(false);
+    expect(day.entries.find((e) => e.project === DEMO_ADDABLE_PROJECT)?.values.workItemId).toBe(
+      answer.workItemId,
+    );
+    expect((await time.projectItem({ project: DEMO_ADDABLE_PROJECT })).message).toBe(
+      'Boiler quote pack is already in Toolbox.',
+    );
+    // Another demo is untouched.
+    expect((await createDemoTime().workItems(false)).items).toEqual(DEMO_WORK_ITEMS);
+  });
+
+  it('refuses a personal project and one it does not know', async () => {
+    const time = createDemoTime();
+    await expect(time.projectItem({ project: 'personal/notes' })).rejects.toMatchObject({
+      code: 'bad-request',
+    });
+    await expect(time.projectItem({ project: 'acme/unknown' })).rejects.toMatchObject({
+      code: 'bad-request',
+    });
+  });
+
+  it('a timer on the project uses the keyed item once it is in Toolbox', async () => {
+    const time = createDemoTime();
+    const { workItemId } = await time.projectItem({ project: DEMO_ADDABLE_PROJECT });
+    expect(
+      await time.startTimer({ project: DEMO_ADDABLE_PROJECT, workItemId: null, label: 'Quote' }),
+    ).toMatchObject({ workItemId });
   });
 });

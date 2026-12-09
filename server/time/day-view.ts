@@ -60,6 +60,11 @@ export interface DayViewOptions {
    * Absent: the saved place stands.
    */
   placeNow?: (e: DraftEntry) => ChatPlace | null | undefined;
+  /**
+   * This Mac's remembered project links (project key → work item id), for "Add to Toolbox"
+   * (plan 2026-12-09-cortex-projects-in-toolbox). Absent: not known, so Add is never offered.
+   */
+  projectLinks?: Readonly<Record<string, string>>;
 }
 
 type PlaceOpts = Pick<DayViewOptions, 'restricted' | 'placeNow'>;
@@ -163,6 +168,19 @@ export function dayView(
     const restricted =
       inRestricted(e, opts) ||
       (placesOf(e, opts) ?? []).some((p) => p.project?.startsWith('personal/') ?? false);
+    // The entry's Cortex project (contract part 3): never a personal one.
+    const project = e.place?.project && !e.place.project.startsWith('personal/') ? e.place.project : null;
+    // "Add to Toolbox" fails closed: it needs the restricted check, the list, this Mac's links and the connection.
+    const projectAddable =
+      project !== null &&
+      v.workItemId === null &&
+      opts.connected &&
+      known &&
+      opts.restricted !== undefined &&
+      !restricted &&
+      opts.projectLinks !== undefined &&
+      !Object.hasOwn(opts.projectLinks, project) &&
+      !workItems.some((w) => w.cortexKey === project);
     return {
       id: e.id,
       source: e.source,
@@ -179,6 +197,8 @@ export function dayView(
       missing: e.missing,
       fromToolbox: e.fromToolbox,
       placeLabel,
+      project,
+      projectAddable,
       workItemClosed: closed,
       problems,
     };

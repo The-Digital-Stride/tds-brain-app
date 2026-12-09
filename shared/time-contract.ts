@@ -128,6 +128,28 @@ export interface WireWorkItemList {
   merged: WireMerge[];
 }
 
+/**
+ * `POST /api/time/cortex-projects` (plan docs/plans/2026-12-09-cortex-projects-in-toolbox.md): make a work item
+ * for a Cortex project that has none. Token only, create only. Safe to repeat: an open item that already has the
+ * key comes back with `created: false`. 409 `{ error: 'refused', message }` when the keyed item is closed or
+ * merged; 403 when the account isn't allowed; 404 from a Toolbox without the route.
+ */
+export interface WireCortexProjectRequest {
+  /** `client/project`. */
+  cortexKey: string;
+  /** The project's title, 1 to 200 characters, no control characters. */
+  name: string;
+  /** `internal` for the agency's own projects (not billable by default), else `project`. */
+  kind: 'project' | 'internal';
+  /** The client's name as the brain has it. Toolbox uses it only when exactly one active client has that name. */
+  clientName?: string | null;
+}
+
+export interface WireCortexProjectAnswer {
+  item: WireWorkItem;
+  created: boolean;
+}
+
 /** `POST /api/time/token` 200. */
 export interface TokenAnswer {
   token: string;
@@ -271,7 +293,10 @@ export interface DraftEntry {
     | null;
   /** Fields the person has changed; capture never overwrites these. */
   edited: LoggedField[];
-  /** The block's place, for assignment and "Remember for". */
+  /**
+   * The block's place, for assignment and "Remember for". Timer and Log time entries keep their project here
+   * too (plan 2026-12-09-cortex-projects-in-toolbox, decision 9); ones saved before that have none.
+   */
   place: ChatPlace | null;
   /** A captured block that capture no longer finds (kept and flagged, never removed silently). */
   missing: boolean;
@@ -360,6 +385,8 @@ export const TIME_ROUTES = {
   log: '/api/time/log',
   /** `GET` → ProjectLinksAnswer; `POST ProjectLinkRequest` → ProjectLinksAnswer. */
   projectLinks: '/api/time/project-links',
+  /** `POST ProjectItemRequest` → ProjectItemAnswer: add a Cortex project to Toolbox as a work item. */
+  projectItem: '/api/time/project-item',
 } as const;
 
 /** The public loopback path Toolbox redirects to (decision 4). Not under /api. */
@@ -431,6 +458,14 @@ export interface DayEntryView {
   fromToolbox: boolean;
   /** Place label for "Remember for …", or null. */
   placeLabel: string | null;
+  /** The entry's Cortex project (from its place), or null. Null for a personal project. */
+  project: ProjectKey | null;
+  /**
+   * "Add to Toolbox" is offered: the entry has a project that is not personal or restricted (failing closed),
+   * the entry has no work item, no listed work item carries the project's key, this Mac remembers no work item
+   * for it, and Toolbox is connected.
+   */
+  projectAddable: boolean;
   /** The work item is not in Toolbox's active list. */
   workItemClosed: boolean;
   problems: string[];
@@ -519,6 +554,13 @@ export interface TimeService {
   logTime(req: LogTimeRequest): Promise<LogTimeAnswer>;
   projectLinks(): Promise<ProjectLinksAnswer>;
   setProjectLink(req: ProjectLinkRequest): Promise<ProjectLinksAnswer>;
+  /**
+   * Add a Cortex project to Toolbox as a work item, for everyone. Throws TimeServiceError `bad-request` with a
+   * plain message when the project is unknown, personal or restricted (failing closed), when Toolbox refuses or
+   * has no such route, when the account isn't allowed, or when Toolbox can't be reached. The name, kind and
+   * client name come from the brain: the browser sends only the project key.
+   */
+  projectItem(req: ProjectItemRequest): Promise<ProjectItemAnswer>;
   connect(): Promise<ConnectAnswer>;
   disconnect(): Promise<TimeStatus>;
   /** Throws TimeServiceError `bad-request` for an address decision 2 refuses. */
@@ -718,6 +760,19 @@ export interface ProjectLinkRequest {
   workItemId: string | null;
 }
 
+/** `POST project-item`. */
+export interface ProjectItemRequest {
+  project: ProjectKey;
+}
+export interface ProjectItemAnswer {
+  /** The project's work item in Toolbox. */
+  workItemId: string;
+  /** The list, fetched again after the change. */
+  workItems: WorkItemsAnswer;
+  /** One or two plain sentences to show, e.g. "Added Website rebuild to Toolbox." */
+  message: string;
+}
+
 // ─── 6. Internal seams (Builder A ↔ Builder B; overseer 4e) ────────────────────────────────────────────
 
 /** Outcome of a Toolbox call. Only `unauthorised` (401) clears the connection (overseer: SHOULD). */
@@ -729,6 +784,11 @@ export type ToolboxCall<T> =
     }
   | { ok: false; kind: 'error'; code: ToolboxErrorCode; status: number };
 
+/** What `ToolboxClient.cortexProject` answers: Toolbox's 409 refusal comes back in band, like a `DayResult`. */
+export type CortexProjectResult =
+  | { ok: true; item: WireWorkItem; created: boolean }
+  | { ok: false; message: string };
+
 /**
  * Builder A. Server-side only; the token never leaves it. Every call: `redirect: 'error'`, 10 s timeout,
  * 2 MB answer cap, `Authorization: Bearer`, no cookies. `submitDay` reads both `{ok:false}` and `{error}`.
@@ -738,6 +798,8 @@ export interface ToolboxClient {
   revoke(): Promise<ToolboxCall<void>>;
   /** Always `?tasks=1`. A malformed `merged` row fails the whole call (never a partial merge map). */
   workItems(): Promise<ToolboxCall<WireWorkItemList>>;
+  /** `POST /api/time/cortex-projects`. A 404 is `off`, a 403 `forbidden`; a 409 refusal comes back in band. */
+  cortexProject(req: WireCortexProjectRequest): Promise<ToolboxCall<CortexProjectResult>>;
   readDay(workDate: string): Promise<ToolboxCall<StoredDay>>;
   /** `DayResult` covers 200/400/403/409/423 answers in the `{ok}` shape. */
   submitDay(body: DaySubmission): Promise<ToolboxCall<DayResult>>;

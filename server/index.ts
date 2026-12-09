@@ -269,6 +269,7 @@ function buildBrainSide(path: string | null) {
           ),
         // No projects index, or no card for the key: nothing can be known, so it counts as restricted.
         projectRestricted: async (key) => cardRestricted((await brain.projectsIndex?.())?.byKey(key)),
+        projectSpace: async (key) => (await brain.projectsIndex?.())?.byKey(key)?.space ?? null,
         clientNames: async () => new Map((await brain.clients()).map((c) => [c.slug, c.name])),
         // Decision 33: "Suggest from chat" uses the summary drafts' side copy of the chat (chat-summary.ts):
         // forked, not persisted, no tools, settings, hooks or MCP, one turn, the chat's model, its timeout,

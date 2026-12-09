@@ -419,6 +419,13 @@
     "alt": "The Log time form on the Boiler quote pack project page, with the Work item and sub-item chosen and 45 minutes entered."
   },
   {
+    "id": "log-time-add",
+    "scene": "log-time-add",
+    "crop": ".sheet-scroll",
+    "pad": 0,
+    "alt": "The Log time form on the Boiler quote pack project page, with a line saying Cortex has no work item for it yet and an Add to Toolbox button under the Work item field."
+  },
+  {
     "id": "help-drawer",
     "scene": "help-drawer",
     "crop": "#drawer",

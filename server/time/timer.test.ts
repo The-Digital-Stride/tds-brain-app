@@ -307,6 +307,28 @@ describe('the timer: stop', () => {
     });
   });
 
+  // Plan 2026-12-09-cortex-projects-in-toolbox, decision 9.
+  it("keeps the timer's project as the entry's place: none for no project, no client for a personal one", async () => {
+    const time = service();
+    await time.startTimer({ ...START });
+    advance(10);
+    const first = await time.stopTimer();
+    advance(1);
+    await time.startTimer({ project: 'personal/notes', workItemId: null, label: 'Notes' });
+    advance(10);
+    const second = await time.stopTimer();
+    advance(1);
+    await time.startTimer({ project: null, workItemId: null, label: 'Admin' });
+    advance(10);
+    const third = await time.stopTimer();
+    const byId = (id: string | undefined) => liveEntries('2026-11-28').find((e) => e.id === id);
+    expect(byId(first.saved[0]?.entryId)?.place).toEqual({ client: 'acme', project: 'acme/seo' });
+    expect(byId(second.saved[0]?.entryId)?.place).toEqual({ client: null, project: 'personal/notes' });
+    expect(byId(third.saved[0]?.entryId)?.place).toBeNull();
+    // Picked in the form: manual, with no edit recorded (decision 10 protects it from "Remember for").
+    expect(byId(first.saved[0]?.entryId)).toMatchObject({ certainty: 'manual', edited: [] });
+  });
+
   it('uses the cortex-task source when started from a task card', async () => {
     const time = service();
     await time.startTimer({ ...START, taskId: 'task-1' });
@@ -908,6 +930,39 @@ describe('the project memory', () => {
     expect(started).toMatchObject({ workItemId: PROJECT_ITEM });
   });
 
+  // Plan 2026-12-09-cortex-projects-in-toolbox, decision 11.
+  it("uses a listed project's keyed work item at start when this Mac remembers none; this Mac's link wins", async () => {
+    const KEYED = 'dddddddddddddddddddddddd';
+    const keyedTask = 'eeeeeeeeeeeeeeeeeeeeeeee';
+    const withKeyed = (async (input: string | URL | Request) => {
+      const url = new URL(String(input));
+      const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200 });
+      if (url.pathname === '/api/time/work-items') {
+        return json({
+          items: [
+            ...ITEMS,
+            // A task never stands for the project, even with the key.
+            item(keyedTask, { kind: 'project', cortexKey: 'beta/app', parentId: KEYED, month: null }),
+            item(KEYED, { name: 'Beta app', kind: 'project', cortexKey: 'beta/app' }),
+          ],
+          merged: [],
+        });
+      }
+      return json({ ok: true, day: { personId: 'p', workDate: 'x', revision: 0, entries: [] } });
+    }) as typeof fetch;
+    const time = service({ fetch: withKeyed });
+    const started = await time.startTimer({ project: 'beta/app', workItemId: null, label: 'Build' });
+    expect(started).toMatchObject({ workItemId: KEYED });
+    // Using the keyed item remembers nothing on this Mac: Add is shared, a pick is not (decision 7).
+    expect((await time.projectLinks()).projects).toEqual({});
+    await time.stopTimer();
+    advance(1);
+    await time.setProjectLink({ project: 'beta/app', workItemId: OTHER_ITEM });
+    expect(await time.startTimer({ project: 'beta/app', workItemId: null, label: 'Again' })).toMatchObject({
+      workItemId: OTHER_ITEM,
+    });
+  });
+
   it('does not remember when asked not to', async () => {
     const time = service();
     await time.startTimer({ ...START, remember: false });
@@ -974,6 +1029,22 @@ describe('Log time', () => {
       },
     });
     expect((await time.projectLinks()).projects).toEqual({ 'acme/seo': PROJECT_ITEM });
+  });
+
+  // Plan 2026-12-09-cortex-projects-in-toolbox, decision 9.
+  it('keeps the project as the place, so the row can name it', async () => {
+    const time = service({ projectTitle: async (key) => (key === 'acme/seo' ? 'Acme SEO' : null) });
+    const answer = await time.logTime({ ...LOG, project: 'acme/seo' });
+    expect(liveEntries('2026-11-28').find((e) => e.id === answer.entryId)?.place).toEqual({
+      client: 'acme',
+      project: 'acme/seo',
+    });
+    expect(answer.day.entries.find((e) => e.id === answer.entryId)).toMatchObject({
+      placeLabel: 'Acme SEO',
+      project: 'acme/seo',
+    });
+    const none = await time.logTime({ ...LOG });
+    expect(liveEntries('2026-11-28').find((e) => e.id === none.entryId)?.place).toBeNull();
   });
 
   it('adds time with no clock time, and uses cortex-task for a task card', async () => {

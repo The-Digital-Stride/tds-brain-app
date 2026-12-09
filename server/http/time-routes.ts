@@ -13,6 +13,7 @@ import {
   type LogTimeRequest,
   MAX_DESCRIPTION_LENGTH,
   MINUTES_PER_DAY,
+  type ProjectItemRequest,
   type ProjectLinkRequest,
   TIME_ROUTES,
   type TimerAnswerRequest,
@@ -240,6 +241,15 @@ function parseProjectLink(body: unknown): ProjectLinkRequest {
   return { project, workItemId: workItemOf(body.workItemId ?? null) };
 }
 
+/** "Add to Toolbox" (plan 2026-12-09-cortex-projects-in-toolbox, decision 5): the project key and nothing else. */
+function parseProjectItem(body: unknown): ProjectItemRequest {
+  if (!isObject(body)) throw bad('That project was not understood.');
+  allowOnly(body, ['project']);
+  const project = projectOf(body.project);
+  if (project === null) throw bad('That project was not understood.');
+  return { project };
+}
+
 function parseAddress(body: unknown): string | null {
   if (!isObject(body) || !('url' in body)) throw bad('That address was not understood.');
   if (body.url === null) return null;
@@ -362,6 +372,11 @@ export async function timeRoute(
       }
       if (method !== 'POST') throw notAllowed();
       answer(await time.setProjectLink(parseProjectLink(await readJson(req))));
+      return true;
+    }
+    if (path === TIME_ROUTES.projectItem) {
+      if (method !== 'POST') throw notAllowed();
+      answer(await time.projectItem(parseProjectItem(await readJson(req))));
       return true;
     }
     const m = DAY_PATH.exec(path);

@@ -46,6 +46,7 @@ export function day(over: Partial<DayView> = {}): DayView {
     confirmBlocked: null,
     captureNotes: [],
     privateAllowed: true,
+    taskRecords: [],
     ...over,
   };
 }

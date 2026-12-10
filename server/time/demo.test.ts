@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createDemoTime, DEMO_ADDABLE_PROJECT, DEMO_TODAY, DEMO_WORK_ITEMS } from './demo.ts';
+import { createDemoTime, DEMO_ADDABLE_PROJECT, DEMO_TASK_ID, DEMO_TODAY, DEMO_WORK_ITEMS } from './demo.ts';
 
 describe('the demo My day', () => {
   it('is connected and made up: 4 entries today, a retainer with tasks, totals that add up', async () => {
@@ -151,5 +151,66 @@ describe('the demo: Cortex projects in Toolbox', () => {
     expect(
       await time.startTimer({ project: DEMO_ADDABLE_PROJECT, workItemId: null, label: 'Quote' }),
     ).toMatchObject({ workItemId });
+  });
+});
+
+// Plan 2026-12-10-task-records-in-my-day, decision 13.
+describe('the demo: task records', () => {
+  const log = (time: ReturnType<typeof createDemoTime>, taskId: string | null) =>
+    time.logTime({
+      date: DEMO_TODAY,
+      start: null,
+      minutes: 15,
+      description: 'Checked the figures',
+      workItemId: null,
+      project: DEMO_ADDABLE_PROJECT,
+      taskId,
+    });
+
+  it('carries one made-up record on the demo day, and an empty list on other days', async () => {
+    const time = createDemoTime();
+    const day = await time.day(DEMO_TODAY);
+    expect(day.taskRecords).toEqual([
+      expect.objectContaining({ taskId: DEMO_TASK_ID, project: DEMO_ADDABLE_PROJECT, how: 'opened' }),
+    ]);
+    expect(day.taskRecords[0]?.projectLabel).toBe('Boiler quote pack');
+    expect(day.totalMinutes).toBe(190);
+    expect((await time.day('2026-11-26')).taskRecords).toEqual([]);
+    expect((await time.refresh(DEMO_TODAY)).taskRecords).toHaveLength(1);
+  });
+
+  it('answers noteTask with noted: false and changes nothing', async () => {
+    const time = createDemoTime();
+    expect(await time.noteTask({ taskId: DEMO_TASK_ID, how: 'opened' })).toEqual({ noted: false });
+    expect((await time.day(DEMO_TODAY)).taskRecords).toHaveLength(1);
+  });
+
+  it('takes the record off with removeTaskRecord, for that task only', async () => {
+    const time = createDemoTime();
+    expect((await time.removeTaskRecord(DEMO_TODAY, { taskId: 'other.md' })).taskRecords).toHaveLength(1);
+    expect((await time.removeTaskRecord(DEMO_TODAY, { taskId: DEMO_TASK_ID })).taskRecords).toEqual([]);
+    expect((await createDemoTime().day(DEMO_TODAY)).taskRecords).toHaveLength(1);
+  });
+
+  it('takes the record off when time is logged to its task, and brings it back if that entry goes', async () => {
+    const time = createDemoTime();
+    expect((await log(time, 'other.md')).day.taskRecords).toHaveLength(1);
+    const answer = await log(time, DEMO_TASK_ID);
+    expect(answer.day.taskRecords).toEqual([]);
+    expect((await time.deleteEntry(DEMO_TODAY, answer.entryId, { private: false })).taskRecords).toHaveLength(
+      1,
+    );
+  });
+
+  it('takes the record off when a timer started from its task is saved', async () => {
+    const time = createDemoTime();
+    await time.startTimer({
+      project: DEMO_ADDABLE_PROJECT,
+      workItemId: null,
+      taskId: DEMO_TASK_ID,
+      label: 'Quote',
+    });
+    await time.stopTimer();
+    expect((await time.day(DEMO_TODAY)).taskRecords).toEqual([]);
   });
 });

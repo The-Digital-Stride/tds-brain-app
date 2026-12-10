@@ -72,6 +72,7 @@ import { createTokenSavingsStore } from './store/token-savings.ts';
 import { cardRestricted } from './time/chat-titles.ts';
 import { createDemoTime } from './time/demo.ts';
 import { createTimeService } from './time/index.ts';
+import { createTaskFacts } from './time/task-facts.ts';
 import { createRunner } from './update/run.ts';
 import { createUpdater } from './update/updater.ts';
 import { createUploadStaging } from './uploads/staging.ts';
@@ -270,6 +271,8 @@ function buildBrainSide(path: string | null) {
         // No projects index, or no card for the key: nothing can be known, so it counts as restricted.
         projectRestricted: async (key) => cardRestricted((await brain.projectsIndex?.())?.byKey(key)),
         projectSpace: async (key) => (await brain.projectsIndex?.())?.byKey(key)?.space ?? null,
+        // Task records (plan 2026-12-10): the title and project of a task, read from the brain.
+        taskFacts: createTaskFacts({ brain }),
         clientNames: async () => new Map((await brain.clients()).map((c) => [c.slug, c.name])),
         // Decision 33: "Suggest from chat" uses the summary drafts' side copy of the chat (chat-summary.ts):
         // forked, not persisted, no tools, settings, hooks or MCP, one turn, the chat's model, its timeout,

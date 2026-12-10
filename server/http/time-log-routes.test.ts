@@ -23,6 +23,7 @@ const DAY = {
   confirmBlocked: null,
   captureNotes: [],
   privateAllowed: true,
+  taskRecords: [],
 };
 
 let role: Identity['role'];

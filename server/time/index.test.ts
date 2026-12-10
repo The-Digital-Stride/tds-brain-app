@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -6,9 +14,13 @@ import type { ChatScope } from '../../shared/chat-places-contract.ts';
 import {
   type DayDraft,
   type DaySubmission,
+  type NoteTaskRequest,
+  type RemoveTaskRecordRequest,
   type StoredDay,
+  TASK_RECORD_ID_MAX,
   TIME_DAYS_DIR,
   TIME_LINKS_FILE,
+  TIME_TASKS_DIR,
   TIME_WORK_ITEMS_FILE,
   type TokenStore,
   type WireWorkItem,
@@ -1364,5 +1376,200 @@ describe('TimeService: add a Cortex project to Toolbox', () => {
     const after = await time.refresh(DAY);
     expect(after.revision).toBeGreaterThan(0);
     expect(after.entries[0]?.values.workItemId).toBeNull();
+  });
+});
+
+// ─── Task records (plan docs/plans/2026-12-10-task-records-in-my-day.md) ───────────────────────────────
+
+describe('TimeService: task records', () => {
+  const FACTS = { title: 'Call Acme', project: 'acme/web' };
+  const NOTE = { taskId: 'call-acme.md', how: 'opened' as const };
+  const titles = async (key: string) => (key === 'acme/web' ? 'Acme website' : null);
+  const facts =
+    (map: Record<string, { title: string; project: string | null } | null>) => async (id: string) =>
+      map[id] ?? null;
+  const tasksDir = () => join(dataDir, TIME_TASKS_DIR);
+
+  it('notes a project task on today, London time, and the day shows it with the project name', async () => {
+    const time = service({
+      fetch: fakeToolbox({}).fetchFn,
+      projectTitle: titles,
+      taskFacts: facts({ 'call-acme.md': FACTS }),
+    });
+    expect(await time.noteTask(NOTE)).toEqual({ noted: true });
+    const file = JSON.parse(readFileSync(join(tasksDir(), `${DAY}.json`), 'utf8'));
+    expect(file.records).toHaveLength(1);
+    expect((await time.day(DAY)).taskRecords).toEqual([
+      {
+        taskId: 'call-acme.md',
+        title: 'Call Acme',
+        project: 'acme/web',
+        projectLabel: 'Acme website',
+        how: 'opened',
+        at: NOW.toISOString(),
+      },
+    ]);
+  });
+
+  it('notes on the London day: 23:30 UTC in summer is the next day', async () => {
+    const summer = new Date('2026-07-01T23:30:00.000Z');
+    const time = service({
+      fetch: fakeToolbox({}).fetchFn,
+      now: () => summer,
+      taskFacts: facts({ 'call-acme.md': FACTS }),
+    });
+    expect(await time.noteTask(NOTE)).toEqual({ noted: true });
+    expect(readdirSync(tasksDir())).toEqual(['2026-07-02.json']);
+  });
+
+  it('answers noted: false, and notes nothing, for an unknown task, no project, or no or failing facts', async () => {
+    const cases: Array<Partial<TimeServiceDeps>> = [
+      { taskFacts: facts({}) },
+      { taskFacts: facts({ 'call-acme.md': { title: 'Call Acme', project: null } }) },
+      { taskFacts: facts({ 'call-acme.md': { title: 'Call Acme', project: 'personal/ian' } }) },
+      {},
+      {
+        taskFacts: async () => {
+          throw new Error('brain unreadable');
+        },
+      },
+    ];
+    for (const over of cases) {
+      const time = service({ fetch: fakeToolbox({}).fetchFn, ...over });
+      expect(await time.noteTask(NOTE)).toEqual({ noted: false });
+      expect((await time.day(DAY)).taskRecords).toEqual([]);
+    }
+    expect(existsSync(tasksDir())).toBe(false);
+  });
+
+  it('refuses a request that is not exactly a task note', async () => {
+    const time = service({ fetch: fakeToolbox({}).fetchFn, taskFacts: facts({ 'call-acme.md': FACTS }) });
+    const bad: unknown[] = [
+      null,
+      'call-acme.md',
+      [],
+      { taskId: 'call-acme.md' },
+      { ...NOTE, how: 'peeked' },
+      { ...NOTE, title: 'Planted' },
+      { ...NOTE, taskId: '../secrets.md' },
+      { ...NOTE, taskId: 'call-acme.txt' },
+      { ...NOTE, taskId: '.hidden.md' },
+      { ...NOTE, taskId: 'a/b.md' },
+      { ...NOTE, taskId: 5 },
+      { ...NOTE, taskId: `${'a'.repeat(TASK_RECORD_ID_MAX - 2)}.md` },
+    ];
+    for (const req of bad) {
+      await expect(time.noteTask(req as NoteTaskRequest)).rejects.toMatchObject({ code: 'bad-request' });
+    }
+    const longest = `${'a'.repeat(TASK_RECORD_ID_MAX - 3)}.md`;
+    const ok = service({ fetch: fakeToolbox({}).fetchFn, taskFacts: facts({ [longest]: FACTS }) });
+    expect(await ok.noteTask({ taskId: longest, how: 'created' })).toEqual({ noted: true });
+  });
+
+  it('time logged from the task takes its record off the day; deleting that time brings it back', async () => {
+    const time = service({ fetch: fakeToolbox({}).fetchFn, taskFacts: facts({ 'call-acme.md': FACTS }) });
+    await time.noteTask(NOTE);
+    const logged = await time.logTime({
+      date: DAY,
+      start: null,
+      minutes: 20,
+      description: 'Call',
+      workItemId: null,
+      project: 'acme/web',
+      taskId: 'call-acme.md',
+    });
+    expect(logged.day.taskRecords).toEqual([]);
+    const draft = JSON.parse(readFileSync(join(dataDir, TIME_DAYS_DIR, `${DAY}.json`), 'utf8')) as DayDraft;
+    expect(draft.entries.find((e) => e.id === logged.entryId)?.taskId).toBe('call-acme.md');
+    const after = await time.deleteEntry(DAY, logged.entryId, {});
+    expect(after.taskRecords.map((r) => r.taskId)).toEqual(['call-acme.md']);
+  });
+
+  it('removes a record from a day, safely repeated, and noting the task again brings it back', async () => {
+    let clock = NOW.getTime();
+    const time = service({
+      fetch: fakeToolbox({}).fetchFn,
+      now: () => new Date(clock),
+      taskFacts: facts({ 'call-acme.md': FACTS }),
+    });
+    await time.noteTask(NOTE);
+    const opened = await time.day(DAY);
+    expect(opened.taskRecords).toHaveLength(1);
+    const removed = await time.removeTaskRecord(DAY, { taskId: 'call-acme.md' });
+    expect(removed.taskRecords).toEqual([]);
+    // The rest of the day is answered as it was.
+    const { taskRecords: _a, ...rest } = removed;
+    const { taskRecords: _b, ...was } = opened;
+    expect(rest).toEqual(was);
+    expect((await time.removeTaskRecord(DAY, { taskId: 'call-acme.md' })).taskRecords).toEqual([]);
+    expect((await time.removeTaskRecord(DAY, { taskId: 'never-noted.md' })).taskRecords).toEqual([]);
+    clock += 30 * 60_000;
+    await time.noteTask(NOTE);
+    expect((await time.day(DAY)).taskRecords).toMatchObject([
+      { taskId: 'call-acme.md', at: new Date(clock).toISOString() },
+    ]);
+  });
+
+  it('refuses a remove for a day out of range or a request that is not one', async () => {
+    const time = service({ fetch: fakeToolbox({}).fetchFn });
+    await expect(time.removeTaskRecord('2026-11-29', { taskId: 'a.md' })).rejects.toMatchObject({
+      code: 'bad-request',
+    });
+    for (const req of [null, {}, { taskId: 5 }, { taskId: 'a.md', extra: 1 }]) {
+      await expect(time.removeTaskRecord(DAY, req as RemoveTaskRecordRequest)).rejects.toMatchObject({
+        code: 'bad-request',
+      });
+    }
+  });
+
+  it('records never change the totals, gaps, entries or whether Confirm can be pressed', async () => {
+    for (const connected of [true, false]) {
+      rmSync(dataDir, { recursive: true, force: true });
+      mkdirSync(dataDir, { recursive: true });
+      const time = service({
+        connected,
+        fetch: fakeToolbox({}).fetchFn,
+        taskFacts: facts({ 'call-acme.md': FACTS }),
+      });
+      const { taskRecords: none, ...before } = await time.day(DAY);
+      await time.noteTask(NOTE);
+      const { taskRecords: some, ...after } = await time.day(DAY);
+      expect(none).toEqual([]);
+      expect(some).toHaveLength(1);
+      expect(after).toEqual(before);
+    }
+  });
+
+  it('a records file that cannot be read never fails the day: it answers no records', async () => {
+    mkdirSync(join(dataDir, 'time'), { recursive: true });
+    // A file where the folder should be: every read and write of the records fails.
+    writeFileSync(join(dataDir, TIME_TASKS_DIR), 'not a folder');
+    const time = service({ fetch: fakeToolbox({}).fetchFn, taskFacts: facts({ 'call-acme.md': FACTS }) });
+    expect(await time.noteTask(NOTE)).toEqual({ noted: false });
+    const day = await time.day(DAY);
+    expect(day.entries).toHaveLength(1);
+    expect(day.taskRecords).toEqual([]);
+  });
+
+  it('a records file that is damaged is set aside, and the day answers no records', async () => {
+    mkdirSync(join(dataDir, TIME_TASKS_DIR), { recursive: true });
+    writeFileSync(join(dataDir, TIME_TASKS_DIR, `${DAY}.json`), '{ not json');
+    const time = service({ fetch: fakeToolbox({}).fetchFn });
+    expect((await time.day(DAY)).taskRecords).toEqual([]);
+    expect(readdirSync(join(dataDir, TIME_TASKS_DIR))[0]).toMatch(/\.bad-\d+$/);
+  });
+
+  it('deletes records files older than the earliest day My day offers when a task is noted', async () => {
+    const dir = join(dataDir, TIME_TASKS_DIR);
+    mkdirSync(dir, { recursive: true });
+    const { earliest } = await service({ fetch: fakeToolbox({}).fetchFn }).status();
+    const older = '2026-09-26';
+    expect(older < earliest).toBe(true);
+    for (const date of [older, earliest]) {
+      writeFileSync(join(dir, `${date}.json`), JSON.stringify({ version: 1, workDate: date, records: [] }));
+    }
+    const time = service({ fetch: fakeToolbox({}).fetchFn, taskFacts: facts({ 'call-acme.md': FACTS }) });
+    await time.noteTask(NOTE);
+    expect(readdirSync(dir).sort()).toEqual([`${earliest}.json`, `${DAY}.json`]);
   });
 });

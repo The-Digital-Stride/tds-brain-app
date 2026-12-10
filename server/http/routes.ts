@@ -3670,17 +3670,32 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: R
     const action = parseTodoAction(body);
     let moved: TodoList['moved'];
     let written: TodoList['written'];
+    const changer = await safe(ctx.brain.identity(), UNKNOWN_IDENTITY);
     try {
-      ({ moved, written } = await ctx.brain.changeTodo(
-        action,
-        await safe(ctx.brain.identity(), UNKNOWN_IDENTITY),
-      ));
+      ({ moved, written } = await ctx.brain.changeTodo(action, changer));
     } catch (err) {
       if (err instanceof TodoChangeError) throw new HttpError(statusFor(err.code), err.code, err.message);
       ctx.log('A task change failed unexpectedly.');
       throw new HttpError(500, 'internal', TODO_CHANGE_MESSAGES.internal);
     }
     ctx.log(`Changed a task (${action.kind}).`);
+    // Task records in My day (plan 2026-12-10, decision 6): a task an owner or scout adds in TDS scope is noted,
+    // best effort and never awaited, so My day can't slow or fail the add. `written` is absent when the new
+    // file couldn't be read back (an older script that names no file); nothing is noted then.
+    if (
+      action.kind === 'add' &&
+      written?.scope === 'tds' &&
+      ctx.time &&
+      (changer.role === 'owner' || changer.role === 'scout')
+    ) {
+      try {
+        ctx.time.noteTask({ taskId: written.id, how: 'created' }).catch(() => {
+          ctx.log('A new task could not be noted in My day.');
+        });
+      } catch {
+        ctx.log('A new task could not be noted in My day.');
+      }
+    }
     const list = await todos(ctx);
     // `written` names the task this change wrote when the list may not hold it (a new task, an Asked one).
     sendJson(res, 200, { ...list, ...(moved ? { moved } : {}), ...(written ? { written } : {}) });

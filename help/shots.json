@@ -340,7 +340,7 @@
         "target": ".myday-actions .btn[data-variant=\"primary\"]"
       }
     ],
-    "alt": "My day for Friday 27 November, with four entries from chats, the Totals by work item, and the Confirm day button."
+    "alt": "My day for Friday 27 November, with four entries from chats, one task with no time yet, the Totals by work item, and the Confirm day button."
   },
   {
     "id": "my-day-entry",
@@ -362,6 +362,22 @@
       }
     ],
     "alt": "An entry open in the panel, with the Work item set to Brightside Dental and the Sub-item field set to November SEO."
+  },
+  {
+    "id": "my-day-tasks",
+    "scene": "my-day-tasks",
+    "crop": "section[aria-labelledby=\"myday-tasks-h\"]",
+    "callouts": [
+      {
+        "n": 1,
+        "target": "section[aria-labelledby=\"myday-tasks-h\"] .myday-task .btn"
+      },
+      {
+        "n": 2,
+        "target": "section[aria-labelledby=\"myday-tasks-h\"] .myday-task .icon-btn"
+      }
+    ],
+    "alt": "The Tasks with no time yet card in My day, with one task, its project, when it was opened, and the Add time and Remove buttons."
   },
   {
     "id": "timer-bar",

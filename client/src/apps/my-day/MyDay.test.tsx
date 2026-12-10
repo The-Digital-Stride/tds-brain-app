@@ -16,6 +16,8 @@ const api = vi.hoisted(() => ({
   timeDeleteEntry: vi.fn(),
   timeConfirm: vi.fn(),
   timeSuggest: vi.fn(),
+  timeLog: vi.fn(),
+  timeRemoveTaskRecord: vi.fn(),
   timeTimer: vi.fn(),
   timeProjectLinks: vi.fn(),
   timeProjectItem: vi.fn(),
@@ -1405,5 +1407,185 @@ describe('Add to Toolbox (entry panel)', () => {
     render(screenUi());
     await screen.findByText('Timer work');
     expect(screen.getByText('New site')).toBeTruthy();
+  });
+});
+
+describe('Tasks with no time yet', () => {
+  const rec = (taskId: string, title: string, over: Record<string, unknown> = {}) => ({
+    taskId,
+    title,
+    project: 'acme/new-site',
+    projectLabel: 'Acme website',
+    how: 'opened' as const,
+    at: '2026-11-27T10:42:00Z',
+    ...over,
+  });
+  const two = () => [rec('a.md', 'Write the copy'), rec('b.md', 'Check the menu', { how: 'created' })];
+  const card = () => screen.getByRole('region', { name: /Tasks with no time yet/ });
+
+  it('shows nothing without records, and Entries counts only entries', async () => {
+    await shown();
+    expect(screen.queryByText('Tasks with no time yet')).toBeNull();
+  });
+
+  it('lists each task with its project, how and when, an Add time and a Remove button; Entries ignores them', async () => {
+    api.timeDay.mockResolvedValue(day({ taskRecords: two() }));
+    await shown();
+    const c = within(card());
+    expect(c.getByRole('heading', { name: 'Tasks with no time yet' })).toBeTruthy();
+    expect(c.getByText('2')).toBeTruthy();
+    expect(c.getByText('Write the copy')).toBeTruthy();
+    expect(c.getByText('Opened 10:42')).toBeTruthy();
+    expect(c.getByText('Added 10:42')).toBeTruthy();
+    expect(c.getAllByText('Acme website')).toHaveLength(2);
+    await waitFor(() => expect(c.getAllByRole('button', { name: /^Add time to / })).toHaveLength(2));
+    expect(c.getByRole('button', { name: /Remove Write the copy/ })).toBeTruthy();
+    const entries = screen.getByRole('region', { name: 'Entries' });
+    expect(within(entries).getByText('1')).toBeTruthy();
+    expect(within(entries).queryByText('Write the copy')).toBeNull();
+  });
+
+  it('has no Add time while Toolbox is not connected, but keeps the row and Remove', async () => {
+    api.timeStatus.mockResolvedValue(
+      status({ connection: { state: 'not-connected', pending: false } as never }),
+    );
+    api.timeDay.mockResolvedValue(day({ taskRecords: two() }));
+    render(screenUi());
+    await screen.findByText('Write the copy');
+    expect(screen.queryByRole('button', { name: /^Add time to / })).toBeNull();
+    expect(screen.getByRole('button', { name: /Remove Write the copy/ })).toBeTruthy();
+  });
+
+  it('opens the Log time form under the row on the day shown, one at a time, and Cancel returns focus', async () => {
+    api.timeDay.mockResolvedValue(day({ taskRecords: two() }));
+    await shown();
+    const first = await screen.findByRole('button', { name: 'Add time to Write the copy' });
+    fireEvent.click(first);
+    const form = await screen.findByRole('form', { name: /Log time/ });
+    expect((within(form).getByLabelText('Date') as HTMLInputElement).value).toBe('2026-11-27');
+    expect((within(form).getByLabelText('Description') as HTMLInputElement).value).toBe('Write the copy');
+    expect(first.closest('li')?.contains(form)).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Add time to Check the menu' }));
+    await waitFor(() => expect(screen.getAllByRole('form', { name: /Log time/ })).toHaveLength(1));
+    expect(
+      screen.getByRole('button', { name: 'Add time to Check the menu' }).closest('li')?.querySelector('form'),
+    ).toBeTruthy();
+    fireEvent.click(
+      within(screen.getByRole('form', { name: /Log time/ })).getByRole('button', { name: 'Cancel' }),
+    );
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add time to Check the menu' })),
+    );
+    expect(screen.queryByRole('form', { name: /Log time/ })).toBeNull();
+  });
+
+  it('after a save the line is announced once, the row goes, and focus lands on a real control', async () => {
+    api.timeDay.mockResolvedValue(day({ taskRecords: [rec('a.md', 'Write the copy')] }));
+    api.timeLog.mockResolvedValue({});
+    await shown();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add time to Write the copy' }));
+    const form = await screen.findByRole('form', { name: /Log time/ });
+    fireEvent.change(within(form).getByLabelText('Minutes'), { target: { value: '20' } });
+    api.timeDay.mockResolvedValue(day({ taskRecords: [] }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByText('Write the copy')).toBeNull());
+    expect(api.timeLog).toHaveBeenCalledWith(
+      expect.objectContaining({ date: '2026-11-27', minutes: 20, taskId: 'a.md', project: 'acme/new-site' }),
+    );
+    const said = screen.getAllByText(/^Added 20 minutes to My day for 27 November\.$/);
+    expect(said).toHaveLength(1);
+    expect(said[0]?.closest('[role="status"]')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-focus')).toBe('myday:add'));
+  });
+
+  it('Remove calls the route, the answer replaces the day, and focus goes to the next row', async () => {
+    api.timeDay.mockResolvedValue(day({ taskRecords: two() }));
+    api.timeRemoveTaskRecord.mockResolvedValue(
+      day({ taskRecords: [rec('b.md', 'Check the menu', { how: 'created' })] }),
+    );
+    await shown();
+    fireEvent.click(screen.getByRole('button', { name: /Remove Write the copy/ }));
+    await waitFor(() => expect(screen.queryByText('Write the copy')).toBeNull());
+    expect(api.timeRemoveTaskRecord).toHaveBeenCalledWith('2026-11-28', { taskId: 'a.md' });
+    const next = screen.getByRole('button', { name: 'Add time to Check the menu' });
+    await waitFor(() => expect(document.activeElement).toBe(next));
+  });
+
+  it('closes an open form when the day on show changes, even if the same task has a line there', async () => {
+    api.timeDay.mockResolvedValue(day({ taskRecords: [rec('a.md', 'Write the copy')] }));
+    await shown();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add time to Write the copy' }));
+    await screen.findByRole('form', { name: /Log time/ });
+    api.timeDay.mockResolvedValue(
+      day({ workDate: '2026-11-26', taskRecords: [rec('a.md', 'Write the copy')] }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Previous day' }));
+    await waitFor(() => expect(api.timeDay).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole('form', { name: /Log time/ })).toBeNull());
+    expect(screen.getByText('Write the copy')).toBeTruthy();
+  });
+
+  it('says how many tasks have no time yet in the summary beside Confirm day', async () => {
+    api.timeDay.mockResolvedValue(day({ taskRecords: two() }));
+    await shown();
+    expect(screen.getByText('2 tasks with no time yet')).toBeTruthy();
+    cleanup();
+    api.timeDay.mockResolvedValue(day({ taskRecords: [rec('a.md', 'Write the copy')] }));
+    await shown();
+    expect(screen.getByText('1 task with no time yet')).toBeTruthy();
+    cleanup();
+    api.timeDay.mockResolvedValue(day({ taskRecords: [] }));
+    await shown();
+    expect(screen.queryByText(/with no time yet$/)).toBeNull();
+  });
+
+  it('Remove says what happened and how to get the line back, once, in a status region', async () => {
+    api.timeDay.mockResolvedValue(day({ taskRecords: two() }));
+    api.timeRemoveTaskRecord.mockResolvedValue(
+      day({ taskRecords: [rec('b.md', 'Check the menu', { how: 'created' })] }),
+    );
+    await shown();
+    fireEvent.click(screen.getByRole('button', { name: /Remove Write the copy/ }));
+    const said = await screen.findAllByText(
+      'Removed Write the copy from this list. Open the task again to bring it back.',
+    );
+    expect(said).toHaveLength(1);
+    expect(said[0]?.closest('[role="status"]')).toBeTruthy();
+  });
+
+  it('says nothing was removed when Remove fails', async () => {
+    api.timeDay.mockResolvedValue(day({ taskRecords: [rec('a.md', 'Write the copy')] }));
+    api.timeRemoveTaskRecord.mockRejectedValueOnce(new Error('Not now.'));
+    await shown();
+    fireEvent.click(screen.getByRole('button', { name: /Remove Write the copy/ }));
+    await screen.findByText('Not now.');
+    expect(screen.queryByText(/^Removed Write the copy/)).toBeNull();
+  });
+
+  it('shows five rows, then the rest behind Show more', async () => {
+    const seven = Array.from({ length: 7 }, (_, i) => rec(`t${i}.md`, `Task number ${i + 1}`));
+    api.timeDay.mockResolvedValue(day({ taskRecords: seven }));
+    await shown();
+    const c = within(card());
+    expect(c.getByText('7')).toBeTruthy();
+    expect(c.getAllByRole('listitem')).toHaveLength(5);
+    expect(c.queryByText('Task number 6')).toBeNull();
+    fireEvent.click(c.getByRole('button', { name: 'Show 2 more tasks' }));
+    expect(c.getAllByRole('listitem')).toHaveLength(7);
+    expect(c.getByText('Task number 7')).toBeTruthy();
+  });
+
+  it('Remove on the last row puts focus on the card above, and a failure shows the usual notice', async () => {
+    api.timeDay.mockResolvedValue(day({ taskRecords: [rec('a.md', 'Write the copy')] }));
+    api.timeRemoveTaskRecord.mockRejectedValueOnce(new Error('Not now.'));
+    await shown();
+    const remove = screen.getByRole('button', { name: /Remove Write the copy/ });
+    fireEvent.click(remove);
+    await screen.findByText('Not now.');
+    expect(screen.getByText('Write the copy')).toBeTruthy();
+    api.timeRemoveTaskRecord.mockResolvedValueOnce(day({ taskRecords: [] }));
+    fireEvent.click(screen.getByRole('button', { name: /Remove Write the copy/ }));
+    await waitFor(() => expect(screen.queryByText('Write the copy')).toBeNull());
+    await waitFor(() => expect(document.activeElement?.getAttribute('data-focus')).toBe('myday:add'));
   });
 });

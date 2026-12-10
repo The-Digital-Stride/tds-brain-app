@@ -30,6 +30,8 @@ export interface TimeSpot {
   taskId?: string | null;
   /** The task's title or the project's name: the description and the timer's label. */
   title: string;
+  /** The day the form starts on (YYYY-MM-DD); today when absent. Not "changed" until the person moves it. */
+  date?: string;
 }
 
 function dayWords(date: string, today: string | null): string {
@@ -196,7 +198,8 @@ function Form({
   const [workItemId, setWorkItemId] = useState<string | null>(preset);
   const [picked, setPicked] = useState(false);
   const [remember, setRemember] = useState(true);
-  const [date, setDate] = useState(today);
+  const firstDate = spot.date ?? today;
+  const [date, setDate] = useState(firstDate);
   const [start, setStart] = useState('');
   const [minutes, setMinutes] = useState('');
   const [errors, setErrors] = useState<{ minutes?: string; start?: string; date?: string; label?: string }>(
@@ -223,7 +226,11 @@ function Form({
   }, []);
 
   const dirty =
-    description !== spot.title || workItemId !== preset || date !== today || start !== '' || minutes !== '';
+    description !== spot.title ||
+    workItemId !== preset ||
+    date !== firstDate ||
+    start !== '' ||
+    minutes !== '';
   useEffect(() => {
     onDirty?.(dirty);
     return () => onDirty?.(false);

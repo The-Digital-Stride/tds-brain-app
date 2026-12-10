@@ -444,7 +444,8 @@ export function createTimer(deps: TimerDeps): TimerService {
           return null;
         }
         const entries = result.draft.entries.map((e) =>
-          e.id === id && t.taskId !== null ? { ...e, source: 'cortex-task' as const } : e,
+          // The entry keeps its task (plan 2026-12-10-task-records-in-my-day, decision 7).
+          e.id === id && t.taskId !== null ? { ...e, source: 'cortex-task' as const, taskId: t.taskId } : e,
         );
         return { ...result.draft, entries };
       });

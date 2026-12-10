@@ -337,6 +337,20 @@ describe('the timer: stop', () => {
     expect(liveEntries('2026-11-28')[0]?.source).toBe('cortex-task');
   });
 
+  // Plan 2026-12-10-task-records-in-my-day, decision 7.
+  it('keeps the task a timer was started from on its entry, and none for a timer with no task', async () => {
+    const time = service();
+    await time.startTimer({ ...START, taskId: 'call-acme.md' });
+    await ride(time, 10);
+    await time.stopTimer();
+    expect(liveEntries('2026-11-28')[0]?.taskId).toBe('call-acme.md');
+    await time.startTimer(START);
+    await ride(time, 10);
+    await time.stopTimer();
+    expect(liveEntries('2026-11-28')[1]?.source).toBe('manual');
+    expect(liveEntries('2026-11-28')[1]?.taskId ?? null).toBeNull();
+  });
+
   it('is safe to repeat: a second stop answers idle and adds nothing', async () => {
     const time = service();
     await time.startTimer({ ...START });
@@ -1054,6 +1068,16 @@ describe('Log time', () => {
       source: 'cortex-task',
       values: { startAt: null },
     });
+  });
+
+  // Plan 2026-12-10-task-records-in-my-day, decision 7.
+  it('keeps the task on the saved entry, and none when logged with no task', async () => {
+    const time = service();
+    const fromTask = await time.logTime({ ...LOG, taskId: 'call-acme.md' });
+    const plain = await time.logTime({ ...LOG });
+    const saved = liveEntries('2026-11-28');
+    expect(saved.find((e) => e.id === fromTask.entryId)?.taskId).toBe('call-acme.md');
+    expect(saved.find((e) => e.id === plain.entryId)?.taskId ?? null).toBeNull();
   });
 
   it('remembers the project, not the monthly task, and not at all with remember false or no project', async () => {

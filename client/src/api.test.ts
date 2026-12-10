@@ -534,3 +534,51 @@ describe('api.timeProjectItem', () => {
     expect(decision).toEqual({ action: 'allow' });
   });
 });
+
+describe('task records (My day)', () => {
+  async function allowed(url: string, init: RequestInit) {
+    const { checkRequest, cookieValueFor } = await import('../../server/http/security.ts');
+    const { sessionCookieName } = await import('../../shared/contract.ts');
+    const port = 3877;
+    const token = 'launch-token';
+    const sent = Object.fromEntries(
+      Object.entries(init.headers as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]),
+    );
+    return checkRequest(
+      {
+        method: 'POST',
+        path: url,
+        headers: {
+          host: `127.0.0.1:${port}`,
+          origin: `http://127.0.0.1:${port}`,
+          'sec-fetch-site': 'same-origin',
+          cookie: `${sessionCookieName(port)}=${cookieValueFor(token)}`,
+          ...sent,
+        },
+      },
+      { port, launchToken: token },
+    );
+  }
+
+  it('timeNoteTask posts the task and how, and passes the server request check', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ noted: true })));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(api.timeNoteTask({ taskId: 'a.md', how: 'opened' })).resolves.toEqual({ noted: true });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/time/task-records');
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe(JSON.stringify({ taskId: 'a.md', how: 'opened' }));
+    expect(await allowed(url, init)).toEqual({ action: 'allow' });
+  });
+
+  it('timeRemoveTaskRecord posts the task to the day, and passes the server request check', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetchMock);
+    await api.timeRemoveTaskRecord('2026-12-10', { taskId: 'a.md' });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/time/day/2026-12-10/task-records/remove');
+    expect(init.method).toBe('POST');
+    expect(init.body).toBe(JSON.stringify({ taskId: 'a.md' }));
+    expect(await allowed(url, init)).toEqual({ action: 'allow' });
+  });
+});

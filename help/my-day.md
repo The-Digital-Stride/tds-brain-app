@@ -30,7 +30,7 @@ My day shows one day of your time. TDS Cortex builds it from when you were chatt
 1. Open **My day** from the rail. It opens on today.
 2. Use the arrows or **Today** to move between days, back about two months.
 3. Press an entry to change its description, work item, start time, minutes or billable setting. Press **Save**.
-   Pick the work item, then a sub-item if needed. No work item for the project yet? Press **Add to Toolbox** under it.
+   Pick the work item, then a sub-item if needed. No work item for the project yet? Press **Add to Toolbox** under it. Restricted projects can't be added.
 4. Press **Add an entry** for time Cortex missed. Press **Refresh** to re-read your chats.
 5. If a strip says **Connect to Toolbox**, press it, then press Allow in Toolbox.
 6. Press **Start timer** to time your work. See [Log time and the timer](help:log-time).

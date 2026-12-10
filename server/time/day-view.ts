@@ -171,16 +171,20 @@ export function dayView(
     // The entry's Cortex project (contract part 3): never a personal one.
     const project = e.place?.project && !e.place.project.startsWith('personal/') ? e.place.project : null;
     // "Add to Toolbox" fails closed: it needs the restricted check, the list, this Mac's links and the connection.
-    const projectAddable =
+    const addWanted =
       project !== null &&
       v.workItemId === null &&
       opts.connected &&
       known &&
-      opts.restricted !== undefined &&
-      !restricted &&
       opts.projectLinks !== undefined &&
       !Object.hasOwn(opts.projectLinks, project) &&
       !workItems.some((w) => w.cortexKey === project);
+    const projectAddable = addWanted && opts.restricted !== undefined && !restricted;
+    // The reason, for the screen: only when it is the entry's own project that the restricted check stopped.
+    const projectAddBlocked =
+      addWanted && !projectAddable && e.place !== null && opts.restricted?.(e.place) === true
+        ? ('restricted' as const)
+        : null;
     return {
       id: e.id,
       source: e.source,
@@ -199,6 +203,7 @@ export function dayView(
       placeLabel,
       project,
       projectAddable,
+      projectAddBlocked,
       workItemClosed: closed,
       problems,
     };

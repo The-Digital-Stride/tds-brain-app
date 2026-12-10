@@ -379,6 +379,34 @@ describe('dayView: project and projectAddable', () => {
     expect(view(open(), noCheck)?.projectAddable).toBe(false);
   });
 
+  it('says restricted is why, only when nothing else would stop Add', () => {
+    const blocked = { ...addOpts, restricted: () => true };
+    expect(view(open(), blocked)).toMatchObject({ projectAddable: false, projectAddBlocked: 'restricted' });
+    // Addable, or no check to go by: no reason is given.
+    expect(view(open())?.projectAddBlocked).toBeNull();
+    const { restricted: _r, ...noCheck } = addOpts;
+    expect(view(open(), noCheck)?.projectAddBlocked).toBeNull();
+    // Something else stops it as well: the screen says nothing, as before.
+    expect(view(open({ values: values({ workItemId: WEB }) }), blocked)?.projectAddBlocked).toBeNull();
+    expect(view(open(), { ...blocked, projectLinks: { 'beta/app': WEB } })?.projectAddBlocked).toBeNull();
+    const keyed = [...ITEMS, { ...(ITEMS[0] as WireWorkItem), id: CLOSED, cortexKey: 'beta/app' }];
+    expect(view(open(), blocked, keyed)?.projectAddBlocked).toBeNull();
+    expect(view(open(), { ...blocked, connected: false })?.projectAddBlocked).toBeNull();
+    expect(view(open(), { ...blocked, workItemsKnown: false })?.projectAddBlocked).toBeNull();
+    expect(view(open({ place: null }), blocked)?.projectAddBlocked).toBeNull();
+  });
+
+  it("gives no reason when it is another place that is restricted, or the place can't be told", () => {
+    // The chat has since moved to a restricted project; the entry's own project is open.
+    const moved = {
+      ...addOpts,
+      restricted: (p: { project: string | null }) => p.project === 'acme/web',
+      placeNow: () => ({ client: 'acme', project: 'acme/web' }),
+    };
+    expect(view(open(), moved)).toMatchObject({ projectAddable: false, projectAddBlocked: null });
+    expect(view(open(), { ...addOpts, placeNow: () => undefined })?.projectAddBlocked).toBeNull();
+  });
+
   it('not addable when the entry has a work item, an item has the key, or this Mac remembers one', () => {
     expect(view(open({ values: values({ workItemId: WEB }) }))?.projectAddable).toBe(false);
     const keyed = [...ITEMS, { ...(ITEMS[0] as WireWorkItem), id: CLOSED, cortexKey: 'beta/app' }];

@@ -141,6 +141,7 @@ function entryView(id: string, e: DemoEntry, confirmed: boolean, projectAddable:
     placeLabel: place,
     project: project?.startsWith('personal/') ? null : project,
     projectAddable,
+    projectAddBlocked: null,
     workItemClosed: false,
     problems: [],
   };

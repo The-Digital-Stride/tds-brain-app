@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type DayDraft, TIME_DAYS_DIR } from '../../shared/time-contract.ts';
+import { type DayDraft, type DraftEntry, TIME_DAYS_DIR } from '../../shared/time-contract.ts';
 import {
   createDayStore,
   emptyDraft,
@@ -110,6 +110,20 @@ describe('parseDraft', () => {
   it('accepts what emptyDraft and sample make', () => {
     expect(parseDraft(JSON.parse(JSON.stringify(sample())), '2026-11-20')).toEqual(sample());
   });
+  // Plan 2026-12-10-task-records-in-my-day, decision 7: an entry keeps its task, and older drafts still read.
+  it('reads entries with and without the task they were timed from', () => {
+    const base = sample();
+    const withTask = { ...base, entries: [{ ...(base.entries[0] as DraftEntry), taskId: 'call-acme.md' }] };
+    const nullTask = { ...base, entries: [{ ...(base.entries[0] as DraftEntry), taskId: null }] };
+    expect(parseDraft(JSON.parse(JSON.stringify(withTask)), '2026-11-20')).toEqual(withTask);
+    expect(parseDraft(JSON.parse(JSON.stringify(nullTask)), '2026-11-20')).toEqual(nullTask);
+    expect(parseDraft(JSON.parse(JSON.stringify(base)), '2026-11-20')).toEqual(base);
+    for (const taskId of [5, true, {}, ['a.md']]) {
+      const bad = { ...base, entries: [{ ...(base.entries[0] as DraftEntry), taskId }] };
+      expect(parseDraft(bad, '2026-11-20')).toBeNull();
+    }
+  });
+
   it('refuses a draft for another date or with a broken entry', () => {
     expect(parseDraft(sample('2026-11-19'), '2026-11-20')).toBeNull();
     const bad = sample() as unknown as { entries: Array<{ values: { minutes: unknown } }> };

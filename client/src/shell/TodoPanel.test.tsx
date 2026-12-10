@@ -18,7 +18,7 @@ import type { ShellApi } from './contract.ts';
 // The real shell (its reducer, its guard for unsaved changes, its keys) with the real drawer and panel. Only the
 // store, the editor and the converter are stand-ins: the editor and converter need a real browser.
 const store = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
-const apiMock = vi.hoisted(() => ({ todoHistory: vi.fn() }));
+const apiMock = vi.hoisted(() => ({ todoHistory: vi.fn(), timeNoteTask: vi.fn() }));
 vi.mock('../api.ts', () => ({ api: apiMock }));
 vi.mock('../store.tsx', () => ({
   useStore: () => store.current,
@@ -2073,6 +2073,85 @@ describe('Log time and Start timer in the panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Previous task' }));
     expect(heading()).toBe(titleOf(order[0]));
     expect(screen.queryByRole('form', { name: /Log time/ })).toBeNull();
+  });
+});
+
+// Task records plan 2026-12-10, decision 6: an open project task on show for 3 seconds is noted as opened.
+describe('noting an opened task for My day', () => {
+  const setRole = (role: string) => {
+    const s = store.current as { boot: { identity: Record<string, unknown> } };
+    s.boot = { ...s.boot, identity: { ...s.boot.identity, role } };
+  };
+  beforeEach(() => {
+    apiMock.timeNoteTask.mockReset();
+    apiMock.timeNoteTask.mockResolvedValue({ noted: true });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => vi.useRealTimers());
+  const wait = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+
+  it('posts once for a team project task a scout has had on show for 3 seconds', async () => {
+    setStore('on', three());
+    mount();
+    await open('First');
+    await wait(2900);
+    expect(apiMock.timeNoteTask).not.toHaveBeenCalled();
+    await wait(200);
+    expect(apiMock.timeNoteTask).toHaveBeenCalledTimes(1);
+    expect(apiMock.timeNoteTask).toHaveBeenCalledWith({ taskId: 'a.md', how: 'opened' });
+    await wait(10_000);
+    expect(apiMock.timeNoteTask).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts edit mode too', async () => {
+    setStore('on', three());
+    mount();
+    await open('First');
+    edit();
+    await wait(3100);
+    expect(apiMock.timeNoteTask).toHaveBeenCalledTimes(1);
+  });
+
+  it('posts nothing when the person moves to another task before 3 seconds', async () => {
+    setStore('on', three());
+    mount();
+    await open('First');
+    await wait(2000);
+    fireEvent.click(screen.getByRole('button', { name: 'Next task' }));
+    await wait(2000);
+    expect(apiMock.timeNoteTask).not.toHaveBeenCalled();
+    await wait(1100);
+    expect(apiMock.timeNoteTask).toHaveBeenCalledTimes(1);
+    expect(apiMock.timeNoteTask.mock.calls[0]?.[0]).not.toEqual({ taskId: 'a.md', how: 'opened' });
+  });
+
+  it('posts nothing for anyone who is not an owner or scout', async () => {
+    setStore('on', three());
+    setRole('team');
+    mount();
+    await open('First');
+    await wait(5000);
+    expect(apiMock.timeNoteTask).not.toHaveBeenCalled();
+  });
+
+  it('posts nothing for a personal task', async () => {
+    setStore('on', [todo('p.md', 'Mine only', { scope: 'personal', key: 'personal/p.md' })]);
+    mount();
+    await open('Mine only');
+    await wait(5000);
+    expect(apiMock.timeNoteTask).not.toHaveBeenCalled();
+  });
+
+  it('posts nothing for the add form', async () => {
+    setStore('on', three());
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a task' }));
+    await screen.findByRole('form', { name: 'Add a task' });
+    await wait(5000);
+    expect(apiMock.timeNoteTask).not.toHaveBeenCalled();
   });
 });
 

@@ -138,10 +138,13 @@ import {
   type EntryPatchRequest,
   type LogTimeAnswer,
   type LogTimeRequest,
+  type NoteTaskAnswer,
+  type NoteTaskRequest,
   type ProjectItemAnswer,
   type ProjectItemRequest,
   type ProjectLinkRequest,
   type ProjectLinksAnswer,
+  type RemoveTaskRecordRequest,
   type SuggestAnswer,
   TIME_ROUTES,
   type TimerAnswer,
@@ -543,6 +546,10 @@ export const api = {
   timeTimerResume: () => request<TimerState>('POST', TIME_ROUTES.timerResume, {}),
   timeTimerAnswer: (req: TimerAnswerRequest) => request<TimerAnswer>('POST', TIME_ROUTES.timerAnswer, req),
   timeLog: (req: LogTimeRequest) => request<LogTimeAnswer>('POST', TIME_ROUTES.log, req),
+  // Task records in My day (plan 2026-12-10-task-records-in-my-day): a prompt to add time, never time itself.
+  timeNoteTask: (req: NoteTaskRequest) => request<NoteTaskAnswer>('POST', TIME_ROUTES.taskRecords, req),
+  timeRemoveTaskRecord: (date: string, req: RemoveTaskRecordRequest) =>
+    request<DayView>('POST', TIME_ROUTES.taskRecordRemove(date), req),
   timeProjectLinks: () => request<ProjectLinksAnswer>('GET', TIME_ROUTES.projectLinks),
   timeProjectItem: (req: ProjectItemRequest) =>
     request<ProjectItemAnswer>('POST', TIME_ROUTES.projectItem, req),

@@ -5,6 +5,7 @@ import type {
   DayStatus,
   DayView,
   EntrySource,
+  TaskRecordView,
 } from '../../../../shared/time-contract.ts';
 
 /** The Toolbox day is a Europe/London day (plan 2026-11-28-time-my-day), so every clock time here is London time. */
@@ -237,3 +238,23 @@ export const SUGGESTING = 'Suggesting…';
 export const USE_SUGGESTION = 'Use this';
 export const suggestionWords = (s: string): string => `Suggestion: ${s}`;
 export const SUGGESTION_ADDED = 'Suggestion added to Description. Check it, then save.';
+
+/** Tasks the person opened or added that day and has put no time on (plan 2026-12-10-task-records-in-my-day). */
+export const TASKS_NO_TIME_HEADING = 'Tasks with no time yet';
+export const ADD_TIME = 'Add time';
+export const addTimeLabel = (title: string): string => `Add time to ${title}`;
+export const removeTaskLabel = (title: string): string => `Remove ${title} from this list`;
+export const TASK_REMOVE_TIP = 'Remove from this list';
+export const TASK_NOUN = { one: 'task', many: 'tasks' } as const;
+/** The header summary's part, so the list is seen before Confirm day even when it is below the fold. */
+export const tasksNoTimeWords = (n: number): string => `${n} ${n === 1 ? 'task' : 'tasks'} with no time yet`;
+/** Said once a line has been removed; it also says how to get it back. */
+export const taskRemovedWords = (title: string): string =>
+  `Removed ${title} from this list. Open the task again to bring it back.`;
+
+/** "Acme website · Opened 10:42": the project (when the brain still lists it), then how and when it got here. */
+export function taskRecordMeta(r: TaskRecordView): string[] {
+  const clock = londonClock(r.at);
+  const how = r.how === 'created' ? 'Added' : 'Opened';
+  return [r.projectLabel, clock ? `${how} ${clock}` : how].filter((m): m is string => m !== null && m !== '');
+}

@@ -229,6 +229,8 @@ export const myDay = {
   addEntry: (req: AddEntryRequest) => myDay.change((d) => api.timeAddEntry(d, req)),
   saveEntry: (id: string, req: EntryPatchRequest) => myDay.change((d) => api.timeChangeEntry(d, id, req)),
   deleteEntry: (id: string, asPrivate: boolean) => myDay.change((d) => api.timeDeleteEntry(d, id, asPrivate)),
+  /** Takes a task's line off the day ("Tasks with no time yet"). The answer is the whole day. */
+  removeTaskRecord: (taskId: string) => myDay.change((d) => api.timeRemoveTaskRecord(d, { taskId })),
 
   /**
    * "Suggest from chat" (plan decision 33): Claude's one-line suggestion for an entry, or the plain reason

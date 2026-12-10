@@ -154,7 +154,9 @@ function isEntry(v: unknown): v is DraftEntry {
     isBool(v.missing) &&
     isBool(v.fromToolbox) &&
     (v.confirmed === null || isValues(v.confirmed)) &&
-    isBool(v.deleted)
+    isBool(v.deleted) &&
+    // Absent in drafts saved before entries kept their task (plan 2026-12-10-task-records-in-my-day).
+    (v.taskId === undefined || isStrOrNull(v.taskId))
   );
 }
 

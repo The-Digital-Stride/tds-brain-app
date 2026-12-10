@@ -11,6 +11,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   type AskedTodoList,
   type DoneTodoList,
+  type Identity,
   type LibraryAllResponse,
   type LibraryListing,
   type LibraryRecentResponse,
@@ -429,7 +430,7 @@ process.stdin.on('end', () => {
 
   async function send(
     brain: RouteContext['brain'],
-    opts: { body?: unknown; directWrites?: boolean; method?: string; path?: string } = {},
+    opts: { body?: unknown; directWrites?: boolean; method?: string; path?: string; time?: unknown } = {},
   ) {
     const raw = opts.body === undefined ? [] : [Buffer.from(JSON.stringify(opts.body))];
     const req = Object.assign(Readable.from(raw), { method: opts.method ?? 'POST', headers: {} });
@@ -447,6 +448,7 @@ process.stdin.on('end', () => {
     const ctx = {
       brain,
       store: { get: async () => ({ directWrites: opts.directWrites ?? true }) },
+      ...(opts.time ? { time: opts.time } : {}),
       log: (line: string) => logs.push(line),
     };
     await handleApi(
@@ -493,6 +495,82 @@ process.stdin.on('end', () => {
     const due = await send(plain.brain, { body: { kind: 'due', id: MINE, due: null } });
     expect(due.json.written).toBeUndefined();
     expect(due.json.moved).toBeUndefined();
+  });
+
+  describe('task records in My day (plan 2026-12-10-task-records-in-my-day, decision 6)', () => {
+    const ADD = { kind: 'add', title: 'For Alex', due: null, assignee: 'alex-sample' };
+    const noting = (impl: (req: unknown) => Promise<unknown> = async () => ({ noted: true })) => {
+      const noted: unknown[] = [];
+      const time = {
+        noteTask: (req: unknown) => {
+          noted.push(req);
+          return impl(req);
+        },
+      };
+      return { noted, time };
+    };
+    const as = (brain: RouteContext['brain'], role: string): RouteContext['brain'] => ({
+      ...brain,
+      identity: async () => ({ ...(await brain.identity()), role }) as Identity,
+    });
+
+    it('notes the new task as created when a scout adds it in TDS scope', async () => {
+      const { brain } = makeBrain({ reply: { out: `{"ok":true,"file":"${MINE}"}` } });
+      const { noted, time } = noting();
+      const { status } = await send(brain, { body: ADD, time });
+      expect(status).toBe(200);
+      expect(noted).toEqual([{ taskId: MINE, how: 'created' }]);
+    });
+
+    it('notes nothing for a team member, another kind of change, or a build with no My day', async () => {
+      const made = makeBrain({ reply: { out: `{"ok":true,"file":"${MINE}"}` } });
+      const team = noting();
+      // A team member is refused by the task skill itself; either way nothing is noted.
+      await send(as(made.brain, 'team'), { body: ADD, time: team.time });
+      const due = noting();
+      await send(made.brain, { body: { kind: 'due', id: MINE, due: null }, time: due.time });
+      expect(team.noted).toEqual([]);
+      expect(due.noted).toEqual([]);
+      expect((await send(made.brain, { body: ADD })).status).toBe(200);
+    });
+
+    it('notes nothing for a personal add', async () => {
+      const PID = '20261110-dentist.md';
+      const made = makeBrain({ caps: ['handover', 'scope'], reply: { out: `{"ok":true,"file":"${PID}"}` } });
+      mkdirSync(join(made.root, 'personal', 'todo'), { recursive: true });
+      writeFileSync(
+        join(made.root, 'personal', 'todo', PID),
+        '---\ntitle: Book dentist\nassignee: sam-example\n---\n',
+      );
+      const { noted, time } = noting();
+      const { status, json } = await send(made.brain, {
+        body: { kind: 'add', title: 'Book dentist', due: null, assignee: 'sam-example', scope: 'personal' },
+        time,
+      });
+      expect(status).toBe(200);
+      expect((json.written as { scope: string }).scope).toBe('personal');
+      expect(noted).toEqual([]);
+    });
+
+    it('never fails or delays the add when noting throws or is refused', async () => {
+      const made = makeBrain({ reply: { out: `{"ok":true,"file":"${MINE}"}` } });
+      const refused = noting(async () => {
+        throw new Error('disk full');
+      });
+      const a = await send(made.brain, { body: ADD, time: refused.time });
+      expect(a.status).toBe(200);
+      expect(refused.noted).toHaveLength(1);
+      await new Promise((r) => setTimeout(r, 0));
+      const sync = {
+        noteTask: () => {
+          throw new Error('broken');
+        },
+      };
+      expect((await send(made.brain, { body: ADD, time: sync })).status).toBe(200);
+      // Never waited for: a note that never answers still lets the add finish.
+      const never = noting(() => new Promise(() => {}));
+      expect((await send(made.brain, { body: ADD, time: never.time })).status).toBe(200);
+    });
   });
 
   it('passes the assign block refusal on with its note unchanged (restricted projects)', async () => {

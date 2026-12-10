@@ -4,10 +4,10 @@ import { Icon } from '../../shell/Icon.tsx';
 import { useShell } from '../../shell/ShellProvider.tsx';
 import { CONNECTION_STRIP_ID } from '../../time/ConnectionStrip.tsx';
 import { LogTimeForm, TimeButtons } from '../../time/LogTime.tsx';
-import { time } from '../../time/store.ts';
 import { Duration } from './Duration.tsx';
 import { EntryRow, workItemName } from './EntryRow.tsx';
 import { myDay, useMyDay } from './store.ts';
+import { TaskLogged, TaskRecords } from './TaskRecords.tsx';
 import {
   addDays,
   CONNECTED_WORDS,
@@ -19,6 +19,7 @@ import {
   needWords,
   STATUS_TONE,
   STATUS_WORDS,
+  tasksNoTimeWords,
 } from './words.ts';
 import { rollUpTotals, staleText } from './workItems.ts';
 
@@ -78,7 +79,7 @@ function Totals({
 }) {
   if (day.totals.length === 0) return null;
   return (
-    <section className="card" aria-labelledby="myday-totals-h">
+    <section className="card myday-totals-card" aria-labelledby="myday-totals-h">
       <div className="card-head">
         <h3 id="myday-totals-h">Totals by work item</h3>
       </div>
@@ -303,6 +304,14 @@ export function MyDaySheet() {
                 <span className="myday-sum">{needWords(needing, day.entries.length)}</span>
               </>
             ) : null}
+            {(day.taskRecords?.length ?? 0) > 0 ? (
+              <>
+                <span className="myday-sep" aria-hidden="true">
+                  {' · '}
+                </span>
+                <span className="myday-sum">{tasksNoTimeWords(day.taskRecords.length)}</span>
+              </>
+            ) : null}
             {status.connection.state === 'connected' ? (
               <>
                 <span className="myday-sep" aria-hidden="true">
@@ -373,6 +382,7 @@ export function MyDaySheet() {
           </p>
         ) : null}
       </div>
+      <TaskLogged />
       {day?.dayProblems.map((p) => (
         <p className="notice" data-shape="box" data-level="warn" key={p}>
           {p}
@@ -453,6 +463,8 @@ export function MyDaySheet() {
               </ul>
             )}
           </section>
+          {/* Keyed by the day: a form left open must never carry one day's date onto another day's line. */}
+          <TaskRecords key={day.workDate} records={day.taskRecords ?? []} workDate={day.workDate} />
           <Totals
             day={day}
             items={s.workItems}

@@ -36,6 +36,7 @@ import { useProjects } from '../state/projects.ts';
 import { isUrgent } from '../state/todo-filter.ts';
 import type { StagedTodoFiles as StagedFiles } from '../state/todo-staged-files.ts';
 import { type ChangeTodosResult, useStore } from '../store.tsx';
+import { useNoteTaskOpened } from '../time/task-records.ts';
 import { isFaithful, setTask } from '../todo-doc/index.ts';
 import { Confirm } from './Confirm.tsx';
 import type { TodoPanelMode } from './contract.ts';
@@ -208,6 +209,17 @@ export default function TodoPanel(props: TodoPanelProps) {
   // kept from an earlier try can never go out in place of what the person typed last (browser check: it did).
   // Kept by task so editing (or a held change) doesn't lose it.
   const key = todo?.key ?? asked?.key ?? done?.key ?? teamTodo?.key ?? '';
+  // An open project task on show for a few seconds becomes a line in My day (owners and scouts; read or edit).
+  // A finished task, a personal one and the add form note nothing.
+  useNoteTaskOpened(
+    todo !== null && todo.scope === 'tds'
+      ? todo.id
+      : asked !== null && asked.state === 'waiting'
+        ? asked.id
+        : teamTodo !== null
+          ? teamTodo.id
+          : null,
+  );
   const ownDrafts = useTypedDrafts();
   const typedStore = props.typedDrafts ?? ownDrafts;
   const here = typedStore.get(key);

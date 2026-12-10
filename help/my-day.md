@@ -6,9 +6,9 @@ order: 5
 summary: Check the day Cortex built from your chats, fix it, and send it to Toolbox.
 benefit: Your time is recorded in minutes, not guessed at the end of the week.
 roles: [owner, scout]
-related: [log-time, settings, projects, sharing-with-your-team]
+related: [my-day-tasks, log-time, settings, projects, sharing-with-your-team]
 since: 0.99.0
-reviewed: 2026-12-09
+reviewed: 2026-12-10
 ---
 
 Only owners and scouts can use this. Ask one if you need it.
@@ -17,7 +17,7 @@ Only owners and scouts can use this. Ask one if you need it.
 
 My day shows one day of your time. TDS Cortex builds it from when you were chatting with Claude, and which client each chat was for. You correct it, then send it to TDS Toolbox.
 
-![My day for Friday 27 November, with four entries from chats, the Totals by work item, and the Confirm day button.](images/my-day.webp)
+![My day for Friday 27 November, with four entries from chats, one task with no time yet, the Totals by work item, and the Confirm day button.](images/my-day.webp)
 
 ## Why it helps
 

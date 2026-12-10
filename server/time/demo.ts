@@ -11,9 +11,11 @@ import type {
   EntryPatchRequest,
   EntryValues,
   LogTimeRequest,
+  NoteTaskAnswer,
   ProjectItemAnswer,
   ProjectItemRequest,
   ProjectLinksAnswer,
+  TaskRecordView,
   TimerAnswer,
   TimerState,
   TimeService,
@@ -66,6 +68,19 @@ interface Sample {
   project?: string;
 }
 
+/**
+ * The demo day's one made-up task record (plan 2026-12-10-task-records-in-my-day, decision 13): a task in the demo
+ * project, opened this morning, with no time yet. Giving it time (Log time or the timer) takes it off.
+ */
+export const DEMO_TASK_ID = '20261127-check-the-boiler-quote.md';
+const DEMO_TASK_RECORD: Omit<TaskRecordView, 'projectLabel'> = {
+  taskId: DEMO_TASK_ID,
+  title: 'Check the boiler quote figures',
+  project: DEMO_ADDABLE_PROJECT,
+  how: 'opened',
+  at: '2026-11-27T10:42:00.000Z',
+};
+
 const SAMPLES: Sample[] = [
   {
     id: '6f1d2a10-0001-4a00-8000-000000000001',
@@ -111,6 +126,8 @@ interface DemoEntry {
   place: string | null;
   /** The entry's Cortex project, for a timer or Log time entry; null for a chat entry or none. */
   project: string | null;
+  /** The Cortex task the time was logged or timed from, else null. */
+  taskId?: string | null;
 }
 
 const error = (code: TimeServiceError['code'], message: string): TimeServiceError => ({ code, message });
@@ -150,6 +167,7 @@ function entryView(id: string, e: DemoEntry, confirmed: boolean, projectAddable:
 export function createDemoTime(): TimeService {
   const entries = new Map<string, DemoEntry>();
   let confirmed = false;
+  let recordRemoved = false;
   // This demo's own copy: "Add to Toolbox" adds to it, never to DEMO_WORK_ITEMS.
   let workItems: WireWorkItem[] = [...DEMO_WORK_ITEMS];
   const keyedItem = (project: string) =>
@@ -172,6 +190,7 @@ export function createDemoTime(): TimeService {
       });
     }
     confirmed = false;
+    recordRemoved = false;
   };
   seed();
 
@@ -208,6 +227,11 @@ export function createDemoTime(): TimeService {
       const minutes = Math.round((Date.parse(next.values.startAt) - Date.parse(prev.endAt)) / 60_000);
       if (minutes > 15) gaps.push({ startAt: prev.endAt, minutes });
     }
+    // The record shows until it is removed or an entry on its task is on the day (deleting that entry brings it back).
+    const recordShown =
+      workDate === DEMO_TODAY &&
+      !recordRemoved &&
+      ![...entries.values()].some((e) => e.taskId === DEMO_TASK_ID);
     return {
       workDate,
       status: confirmed ? 'confirmed' : 'not-confirmed',
@@ -220,6 +244,9 @@ export function createDemoTime(): TimeService {
       confirmBlocked: null,
       captureNotes: [],
       privateAllowed: !confirmed,
+      taskRecords: recordShown
+        ? [{ ...DEMO_TASK_RECORD, projectLabel: labelOf(DEMO_TASK_RECORD.project) }]
+        : [],
     };
   };
 
@@ -350,6 +377,7 @@ export function createDemoTime(): TimeService {
         },
         place: labelOf(timer.project),
         project: timer.project,
+        taskId: timer.taskId,
       });
       confirmed = false;
       timer = null;
@@ -369,6 +397,7 @@ export function createDemoTime(): TimeService {
           },
           place: labelOf(req.project),
           project: req.project ?? null,
+          taskId: req.taskId ?? null,
         });
         confirmed = false;
       }
@@ -416,6 +445,12 @@ export function createDemoTime(): TimeService {
     confirm: async (workDate): Promise<ConfirmAnswer> => {
       confirmed = true;
       return { outcome: 'confirmed', day: view(workDate), repeated: false };
+    },
+    // Nothing is read from a brain here, so nothing new is ever noted; the one record is made up.
+    noteTask: async (): Promise<NoteTaskAnswer> => ({ noted: false }),
+    removeTaskRecord: async (workDate, req) => {
+      if (workDate === DEMO_TODAY && req?.taskId === DEMO_TASK_ID) recordRemoved = true;
+      return view(workDate);
     },
     suggest: async () => {
       throw error('bad-request', 'Suggestions are not available in the demo.');

@@ -13,8 +13,11 @@ import {
   type LogTimeRequest,
   MAX_DESCRIPTION_LENGTH,
   MINUTES_PER_DAY,
+  type NoteTaskRequest,
   type ProjectItemRequest,
   type ProjectLinkRequest,
+  type RemoveTaskRecordRequest,
+  TASK_RECORD_ID_MAX,
   TIME_ROUTES,
   type TimerAnswerRequest,
   type TimerStartRequest,
@@ -29,6 +32,9 @@ const MAX_ID_LENGTH = 100;
 const MAX_ADDRESS_LENGTH = 200;
 const DAY_PATH =
   /^\/api\/time\/day\/(\d{4}-\d{2}-\d{2})(?:\/(refresh|confirm|entries)(?:\/([^/]+)(?:\/(suggest))?)?)?$/;
+
+const TASK_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/;
+const TASK_REMOVE_PATH = /^\/api\/time\/day\/(\d{4}-\d{2}-\d{2})\/task-records\/remove$/;
 
 const NOT_FOUND = 'There is nothing at that address.';
 /** Decision 9 (share with clients): the connection routes any known team member may use. Everything else stays owners and scouts. */
@@ -250,6 +256,27 @@ function parseProjectItem(body: unknown): ProjectItemRequest {
   return { project };
 }
 
+/** Task records (plan 2026-12-10-task-records-in-my-day, decision 5): only the task's file name is taken. */
+function recordTaskIdOf(value: unknown): string {
+  if (typeof value !== 'string' || value.length > TASK_RECORD_ID_MAX || !TASK_FILE.test(value)) {
+    throw bad('That task was not understood.');
+  }
+  return value;
+}
+
+function parseNoteTask(body: unknown): NoteTaskRequest {
+  if (!isObject(body)) throw bad('That task was not understood.');
+  allowOnly(body, ['taskId', 'how']);
+  if (body.how !== 'opened' && body.how !== 'created') throw bad('That task was not understood.');
+  return { taskId: recordTaskIdOf(body.taskId), how: body.how };
+}
+
+function parseRemoveTaskRecord(body: unknown): RemoveTaskRecordRequest {
+  if (!isObject(body)) throw bad('That task was not understood.');
+  allowOnly(body, ['taskId']);
+  return { taskId: recordTaskIdOf(body.taskId) };
+}
+
 function parseAddress(body: unknown): string | null {
   if (!isObject(body) || !('url' in body)) throw bad('That address was not understood.');
   if (body.url === null) return null;
@@ -377,6 +404,18 @@ export async function timeRoute(
     if (path === TIME_ROUTES.projectItem) {
       if (method !== 'POST') throw notAllowed();
       answer(await time.projectItem(parseProjectItem(await readJson(req))));
+      return true;
+    }
+    if (path === TIME_ROUTES.taskRecords) {
+      if (method !== 'POST') throw notAllowed();
+      answer(await time.noteTask(parseNoteTask(await readJson(req))));
+      return true;
+    }
+    const removal = TASK_REMOVE_PATH.exec(path);
+    if (removal?.[1]) {
+      const removalDate = dayOf(removal[1]);
+      if (method !== 'POST') throw notAllowed();
+      answer(await time.removeTaskRecord(removalDate, parseRemoveTaskRecord(await readJson(req))));
       return true;
     }
     const m = DAY_PATH.exec(path);

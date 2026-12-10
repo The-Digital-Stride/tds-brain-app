@@ -76,8 +76,9 @@ const VIEWPORTS: Record<string, { width: number; height: number }> = {
   'tokens-saved': { width: 1000, height: 1300 },
   'skill-levels': { width: 1000, height: 1300 },
   performance: { width: 1000, height: 1300 },
-  'my-day': { width: 1000, height: 800 },
+  'my-day': { width: 1000, height: 880 },
   'my-day-entry': { width: 1000, height: 820 },
+  'my-day-tasks': { width: 1000, height: 900 },
   'timer-bar': { width: 1000, height: 420 },
   'connection-strip': { width: 1000, height: 360 },
   'log-time': { width: 1000, height: 700 },
@@ -862,6 +863,15 @@ const SCENES: Record<string, Scene> = {
   // Demo mode serves a made-up day (server/time/demo.ts): Toolbox connected, four entries, Totals by work item.
   async 'my-day'(page) {
     await openMyDay(page);
+  },
+
+  // The same day's "Tasks with no time yet" card: the demo's one task record (server/time/demo.ts).
+  async 'my-day-tasks'(page) {
+    await openMyDay(page);
+    const card = page.locator('section[aria-labelledby="myday-tasks-h"]');
+    await card.locator('.myday-task').first().waitFor();
+    await card.scrollIntoViewIfNeeded();
+    await sleep(300);
   },
 
   // The same day with the retainer entry open: the Work item field, then the Task field under it.

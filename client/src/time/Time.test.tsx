@@ -598,6 +598,35 @@ describe('the project memory in the browser', () => {
   });
 });
 
+describe('a form that starts on another day (TimeSpot.date)', () => {
+  it('starts on that day and is not changed until the person moves it', async () => {
+    render(<Harness spot={{ ...SPOT, date: '2026-11-20' } as never} />);
+    await connected();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log time' }));
+    const date = (await screen.findByLabelText('Date')) as HTMLInputElement;
+    expect(date.value).toBe('2026-11-20');
+    // Nothing typed or moved: Cancel closes at once, with no question.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('form', { name: /Log time/ })).toBeNull();
+    expect(screen.queryByText('Discard your changes?')).toBeNull();
+  });
+
+  it('asks before discarding once the day is moved, and a form with no date still starts today', async () => {
+    const view = render(<Harness spot={{ ...SPOT, date: '2026-11-20' } as never} />);
+    await connected();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log time' }));
+    fireEvent.change(await screen.findByLabelText('Date'), { target: { value: '2026-11-21' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('Discard your changes?')).toBeTruthy();
+    view.unmount();
+
+    render(<Harness />);
+    await connected();
+    fireEvent.click(await screen.findByRole('button', { name: 'Log time' }));
+    expect(((await screen.findByLabelText('Date')) as HTMLInputElement).value).toBe('2026-11-28');
+  });
+});
+
 describe('Log time buttons and form details', () => {
   it('gives Start timer the same clock icon as Log time', async () => {
     render(<Harness />);

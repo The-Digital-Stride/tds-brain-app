@@ -253,6 +253,38 @@
     display: block;
     margin-top: var(--sp-4);
   }
+  /* Tasks with no time yet: a title and its meta line, then Add time and Remove; the Log time form opens beneath. */
+  .myday-task {
+    flex-direction: column;
+    align-items: stretch;
+    padding: var(--sp-8);
+  }
+  .myday-task-main {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--sp-8);
+  }
+  .myday-task-main .line-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .myday-task-main .btn {
+    flex: none;
+  }
+  .myday-task .timelog-form {
+    margin-top: var(--sp-8);
+  }
+  /* The row is not a button (its buttons are): no lift on hover, like a project task row. The form inside must not move. */
+  .line.myday-task:hover {
+    background: var(--glass-92);
+    box-shadow: none;
+    transform: none;
+  }
+  .myday-more {
+    margin: var(--sp-4) 0 0;
+    padding-inline: var(--sp-8);
+  }
   /* A gap between entries: quiet, and not a button. It starts where the times do. */
   .myday-gap {
     padding: var(--sp-4) var(--sp-8);
@@ -304,6 +336,17 @@
       display: grid;
       grid-template-columns: minmax(0, 1fr) 300px;
       align-items: start;
+    }
+    /* Tasks with no time yet stays under Entries in the wide column; Totals keeps the side column beside both. */
+    .myday .tray.lib-tray > .myday-tasks {
+      grid-column: 1;
+    }
+    .myday .tray.lib-tray > .myday-totals-card {
+      grid-column: 2;
+      grid-row: 1;
+    }
+    .myday .tray.lib-tray:has(> .myday-tasks) > .myday-totals-card {
+      grid-row: 1 / span 2;
     }
   }
   .myday .card-head .icon-btn[data-variant="primary"] {

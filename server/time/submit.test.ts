@@ -413,6 +413,33 @@ describe('applyResult', () => {
   });
 });
 
+// Plan 2026-12-10-task-records-in-my-day, decision 7: an entry's task stays on this Mac.
+describe('the task an entry was timed from', () => {
+  it('is never in the body sent to Toolbox', () => {
+    const d = day([entry(1, { source: 'cortex-task', taskId: 'call-acme.md' }), entry(2, { taskId: null })]);
+    const body = buildSubmission(d, () => SUB, NOW);
+    expect(body.entries).toHaveLength(2);
+    for (const e of body.entries) expect(Object.keys(e)).not.toContain('taskId');
+    expect(JSON.stringify(body)).not.toContain('call-acme.md');
+  });
+
+  it('is kept on an entry Toolbox also holds, and an entry rebuilt from Toolbox has none (known, accepted)', () => {
+    const kept = entry(1, { source: 'cortex-task', taskId: 'call-acme.md', confirmed: values() });
+    const d = day([kept], { revision: 1, status: 'confirmed' });
+    const out = adoptStoredDay(d, storedDay(2, [storedEntry(1, values(), { source: 'cortex-task' })]), NOW);
+    expect(out.entries[0]?.taskId).toBe('call-acme.md');
+    // A lost draft: the entry comes back from Toolbox's copy without its task, so its record may show again.
+    const lost = adoptStoredDay(
+      day([]),
+      storedDay(2, [storedEntry(1, values(), { source: 'cortex-task' })]),
+      NOW,
+    );
+    expect(lost.entries).toHaveLength(1);
+    expect(lost.entries[0]?.source).toBe('cortex-task');
+    expect(lost.entries[0]?.taskId).toBeUndefined();
+  });
+});
+
 describe('adoptStoredDay', () => {
   it('a never-confirmed stored day only notes the read', () => {
     const d = day([entry(1)], { changes: [change(id(1))] });

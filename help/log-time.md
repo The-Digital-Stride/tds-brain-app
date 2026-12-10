@@ -2,7 +2,7 @@
 id: log-time
 title: Log time and the timer
 area: team
-order: 6
+order: 7
 summary: Add time to My day from a task or project, or run a timer while you work.
 benefit: You record time as you work, so nothing is guessed at the end of the day.
 roles: [owner, scout]

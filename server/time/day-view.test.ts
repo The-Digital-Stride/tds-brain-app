@@ -4,6 +4,7 @@ import type {
   DayDraft,
   DraftEntry,
   EntryValues,
+  TaskRecordView,
   WireWorkItem,
 } from '../../shared/time-contract.ts';
 import { emptyDraft } from './day-store.ts';
@@ -68,6 +69,42 @@ const day = (entries: DraftEntry[], over: Partial<DayDraft> = {}): DayDraft => (
   ...emptyDraft(DAY, NOW),
   entries,
   ...over,
+});
+
+describe('dayView: task records (plan 2026-12-10-task-records-in-my-day)', () => {
+  const RECORDS: TaskRecordView[] = [
+    {
+      taskId: 'call-acme.md',
+      title: 'Call Acme',
+      project: 'acme/web',
+      projectLabel: 'Acme website',
+      how: 'opened',
+      at: t('08:00'),
+    },
+  ];
+
+  it('has none unless given, and shows the ones given as they are', () => {
+    const d = day([entry(1)]);
+    expect(dayView(d, ITEMS, labelFor, NOW, opts).taskRecords).toEqual([]);
+    expect(dayView(d, ITEMS, labelFor, NOW, { ...opts, taskRecords: RECORDS }).taskRecords).toEqual(RECORDS);
+  });
+
+  it('never changes the totals, gaps, entries or whether Confirm can be pressed', () => {
+    const d = day([entry(1), entry(2, { values: values({ startAt: t('11:00'), workItemId: null }) })]);
+    for (const o of [opts, { connected: false }]) {
+      const { taskRecords: none, ...without } = dayView(d, ITEMS, labelFor, NOW, o);
+      const { taskRecords: some, ...withRecords } = dayView(d, ITEMS, labelFor, NOW, {
+        ...o,
+        taskRecords: RECORDS,
+      });
+      expect(none).toEqual([]);
+      expect(some).toEqual(RECORDS);
+      expect(withRecords).toEqual(without);
+    }
+    // An empty day stays empty: a record is not an entry.
+    const empty = dayView(day([]), ITEMS, labelFor, NOW, { ...opts, taskRecords: RECORDS });
+    expect([empty.entries, empty.totalMinutes, empty.totals, empty.gaps]).toEqual([[], 0, [], []]);
+  });
 });
 
 describe('dayView', () => {

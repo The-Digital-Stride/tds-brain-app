@@ -13,6 +13,7 @@ import {
   MAX_DESCRIPTION_LENGTH,
   MAX_ENTRIES_PER_DAY,
   MINUTES_PER_DAY,
+  type TaskRecordView,
   type WireWorkItem,
 } from '../../shared/time-contract.ts';
 import { privateAllowed } from './changes.ts';
@@ -65,6 +66,11 @@ export interface DayViewOptions {
    * (plan 2026-12-09-cortex-projects-in-toolbox). Absent: not known, so Add is never offered.
    */
   projectLinks?: Readonly<Record<string, string>>;
+  /**
+   * The day's task records to show (plan 2026-12-10-task-records-in-my-day, decision 8), already chosen and
+   * labelled. Passed through as `taskRecords`: they never change totals, gaps or `confirmBlocked`. Absent: none.
+   */
+  taskRecords?: readonly TaskRecordView[];
 }
 
 type PlaceOpts = Pick<DayViewOptions, 'restricted' | 'placeNow'>;
@@ -268,5 +274,6 @@ export function dayView(
     confirmBlocked,
     captureNotes: opts.captureNotes ?? [],
     privateAllowed: privateAllowed(draft),
+    taskRecords: [...(opts.taskRecords ?? [])],
   };
 }

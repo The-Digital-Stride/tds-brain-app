@@ -23,6 +23,7 @@ const DAY: DayView = {
   confirmBlocked: null,
   captureNotes: [],
   privateAllowed: true,
+  taskRecords: [],
 };
 const STATUS = {
   connection: { state: 'no-address' },
@@ -58,6 +59,8 @@ function fake(): TimeService {
     deleteEntry: rec('deleteEntry', DAY),
     confirm: rec('confirm', { outcome: 'confirmed', day: DAY, repeated: false }),
     suggest: rec('suggest', { suggestion: 'Planned the launch' }),
+    noteTask: rec('noteTask', { noted: true }),
+    removeTaskRecord: rec('removeTaskRecord', DAY),
     projectItem: rec('projectItem', {
       workItemId: 'f'.repeat(24),
       workItems: { items: [], stale: false, fetchedAt: null },
@@ -415,5 +418,75 @@ describe('add a project to Toolbox (POST project-item)', () => {
     expect(gate(good)).toBe('allow');
     expect(gate({ ...good, 'content-type': 'text/plain' })).toBe('reject');
     expect(gate({ ...good, 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' })).toBe('reject');
+  });
+});
+
+describe('task records (plan 2026-12-10-task-records-in-my-day)', () => {
+  const TASK = '20261110-send-the-quote.md';
+
+  it('notes a task with exactly { taskId, how }', async () => {
+    const reply = await send(TIME_ROUTES.taskRecords, 'POST', { taskId: TASK, how: 'opened' });
+    expect(reply.status).toBe(200);
+    expect(reply.json.noted).toBe(true);
+    expect((await send(TIME_ROUTES.taskRecords, 'POST', { taskId: TASK, how: 'created' })).status).toBe(200);
+    expect(calls).toEqual([
+      ['noteTask', { taskId: TASK, how: 'opened' }],
+      ['noteTask', { taskId: TASK, how: 'created' }],
+    ]);
+  });
+
+  it('accepts a task name of exactly 100 characters', async () => {
+    const hundred = `a${'b'.repeat(96)}.md`;
+    expect(hundred).toHaveLength(100);
+    expect((await send(TIME_ROUTES.taskRecords, 'POST', { taskId: hundred, how: 'opened' })).status).toBe(
+      200,
+    );
+  });
+
+  it('removes a record from a day with exactly { taskId }', async () => {
+    const reply = await send(TIME_ROUTES.taskRecordRemove(DATE), 'POST', { taskId: TASK });
+    expect(reply.status).toBe(200);
+    expect(reply.json.workDate).toBe(DATE);
+    expect(calls).toEqual([['removeTaskRecord', DATE, { taskId: TASK }]]);
+  });
+
+  it('refuses a bad body with 400 and calls nothing', async () => {
+    const tooLong = `a${'b'.repeat(97)}.md`;
+    expect(tooLong).toHaveLength(101);
+    const bodies: unknown[] = [
+      { taskId: TASK },
+      { taskId: TASK, how: 'seen' },
+      { taskId: TASK, how: 'opened', extra: 1 },
+      { how: 'opened' },
+      { taskId: 5, how: 'opened' },
+      { taskId: '../secret.md', how: 'opened' },
+      { taskId: 'personal/x.md', how: 'opened' },
+      { taskId: '.hidden.md', how: 'opened' },
+      { taskId: 'notes.txt', how: 'opened' },
+      { taskId: tooLong, how: 'opened' },
+      [],
+      null,
+    ];
+    for (const body of bodies) {
+      expect((await send(TIME_ROUTES.taskRecords, 'POST', body)).status).toBe(400);
+    }
+    for (const body of [{}, { taskId: TASK, how: 'opened' }, { taskId: '../x.md' }, { taskId: tooLong }]) {
+      expect((await send(TIME_ROUTES.taskRecordRemove(DATE), 'POST', body)).status).toBe(400);
+    }
+    expect((await send(TIME_ROUTES.taskRecordRemove('2026-13-45'), 'POST', { taskId: TASK })).status).toBe(
+      400,
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it('answers a team member 404 and a wrong method 405', async () => {
+    role = 'team';
+    expect((await send(TIME_ROUTES.taskRecords, 'POST', { taskId: TASK, how: 'opened' })).status).toBe(404);
+    expect((await send(TIME_ROUTES.taskRecordRemove(DATE), 'POST', { taskId: TASK })).status).toBe(404);
+    role = 'scout';
+    expect((await send(TIME_ROUTES.taskRecords)).status).toBe(405);
+    expect((await send(TIME_ROUTES.taskRecordRemove(DATE), 'GET')).status).toBe(405);
+    expect((await send(TIME_ROUTES.taskRecordRemove(DATE), 'DELETE')).status).toBe(405);
+    expect(calls).toEqual([]);
   });
 });

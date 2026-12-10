@@ -309,6 +309,12 @@ export interface DraftEntry {
   confirmed: EntryValues | null;
   /** Removed by the person. Kept in the draft so the change log and Toolbox stay right; not sent. */
   deleted: boolean;
+  /**
+   * The Cortex task this time was logged or timed from (the task's file name, as `LogTimeRequest.taskId` and
+   * `TimerFile.taskId` carry it), else null. Local only: never sent to Toolbox (`EntryInput` has no such field).
+   * Absent in drafts saved before task records (section 5c): read as null.
+   */
+  taskId?: string | null;
 }
 
 export type DayStatus = 'not-confirmed' | 'confirmed' | 'changed' | 'not-sent' | 'conflict';
@@ -387,6 +393,10 @@ export const TIME_ROUTES = {
   projectLinks: '/api/time/project-links',
   /** `POST ProjectItemRequest` → ProjectItemAnswer: add a Cortex project to Toolbox as a work item. */
   projectItem: '/api/time/project-item',
+  /** `POST NoteTaskRequest` → NoteTaskAnswer (section 5c). Always today's day; safe to repeat. */
+  taskRecords: '/api/time/task-records',
+  /** `POST RemoveTaskRecordRequest` → DayView (section 5c). A POST with a JSON body, never a DELETE. */
+  taskRecordRemove: (date: string) => `/api/time/day/${date}/task-records/remove`,
 } as const;
 
 /** The public loopback path Toolbox redirects to (decision 4). Not under /api. */
@@ -494,6 +504,12 @@ export interface DayView {
   captureNotes: string[];
   /** "This removes private detail" / "Remove as private" are offered only while revision is 0 (overseer B5). */
   privateAllowed: boolean;
+  /**
+   * Section 5c: the project tasks the person opened or added on this day that have no time yet, oldest first.
+   * Not entries: never counted in `totalMinutes`, `totals` or `gaps`, never sent, never a reason for
+   * `confirmBlocked`.
+   */
+  taskRecords: TaskRecordView[];
 }
 
 /** `POST day/:date/entries`. */
@@ -586,6 +602,14 @@ export interface TimeService {
    * (Claude is still working in that chat), failed.
    */
   suggest(workDate: string, id: string): Promise<SuggestAnswer>;
+  /**
+   * Section 5c: note that the person opened or added a project task today. Never throws for a task that makes no
+   * record (unknown, no project, personal, finished project, the day's cap reached): it answers `noted: false`.
+   * Throws TimeServiceError `bad-request` only for a request that isn't a NoteTaskRequest.
+   */
+  noteTask(req: NoteTaskRequest): Promise<NoteTaskAnswer>;
+  /** Section 5c: take a task record off a day. Safe to repeat; an unknown task answers the day unchanged. */
+  removeTaskRecord(workDate: string, req: RemoveTaskRecordRequest): Promise<DayView>;
 }
 
 /**
@@ -777,6 +801,92 @@ export interface ProjectItemAnswer {
   workItems: WorkItemsAnswer;
   /** One or two plain sentences to show, e.g. "Added Website rebuild to Toolbox." */
   message: string;
+}
+
+// ─── 5c. Task records (plan docs/plans/2026-12-10-task-records-in-my-day.md) ───────────────────────────
+
+/** `<dataDir>/time/tasks/<date>.json`, 0600, one file per London day. Never sent anywhere. */
+export const TIME_TASKS_DIR = 'time/tasks';
+export const TASK_RECORDS_VERSION = 1;
+/** A day keeps at most this many records (removed ones count); past it, nothing more is noted that day. */
+export const MAX_TASK_RECORDS_PER_DAY = 100;
+/** A stored title is cut to this many characters. */
+export const TASK_RECORD_TITLE_MAX = 200;
+/** The longest task file name that is noted: the same limit Log time's `taskId` has, so Add time is never refused. */
+export const TASK_RECORD_ID_MAX = 100;
+/** The task panel notes an open only after the task has been on show this long (stepping past leaves no record). */
+export const TASK_OPEN_DWELL_MS = 3000;
+
+/** How the task reached the day. `created` wins over `opened`, whichever is noted first. */
+export type TaskRecordHow = 'opened' | 'created';
+
+/**
+ * One task the person opened or added on a day. A record is a prompt to add time, not time: it has no minutes.
+ * It is shown while it is not `removed` and the day's draft has no live entry whose `taskId` is this task.
+ */
+export interface TaskRecord {
+  /** The task's file name in `todo/` (`TodoItem.id` of a TDS task; also `AskedTodo.id` and `TeamTodo.id`). */
+  taskId: string;
+  /** The task's title when last noted, trimmed, at most TASK_RECORD_TITLE_MAX. */
+  title: string;
+  /** The task's project when last noted: a live client project (never personal, never finished). */
+  project: ProjectKey;
+  how: TaskRecordHow;
+  /** ISO 8601 instants (UTC). `firstAt` places the row in the day; `lastAt` is the latest open. */
+  firstAt: string;
+  lastAt: string;
+  /** Taken off the day by the person. Noting the task again brings it back, with `firstAt` moved to then. */
+  removed: boolean;
+}
+
+export interface TaskRecordsFile {
+  version: typeof TASK_RECORDS_VERSION;
+  /** YYYY-MM-DD, Europe/London. */
+  workDate: string;
+  records: TaskRecord[];
+}
+
+/** A record as My day shows it. */
+export interface TaskRecordView {
+  taskId: string;
+  title: string;
+  project: ProjectKey;
+  /** The project's title, or null when the brain no longer lists it. */
+  projectLabel: string | null;
+  how: TaskRecordHow;
+  /** `TaskRecord.firstAt`. */
+  at: string;
+}
+
+/**
+ * `POST task-records`. The browser sends only the task's file name and how: the title and the project come
+ * from the brain (`TimeServiceDeps.taskFacts`), so a made-up title or project can't be planted.
+ */
+export interface NoteTaskRequest {
+  /** A TDS task's file name: `^[A-Za-z0-9][A-Za-z0-9._-]*\.md$`, at most TASK_RECORD_ID_MAX characters. */
+  taskId: string;
+  how: TaskRecordHow;
+}
+export interface NoteTaskAnswer {
+  /** True when today's day now holds a record for the task (new, refreshed or brought back). */
+  noted: boolean;
+}
+
+/** `POST day/:date/task-records/remove`. */
+export interface RemoveTaskRecordRequest {
+  taskId: string;
+}
+
+/**
+ * What the brain says about an open TDS task the person may see (their own, open to anyone, one they passed on
+ * that is still waiting, or a teammate's), read through `brain.teamTodo(id, identity)`, which applies the task
+ * rule (a hidden project's task is not found unless it is theirs). `project` is the matched key (`projectMatch.how`
+ * is `key` or `legacy`) of a card that is not personal and not finished, else null. Null when there is no such
+ * task, or the read fails. Built in `server/time/task-facts.ts`.
+ */
+export interface TaskFacts {
+  title: string;
+  project: ProjectKey | null;
 }
 
 // ─── 6. Internal seams (Builder A ↔ Builder B; overseer 4e) ────────────────────────────────────────────

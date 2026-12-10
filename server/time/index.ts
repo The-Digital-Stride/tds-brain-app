@@ -31,11 +31,17 @@ import {
   type LogTimeAnswer,
   type LogTimeRequest,
   MAX_CHANGE_AGE_DAYS,
+  type NoteTaskAnswer,
+  type NoteTaskRequest,
   type ProjectItemAnswer,
   type ProjectItemRequest,
   type ProjectLinkRequest,
   type ProjectLinksAnswer,
+  type RemoveTaskRecordRequest,
   type StoredDay,
+  TASK_RECORD_ID_MAX,
+  type TaskFacts,
+  type TaskRecordView,
   TIME_WORK_ITEMS_FILE,
   type TimeLinksFile,
   type TimeService,
@@ -68,6 +74,7 @@ import {
   mergeOnlyConflict,
 } from './submit.ts';
 import { buildSuggestPrompt, parseSuggestion } from './suggest.ts';
+import { createTaskRecordStore, noteRecord, removeRecord, shownRecords } from './task-records.ts';
 import { checkLogTime, createTimer, rememberableItem } from './timer.ts';
 import { createKeychainTokenStore } from './token-store.ts';
 import { createToolboxClient } from './toolbox-client.ts';
@@ -91,6 +98,19 @@ export const SUGGEST_NO_CHAT = "This entry's chat isn't in Cortex any more, so C
 export const SUGGEST_REFUSED =
   'This chat is personal or in a restricted project, so type the description yourself.';
 const MSG_NO_ENTRY = "That entry isn't in this day any more.";
+// Task records (plan 2026-12-10-task-records-in-my-day).
+const MSG_BAD_TASK = 'That task was not understood.';
+/** A TDS task's file name, as Log time and the task panel send it (contract section 5c). */
+const TASK_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.md$/;
+const isTaskFile = (v: unknown): v is string =>
+  typeof v === 'string' && v.length <= TASK_RECORD_ID_MAX && TASK_FILE.test(v);
+/** The object has exactly these keys. */
+const hasExactKeys = (v: unknown, keys: readonly string[]): v is Record<string, unknown> =>
+  typeof v === 'object' &&
+  v !== null &&
+  !Array.isArray(v) &&
+  Object.keys(v).length === keys.length &&
+  keys.every((k) => Object.hasOwn(v, k));
 const NOT_SENT_BY_KIND: Record<string, string> = {
   network: "Not sent: Toolbox couldn't be reached. Your day is kept on this Mac; try again.",
   server: 'Not sent: Toolbox had a problem. Your day is kept on this Mac; try again.',
@@ -158,6 +178,12 @@ export interface TimeServiceDeps {
   projectSpace?: (key: ProjectKey) => Promise<'client' | 'personal' | 'legacy' | null>;
   clientNames: () => Promise<Map<string, string>>;
   /**
+   * Task records (plan 2026-12-10-task-records-in-my-day, decision 5): what the brain says of an open TDS task
+   * the person may see, read on the server so a web page can't plant a title or project
+   * (`createTaskFacts` in server/time/task-facts.ts). Absent, failing or null: nothing is noted.
+   */
+  taskFacts?: (taskId: string) => Promise<TaskFacts | null>;
+  /**
    * Decision 33: one answer from a side copy of a chat (`ChatSummaryService.ask` in
    * server/engine/chat-summary.ts), only when the person presses "Suggest from chat". Throws ChatDraftError.
    * Absent: a suggestion fails with a plain message.
@@ -209,6 +235,7 @@ export function createTimeService(deps: TimeServiceDeps): TimeServiceWithToolbox
   const tokens = deps.tokens ?? createKeychainTokenStore();
   const days = createDayStore(deps.dataDir, { now, log });
   const links = createLinksStore(deps.dataDir, { now, log });
+  const taskRecords = createTaskRecordStore(deps.dataDir, { now, log });
   const readTranscripts = deps.readTranscripts ?? createTranscriptReader({ env: deps.env, log });
 
   const markLost = (cause: 'unauthorised' | 'missing-token') =>
@@ -473,9 +500,20 @@ export function createTimeService(deps: TimeServiceDeps): TimeServiceWithToolbox
   }
 
   async function view(draft: DayDraft, list: WireWorkItem[], extraNotes: string[] = []): Promise<DayView> {
+    // Task records are a prompt beside the day: a read that fails shows none and never fails the day.
+    const records = await taskRecords
+      .read(draft.workDate)
+      .then((file) => shownRecords(file, draft))
+      .catch(() => {
+        log("A day's task records could not be read.");
+        return [];
+      });
     const [names, titles, chatOpts, saved] = await Promise.all([
       deps.clientNames(),
-      projectTitles(draft),
+      projectTitles(
+        draft,
+        records.map((r) => r.project),
+      ),
       chatOptions(draft),
       // Unreadable links: not known, so "Add to Toolbox" isn't offered (it fails closed).
       savedLinks().catch(() => null),
@@ -484,8 +522,19 @@ export function createTimeService(deps: TimeServiceDeps): TimeServiceWithToolbox
       if (place.project) return titles.get(place.project) ?? null;
       return place.client ? (names.get(place.client) ?? place.client) : null;
     };
+    const recordViews = records.map(
+      (r): TaskRecordView => ({
+        taskId: r.taskId,
+        title: r.title,
+        project: r.project,
+        projectLabel: titles.get(r.project) ?? null,
+        how: r.how,
+        at: r.firstAt,
+      }),
+    );
     return dayView(draft, list, labelFor, now(), {
       connected: connection.connectedOrigin() !== null,
+      taskRecords: recordViews,
       captureNotes: [...extraNotes, ...(captureNotes.get(draft.workDate) ?? [])],
       workItemsKnown: items !== null,
       ...(saved ? { projectLinks: saved.projects } : {}),
@@ -577,8 +626,9 @@ export function createTimeService(deps: TimeServiceDeps): TimeServiceWithToolbox
     return out;
   }
 
-  async function projectTitles(draft: DayDraft): Promise<Map<string, string>> {
-    const keys = new Set<string>();
+  /** The titles of the day's projects and of `more` (the task records' projects). */
+  async function projectTitles(draft: DayDraft, more: readonly string[] = []): Promise<Map<string, string>> {
+    const keys = new Set<string>(more);
     for (const e of draft.entries) if (e.place?.project) keys.add(e.place.project);
     const out = new Map<string, string>();
     await Promise.all(
@@ -710,8 +760,9 @@ export function createTimeService(deps: TimeServiceDeps): TimeServiceWithToolbox
         const result = addEntry(d, values, now(), newId, place);
         if (!result.ok || taskId === null) return result;
         const id = result.entry.id;
+        // The entry keeps its task (plan 2026-12-10-task-records-in-my-day, decision 7).
         const entries = result.draft.entries.map((e) =>
-          e.id === id ? { ...e, source: 'cortex-task' as const } : e,
+          e.id === id ? { ...e, source: 'cortex-task' as const, taskId } : e,
         );
         return { ...result, draft: { ...result.draft, entries } };
       });
@@ -720,6 +771,57 @@ export function createTimeService(deps: TimeServiceDeps): TimeServiceWithToolbox
         await links.remember(place, rememberableItem(workItemId, list));
       }
       return { day: await view(draft, items ?? []), entryId: entry.entry.id };
+    },
+
+    // Task records (plan 2026-12-10-task-records-in-my-day, decisions 2, 3 and 5): only the task's file name
+    // and how come from the browser; the title and project are read from the brain. Best effort: a task that
+    // makes no record, or a failure, answers `noted: false`. Logs never carry a task name or title.
+    async noteTask(req: NoteTaskRequest): Promise<NoteTaskAnswer> {
+      if (
+        !hasExactKeys(req, ['taskId', 'how']) ||
+        !isTaskFile(req.taskId) ||
+        (req.how !== 'opened' && req.how !== 'created')
+      ) {
+        throw serviceError('bad-request', MSG_BAD_TASK);
+      }
+      const { taskId, how } = req;
+      if (!deps.taskFacts) return { noted: false };
+      try {
+        const facts = await deps.taskFacts(taskId);
+        const parsed = facts?.project ? parseProjectKey(facts.project) : null;
+        // Never a personal project, whatever the facts say (decision 4).
+        if (!facts || facts.project === null || parsed === null || parsed.client === 'personal') {
+          return { noted: false };
+        }
+        const project = facts.project;
+        const at = now();
+        const saved = await taskRecords.update(londonDate(at), (cur) =>
+          noteRecord(cur, { taskId, title: facts.title, project }, how, at),
+        );
+        // Old lists don't pile up: anything before the earliest day My day offers goes (best effort).
+        await taskRecords.deleteBefore(range().earliest).catch(() => {
+          log('Old task records could not be deleted.');
+        });
+        return { noted: saved !== null };
+      } catch {
+        log('A task could not be noted on My day.');
+        return { noted: false };
+      }
+    },
+
+    async removeTaskRecord(workDate, req: RemoveTaskRecordRequest): Promise<DayView> {
+      checkDay(workDate);
+      if (!hasExactKeys(req, ['taskId']) || typeof req.taskId !== 'string') {
+        throw serviceError('bad-request', MSG_BAD_TASK);
+      }
+      const taskId = req.taskId;
+      await taskRecords.update(workDate, (cur) => {
+        const next = removeRecord(cur, taskId, now());
+        return next === cur ? null : next;
+      });
+      const list = await workItemsList(false);
+      const { draft } = await current(workDate);
+      return view(draft, list);
     },
 
     projectLinks: savedProjectLinks,

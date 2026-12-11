@@ -2,6 +2,10 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here; for a pull request merged on GitHub, the Release workflow (`.github/workflows/release.yml`) does the same through a small release PR. See `scripts/bump-version.ts`.
 
+## v0.125.1 — 2026-12-11
+
+- **fix**: a task's time put on another day clears its line in My day
+
 ## v0.125.0 — 2026-12-10
 
 - **feat**: list project tasks you opened or added in My day, ready for time

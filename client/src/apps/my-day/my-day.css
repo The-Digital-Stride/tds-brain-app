@@ -163,6 +163,18 @@
   .myday-live:empty {
     margin-bottom: calc(-1 * var(--sp-12));
   }
+  /* The line that says where a task's time went sits in the tray, under the tasks card (under Entries once the
+     last line has gone), so it is in sight where the person pressed Save. Empty, it leaves the grid so it adds
+     no gap, but it stays rendered: a live region must be there before its words arrive. */
+  .myday .tray > .myday-live {
+    grid-column: 1 / -1;
+    padding: var(--sp-4) var(--sp-12);
+  }
+  .myday .tray > .myday-live:empty {
+    position: absolute;
+    margin: 0;
+    padding: 0;
+  }
 
   /* Rows */
   .myday-row {
@@ -338,7 +350,8 @@
       align-items: start;
     }
     /* Tasks with no time yet stays under Entries in the wide column; Totals keeps the side column beside both. */
-    .myday .tray.lib-tray > .myday-tasks {
+    .myday .tray.lib-tray > .myday-tasks,
+    .myday .tray.lib-tray > .myday-live {
       grid-column: 1;
     }
     .myday .tray.lib-tray > .myday-totals-card {

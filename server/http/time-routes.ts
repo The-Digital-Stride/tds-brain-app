@@ -219,7 +219,17 @@ function parseTimerAnswer(body: unknown): TimerAnswerRequest {
 
 function parseLog(body: unknown): LogTimeRequest {
   if (!isObject(body)) throw bad('That entry was not understood.');
-  allowOnly(body, ['date', 'start', 'minutes', 'description', 'workItemId', 'project', 'taskId', 'remember']);
+  allowOnly(body, [
+    'date',
+    'start',
+    'minutes',
+    'description',
+    'workItemId',
+    'project',
+    'taskId',
+    'listedOn',
+    'remember',
+  ]);
   if (typeof body.date !== 'string') throw bad('That date was not understood. Use the form 2026-11-28.');
   const start = body.start ?? null;
   if (start !== null && (typeof start !== 'string' || !CLOCK.test(start))) {
@@ -234,6 +244,11 @@ function parseLog(body: unknown): LogTimeRequest {
     project: projectOf(body.project),
     taskId: taskIdOf(body.taskId),
   };
+  if (body.listedOn !== undefined && body.listedOn !== null) {
+    if (typeof body.listedOn !== 'string')
+      throw bad('That date was not understood. Use the form 2026-11-28.');
+    out.listedOn = dayOf(body.listedOn);
+  }
   const remember = rememberOf(body.remember);
   if (remember !== undefined) out.remember = remember;
   return out;

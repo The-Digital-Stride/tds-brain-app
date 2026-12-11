@@ -7,7 +7,7 @@ import { LogTimeForm, TimeButtons } from '../../time/LogTime.tsx';
 import { Duration } from './Duration.tsx';
 import { EntryRow, workItemName } from './EntryRow.tsx';
 import { myDay, useMyDay } from './store.ts';
-import { TaskLogged, TaskRecords } from './TaskRecords.tsx';
+import { TaskLogged, TaskRecords, useClearTaskLoggedOnLeave } from './TaskRecords.tsx';
 import {
   addDays,
   CONNECTED_WORDS,
@@ -136,6 +136,8 @@ export function MyDaySheet() {
       myDay.setOpen(false);
     };
   }, []);
+
+  useClearTaskLoggedOnLeave();
 
   const [starting, setStarting] = useState(false);
   const startRef = useRef<HTMLButtonElement>(null);
@@ -382,7 +384,6 @@ export function MyDaySheet() {
           </p>
         ) : null}
       </div>
-      <TaskLogged />
       {day?.dayProblems.map((p) => (
         <p className="notice" data-shape="box" data-level="warn" key={p}>
           {p}
@@ -465,6 +466,8 @@ export function MyDaySheet() {
           </section>
           {/* Keyed by the day: a form left open must never carry one day's date onto another day's line. */}
           <TaskRecords key={day.workDate} records={day.taskRecords ?? []} workDate={day.workDate} />
+          {/* Under the card, where the line was: at the top of the sheet it was out of sight on a full day. */}
+          <TaskLogged />
           <Totals
             day={day}
             items={s.workItems}

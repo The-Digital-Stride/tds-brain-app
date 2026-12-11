@@ -401,6 +401,10 @@ export function createDemoTime(): TimeService {
         });
         confirmed = false;
       }
+      // Time from the record's line put on another day takes the line off, as the real service does.
+      if (req.listedOn === DEMO_TODAY && req.date !== DEMO_TODAY && req.taskId === DEMO_TASK_ID) {
+        recordRemoved = true;
+      }
       if (req.project && req.workItemId && req.remember !== false) links[req.project] = req.workItemId;
       return { day: view(req.date), entryId: id };
     },

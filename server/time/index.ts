@@ -766,6 +766,19 @@ export function createTimeService(deps: TimeServiceDeps): TimeServiceWithToolbox
         );
         return { ...result, draft: { ...result.draft, entries } };
       });
+      // Logged from a "Tasks with no time yet" line onto a different day: that line has been dealt with, but its
+      // day has no entry to hide it, so it is taken off. Best effort: the time is already saved.
+      const listedOn = req.listedOn;
+      if (taskId !== null && typeof listedOn === 'string' && isWorkDate(listedOn) && listedOn !== req.date) {
+        try {
+          await taskRecords.update(listedOn, (cur) => {
+            const next = removeRecord(cur, taskId, now());
+            return next === cur ? null : next;
+          });
+        } catch {
+          log('A task could not be taken off My day after its time went to another day.');
+        }
+      }
       // The project's item is remembered, not the monthly task (decision 23); the link store checks the id.
       if (place && workItemId !== null && WORK_ITEM_ID.test(workItemId) && req.remember !== false) {
         await links.remember(place, rememberableItem(workItemId, list));

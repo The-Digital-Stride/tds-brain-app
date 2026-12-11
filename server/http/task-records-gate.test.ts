@@ -161,6 +161,69 @@ describe('a task note through the real gate and a real service', () => {
     expect((await call(TIME_ROUTES.day(DAY), 'GET')).json?.taskRecords).toEqual([]);
   });
 
+  it('time logged from the line onto another day takes the line off the day it was listed on', async () => {
+    const call = caller();
+    const other = '2026-11-27';
+    await call(TIME_ROUTES.taskRecords, 'POST', { taskId: TASK, how: 'opened' });
+    const entry = { start: null, minutes: 30, description: 'Check the quote figures', workItemId: null };
+
+    // Without `listedOn` (the task card, the timer): time on another day leaves this day's line alone.
+    const plain = await call(TIME_ROUTES.log, 'POST', { ...entry, date: other, taskId: TASK });
+    expect(plain).toMatchObject({ gate: 'allow', status: 200 });
+    expect((await call(TIME_ROUTES.day(DAY), 'GET')).json?.taskRecords).toHaveLength(1);
+
+    const logged = await call(TIME_ROUTES.log, 'POST', {
+      ...entry,
+      date: other,
+      taskId: TASK,
+      listedOn: DAY,
+    });
+    expect(logged).toMatchObject({ gate: 'allow', status: 200 });
+    expect(logged.json?.day).toMatchObject({ workDate: other, entries: [{}, {}] });
+    const day = await call(TIME_ROUTES.day(DAY), 'GET');
+    expect(day.json?.taskRecords).toEqual([]);
+    // The time is on the other day only.
+    expect(day.json?.entries).toEqual([]);
+  });
+
+  it('time put on the day the line is listed on leaves the record be: deleting the entry brings the line back', async () => {
+    const call = caller();
+    await call(TIME_ROUTES.taskRecords, 'POST', { taskId: TASK, how: 'opened' });
+    const logged = await call(TIME_ROUTES.log, 'POST', {
+      date: DAY,
+      start: null,
+      minutes: 30,
+      description: 'Check the quote figures',
+      workItemId: null,
+      taskId: TASK,
+      listedOn: DAY,
+    });
+    expect(logged.status).toBe(200);
+    // The entry hides the line; the record itself is untouched.
+    expect((await call(TIME_ROUTES.day(DAY), 'GET')).json?.taskRecords).toEqual([]);
+    const gone = await call(TIME_ROUTES.entry(DAY, String(logged.json?.entryId)), 'DELETE');
+    expect(gone.status).toBe(200);
+    expect(gone.json?.taskRecords).toHaveLength(1);
+  });
+
+  it('refuses a listedOn that is not a date, and saves nothing', async () => {
+    const call = caller();
+    await call(TIME_ROUTES.taskRecords, 'POST', { taskId: TASK, how: 'opened' });
+    const bad = await call(TIME_ROUTES.log, 'POST', {
+      date: DAY,
+      start: null,
+      minutes: 30,
+      description: 'x',
+      workItemId: null,
+      taskId: TASK,
+      listedOn: '../2026-11-27',
+    });
+    expect(bad.status).toBe(400);
+    const day = await call(TIME_ROUTES.day(DAY), 'GET');
+    expect(day.json?.entries).toEqual([]);
+    expect(day.json?.taskRecords).toHaveLength(1);
+  });
+
   it('notes nothing for a task the brain does not know, and nothing for a team member', async () => {
     const call = caller();
     const unknown = await call(TIME_ROUTES.taskRecords, 'POST', { taskId: 'unknown-task.md', how: 'opened' });

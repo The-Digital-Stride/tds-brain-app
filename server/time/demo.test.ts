@@ -202,6 +202,16 @@ describe('the demo: task records', () => {
     );
   });
 
+  it("takes the record off when its line's time is put on another day, and only then", async () => {
+    const other = { start: null, minutes: 15, description: 'x', workItemId: null, taskId: DEMO_TASK_ID };
+    const plain = createDemoTime();
+    await plain.logTime({ ...other, date: '2026-11-26' });
+    expect((await plain.day(DEMO_TODAY)).taskRecords).toHaveLength(1);
+    const time = createDemoTime();
+    await time.logTime({ ...other, date: '2026-11-26', listedOn: DEMO_TODAY });
+    expect((await time.day(DEMO_TODAY)).taskRecords).toEqual([]);
+  });
+
   it('takes the record off when a timer started from its task is saved', async () => {
     const time = createDemoTime();
     await time.startTimer({

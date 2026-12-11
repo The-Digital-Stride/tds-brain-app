@@ -1498,6 +1498,53 @@ describe('Tasks with no time yet', () => {
     await waitFor(() => expect(document.activeElement?.getAttribute('data-focus')).toBe('myday:add'));
   });
 
+  it('time put on another day says which day, names the list it came from, and the row goes', async () => {
+    api.timeDay.mockResolvedValue(day({ taskRecords: [rec('a.md', 'Write the copy')] }));
+    api.timeLog.mockResolvedValue({});
+    await shown();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add time to Write the copy' }));
+    const form = await screen.findByRole('form', { name: /Log time/ });
+    fireEvent.change(within(form).getByLabelText('Date'), { target: { value: '2026-11-26' } });
+    fireEvent.change(within(form).getByLabelText('Minutes'), { target: { value: '30' } });
+    // The server takes the line off the day it was listed on (it is told which: `listedOn`).
+    api.timeDay.mockResolvedValue(day({ taskRecords: [] }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByText('Write the copy')).toBeNull());
+    expect(api.timeLog).toHaveBeenCalledWith(
+      expect.objectContaining({ date: '2026-11-26', listedOn: '2026-11-27', taskId: 'a.md' }),
+    );
+    const said = screen.getAllByText(/^Added 30 minutes to My day for 26 November\.$/);
+    expect(said).toHaveLength(1);
+    expect(said[0]?.closest('[role="status"]')).toBeTruthy();
+  });
+
+  it('says where the time went right under the card, not at the top of the sheet', async () => {
+    api.timeDay.mockResolvedValue(day({ taskRecords: two() }));
+    api.timeLog.mockResolvedValue({});
+    await shown();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add time to Write the copy' }));
+    const form = await screen.findByRole('form', { name: /Log time/ });
+    fireEvent.change(within(form).getByLabelText('Minutes'), { target: { value: '20' } });
+    api.timeDay.mockResolvedValue(day({ taskRecords: [rec('b.md', 'Check the menu')] }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    const said = await screen.findByText(/^Added 20 minutes to My day for 27 November\.$/);
+    expect(card().nextElementSibling?.contains(said)).toBe(true);
+  });
+
+  it('keeps the saved line when the day fails to load again straight after the save', async () => {
+    api.timeDay.mockResolvedValue(day({ taskRecords: [rec('a.md', 'Write the copy')] }));
+    api.timeLog.mockResolvedValue({});
+    await shown();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add time to Write the copy' }));
+    const form = await screen.findByRole('form', { name: /Log time/ });
+    fireEvent.change(within(form).getByLabelText('Minutes'), { target: { value: '20' } });
+    api.timeDay.mockRejectedValueOnce(new Error('No answer.'));
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    // The time was saved: once the day is back, the line that says so is still there.
+    expect(await screen.findByText(/^Added 20 minutes to My day for 27 November\.$/)).toBeTruthy();
+  });
+
   it('Remove calls the route, the answer replaces the day, and focus goes to the next row', async () => {
     api.timeDay.mockResolvedValue(day({ taskRecords: two() }));
     api.timeRemoveTaskRecord.mockResolvedValue(

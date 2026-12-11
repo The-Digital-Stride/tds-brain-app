@@ -32,6 +32,8 @@ export interface TimeSpot {
   title: string;
   /** The day the form starts on (YYYY-MM-DD); today when absent. Not "changed" until the person moves it. */
   date?: string;
+  /** The day whose "Tasks with no time yet" line the form was opened from: time put on another day clears that line. */
+  listedOn?: string;
 }
 
 function dayWords(date: string, today: string | null): string {
@@ -308,6 +310,7 @@ function Form({
         workItemId,
         project: spot.project,
         taskId: spot.taskId ?? null,
+        ...(spot.listedOn ? { listedOn: spot.listedOn } : {}),
         remember: spot.project && workItemId ? remember : false,
       };
       await api.timeLog(req);

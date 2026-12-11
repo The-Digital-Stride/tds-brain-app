@@ -8,7 +8,7 @@ benefit: Time you spend on tasks isn't forgotten when you confirm your day.
 roles: [owner, scout]
 related: [my-day, log-time, todos]
 since: 0.125.0
-reviewed: 2026-12-10
+reviewed: 2026-12-11
 ---
 
 Only owners and scouts can use this. Ask one if you need it.
@@ -38,6 +38,7 @@ When you open or add a task in a project, TDS Cortex notes it. My day then lists
 - A task with no project isn't listed. Personal tasks and finished tasks aren't either.
 - Each task is listed once a day, however often you open it.
 - Time from **Log time** or **Start timer** on the task counts too. The line goes.
+- You can change the **Date** in the form. The time goes to that day, and the line still goes. A note under the list says which day.
 - A removed task comes back if you open it again that day.
 - **Add time** shows only while Toolbox is connected.
 - The list stays on this Mac. Only time you add is sent, when you press **Confirm day**.

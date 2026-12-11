@@ -26,16 +26,23 @@ const ROW_LIMIT = 5;
  * The line that says time went onto a task from this card, or that a task was removed from it. The row has gone by then, so the line lives here,
  * in a status region that is always on the sheet (the one place a screen reader is told once).
  */
-export function TaskLogged() {
-  const s = useTime();
-  const text = s.logged?.at.startsWith(SPOT_PREFIX) ? s.logged.text : '';
-  // Leaving My day takes the line with it, so it isn't read out again on the next visit.
+/**
+ * Leaving My day takes the line with it, so it isn't read out again on the next visit. Held by the sheet, not by
+ * `TaskLogged`: that sits with the day, and a day that fails to load again just after a save must not lose the
+ * line (it would look as if nothing was saved).
+ */
+export function useClearTaskLoggedOnLeave(): void {
   useEffect(
     () => () => {
       if (time.get().logged?.at.startsWith(SPOT_PREFIX)) time.setLogged(null);
     },
     [],
   );
+}
+
+export function TaskLogged() {
+  const s = useTime();
+  const text = s.logged?.at.startsWith(SPOT_PREFIX) ? s.logged.text : '';
   return (
     <div className="myday-live" role="status">
       {text ? <p className="timelog-done">{text}</p> : null}
@@ -165,7 +172,14 @@ export function TaskRecords({ records, workDate }: { records: readonly TaskRecor
               </div>
               {visible && open === r.taskId ? (
                 <LogTimeForm
-                  spot={{ at, project: r.project, taskId: r.taskId, title: r.title, date: workDate }}
+                  spot={{
+                    at,
+                    project: r.project,
+                    taskId: r.taskId,
+                    title: r.title,
+                    date: workDate,
+                    listedOn: workDate,
+                  }}
                   hold="sheet"
                   onClose={() => close(r.taskId, i, at)}
                 />

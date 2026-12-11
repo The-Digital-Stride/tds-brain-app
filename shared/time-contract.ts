@@ -771,6 +771,12 @@ export interface LogTimeRequest {
   project?: ProjectKey | null;
   /** Cortex task id when logged from a task card: the entry's source is `cortex-task`. */
   taskId?: string | null;
+  /**
+   * The day (YYYY-MM-DD) whose "Tasks with no time yet" line this was logged from. When the time lands on a
+   * different day, that line is taken off its day: the person has dealt with it, though that day has no entry
+   * for the task. Ignored without `taskId`, and when it is the same day as `date` (the entry hides the line).
+   */
+  listedOn?: string | null;
   /** Remember `workItemId` for `project` (default true when both are given). */
   remember?: boolean;
 }

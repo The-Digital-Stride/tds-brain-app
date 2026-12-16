@@ -6,7 +6,7 @@
 import { existsSync, promises as fsp } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { getSessionMessages, listSessions, query } from '@anthropic-ai/claude-agent-sdk';
+import { getSessionMessages, listSessions, query, renameSession } from '@anthropic-ai/claude-agent-sdk';
 import { APP_HOST, DEFAULT_PORT } from '../shared/contract.ts';
 import type { BrainDecision, BrainRefusal } from '../shared/install-contract.ts';
 import type { LevelSources } from '../shared/levels-contract.ts';
@@ -33,6 +33,7 @@ import {
 } from './engine/demo-guard.ts';
 import { createKitTracker, loadKits, projectServers } from './engine/kits.ts';
 import { createApprovalMode, resolvePermissionMode } from './engine/permission-mode.ts';
+import { createRenameSession } from './engine/rename-session.ts';
 import { createSessionManager, type EngineFns } from './engine/session-manager.ts';
 import { createTrashSession } from './engine/trash-session.ts';
 import { createAuthCodes } from './http/security.ts';
@@ -141,6 +142,7 @@ const engine: EngineFns = demoMode
       listSessions: (opts) => listSessions(opts),
       getSessionMessages: (id, opts) => getSessionMessages(id, opts),
       trashSession: createTrashSession({ log }),
+      renameSession: createRenameSession({ rename: (id, title, opts) => renameSession(id, title, opts) }),
     };
 
 const store = createAppStore(config.dataDir);

@@ -8,7 +8,7 @@ benefit: Never lose a conversation, and switch between jobs in a click.
 roles: all
 related: [talking-to-claude, approvals-and-questions, home]
 since: 0.36.0
-reviewed: 2026-12-04
+reviewed: 2026-12-16
 ---
 
 ## What it does
@@ -27,8 +27,9 @@ The Chats drawer lists every chat you have with Claude. It keeps the ones you're
 2. Use the switch at the top (1). **Open** shows the chats you're using now. **Earlier** shows past ones.
 3. Click any chat to carry on with it. To start a new one, press the **+** button at the end of the switch row.
 4. In **Earlier**, chats are grouped by when you last used them. Pinned chats sit at the top.
+5. To rename a chat, point at its row and press the pencil. Type a name, then press **Save**. The pencil beside an open chat's title does the same.
 
-![The Chats drawer with two open chats and the Earlier switch.](images/chats-drawer.webp)
+![The Chats drawer with two open chats, the Earlier switch and a chat's rename pencil.](images/chats-drawer.webp)
 
 Once you have a personal chat, a second switch appears. It filters by **All**, **TDS** or **Personal**.
 

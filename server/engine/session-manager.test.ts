@@ -4839,6 +4839,131 @@ describe('chat kinds (TDS / Personal)', () => {
   });
 });
 
+describe('renaming a chat', () => {
+  const ID = '11111111-2222-4333-8444-555555555555';
+  function withRename(script?: Script) {
+    const fx = setup(script);
+    fx.past.push({ sessionId: ID, summary: 'Old chat', lastModified: 1_700_000_000_000 });
+    const renameSession = vi.fn(async (id: string, title: string) => {
+      const p = fx.past.find((x) => x.sessionId === id);
+      if (p) p.customTitle = title;
+    });
+    fx.engine.renameSession = renameSession;
+    return { ...fx, renameSession };
+  }
+
+  it('names an earlier chat, keeps its date and tells every tab', async () => {
+    const { renameSession } = withRename();
+    const fn = vi.fn();
+    mgr.onChange(fn);
+    expect(await mgr.rename(ID, '  Acme \n audit ')).toBe('Acme audit');
+    expect(renameSession).toHaveBeenCalledWith(ID, 'Acme audit', { dir: BRAIN, keepDate: true });
+    expect((await mgr.list()).past[0]?.title).toBe('Acme audit');
+    expect(fn).toHaveBeenCalled();
+  });
+
+  it('names an open chat by either id, at once and in its history', async () => {
+    const { renameSession } = withRename();
+    const s = await mgr.start({ prompt: 'hi' });
+    await flush();
+    await mgr.rename(s.id, 'One');
+    expect((await mgr.list()).live[0]?.title).toBe('One');
+    await mgr.rename('sdk-new-1', 'Two');
+    expect((await mgr.list()).live[0]?.title).toBe('Two');
+    expect(renameSession.mock.calls.map((c) => [c[0], c[1]])).toEqual([
+      ['sdk-new-1', 'One'],
+      ['sdk-new-1', 'Two'],
+    ]);
+  });
+
+  it('a name given before the chat has an id is saved when it arrives, once', async () => {
+    const { renameSession, queries } = withRename(async () => {});
+    const s = await mgr.start({ prompt: 'hi' });
+    await mgr.rename(s.id, 'Early');
+    expect(renameSession).not.toHaveBeenCalled();
+    queries[0]?.init();
+    await flush();
+    queries[0]?.result();
+    await flush();
+    expect(renameSession).toHaveBeenCalledTimes(1);
+    expect(renameSession).toHaveBeenCalledWith('sdk-new-1', 'Early', { dir: BRAIN, keepDate: false });
+  });
+
+  it('a save that fails on an open chat keeps the name and is tried again', async () => {
+    const { renameSession } = withRename();
+    const s = await mgr.start({ prompt: 'hi' });
+    await flush();
+    renameSession.mockRejectedValueOnce(new Error('no file yet'));
+    await mgr.rename(s.id, 'Kept');
+    expect((await mgr.list()).live[0]?.title).toBe('Kept');
+    await mgr.close(s.id);
+    expect(renameSession).toHaveBeenCalledTimes(2);
+    expect(renameSession).toHaveBeenLastCalledWith('sdk-new-1', 'Kept', expect.anything());
+  });
+
+  it('a failed save is tried again after the next reply, before any close', async () => {
+    const { renameSession } = withRename();
+    const s = await mgr.start({ prompt: 'hi' });
+    await flush();
+    renameSession.mockRejectedValueOnce(new Error('no file yet'));
+    await mgr.rename(s.id, 'Kept');
+    await mgr.send(s.id, 'more');
+    await flush();
+    expect(renameSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('a chat opened while its new name is being looked up or saved ends up with the new name', async () => {
+    const fx = withRename();
+    let saved: () => void = () => {};
+    fx.renameSession.mockImplementationOnce(() => new Promise<void>((r) => (saved = r)));
+    const renaming = mgr.rename(ID, 'New');
+    await flush();
+    const s = await mgr.start({ resume: ID });
+    expect(s.title).toBe('Old chat');
+    saved();
+    await renaming;
+    expect((await mgr.list()).live[0]?.title).toBe('New');
+    await mgr.close(s.id);
+
+    // Opened during the lookup: the name goes to the open chat, and to its history once.
+    fx.renameSession.mockClear();
+    let found: () => void = () => {};
+    const gate = new Promise<void>((r) => (found = r));
+    const original = fx.engine.listSessions;
+    fx.engine.listSessions = vi.fn(async () => {
+      await gate;
+      return fx.past;
+    });
+    const second = mgr.rename(ID, 'Newer');
+    fx.engine.listSessions = original;
+    await mgr.start({ resume: ID });
+    found();
+    await second;
+    expect((await mgr.list()).live[0]?.title).toBe('Newer');
+    expect(fx.renameSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('a reopened chat keeps its given name', async () => {
+    withRename();
+    await mgr.rename(ID, 'Given');
+    expect((await mgr.start({ resume: ID })).title).toBe('Given');
+  });
+
+  it('refuses an empty or long name, an unknown chat and a closed one, and says when a save fails', async () => {
+    const { renameSession } = withRename();
+    for (const bad of ['', ' \n ', 'x'.repeat(61), undefined, 3])
+      await expectCode(mgr.rename(ID, bad as string), 'bad-request');
+    await expectCode(mgr.rename('99999999-2222-4333-8444-555555555555', 'N'), 'not-found');
+    await expectCode(mgr.rename('../../x', 'N'), 'not-found');
+    const s = await mgr.start({ prompt: 'hi' });
+    await mgr.close(s.id);
+    await expectCode(mgr.rename(s.id, 'N'), 'session-closed');
+    expect(renameSession).not.toHaveBeenCalled();
+    renameSession.mockRejectedValueOnce(new Error('disk'));
+    await expectCode(mgr.rename(ID, 'x'.repeat(60)), 'internal');
+  });
+});
+
 describe('deleting an earlier chat', () => {
   const ID = '11111111-2222-4333-8444-555555555555';
 

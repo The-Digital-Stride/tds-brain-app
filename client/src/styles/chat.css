@@ -1091,6 +1091,10 @@
     font-weight: 600;
     white-space: nowrap;
   }
+  /* biome-ignore lint/style/noDescendingSpecificity: a chat's tag is never inside a helper's report. */
+  .chat-tag > .icon {
+    flex: none;
+  }
   .chat-tag > span {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1108,8 +1112,13 @@
   button.chat-tag[data-match]:hover {
     background: var(--wash-strong);
   }
+  /* The chat's name matters most: the tag gives up its room before the name does. */
+  .crumb > .rename-btn ~ :is(.menu-wrap, .chat-tag) {
+    flex-shrink: 12;
+    min-width: 72px;
+  }
   /* End chat: the words go on a narrow sheet, the icon and its tooltip stay. */
-  @container sheet (max-width: 700px) {
+  @container sheet (max-width: 900px) {
     .chat-end-words {
       display: none;
     }

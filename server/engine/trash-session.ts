@@ -25,6 +25,32 @@ export function projectDirName(realBrainPath: string): string {
   return realBrainPath.normalize('NFC').replace(/[^a-zA-Z0-9]/g, '-');
 }
 
+/**
+ * The folder Claude Code keeps a project's chats in, or null when it can't be worked out. Shared by deleting and
+ * renaming a chat.
+ */
+export async function historyDir(
+  dir: string,
+  deps: { configDir?: string; env?: NodeJS.ProcessEnv; realpath?: (p: string) => Promise<string> } = {},
+): Promise<string | null> {
+  const env = deps.env ?? process.env;
+  const realpath = deps.realpath ?? ((p: string) => fsp.realpath(p));
+  const configDir = deps.configDir ?? env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude');
+  let folderName: string;
+  if (env.CLAUDE_CONFIG_DIR && env.CLAUDE_CODE_PROJECT_DIR_NAME !== undefined) {
+    if (!SAFE_DIR_NAME.test(env.CLAUDE_CODE_PROJECT_DIR_NAME)) return null;
+    folderName = env.CLAUDE_CODE_PROJECT_DIR_NAME;
+  } else {
+    try {
+      folderName = projectDirName(await realpath(dir));
+    } catch {
+      return null;
+    }
+  }
+  if (folderName.length > MAX_DIR_NAME) return null;
+  return join(configDir, 'projects', folderName);
+}
+
 export interface TrashDeps {
   /** Runs one program with its arguments, no shell. Rejects on a non-zero exit. */
   run?: (file: string, args: string[]) => Promise<void>;
@@ -61,32 +87,15 @@ const defaultLstat = async (p: string): Promise<Stats | null> => {
  */
 export function createTrashSession(deps: TrashDeps = {}) {
   const run = deps.run ?? defaultRun;
-  const env = deps.env ?? process.env;
   const lstat = deps.lstat ?? defaultLstat;
-  const realpath = deps.realpath ?? ((p: string) => fsp.realpath(p));
   const log = deps.log ?? (() => {});
 
   return async function trashSession(id: string, opts: { dir: string }): Promise<void> {
     const notFound = () => new SessionError('not-found', MSG_NOT_FOUND);
     const failed = () => new SessionError('internal', MSG_FAILED);
 
-    const configDir = deps.configDir ?? env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude');
-    let folderName: string;
-    if (env.CLAUDE_CONFIG_DIR && env.CLAUDE_CODE_PROJECT_DIR_NAME !== undefined) {
-      if (!SAFE_DIR_NAME.test(env.CLAUDE_CODE_PROJECT_DIR_NAME)) throw notFound();
-      folderName = env.CLAUDE_CODE_PROJECT_DIR_NAME;
-    } else {
-      let real: string;
-      try {
-        real = await realpath(opts.dir);
-      } catch {
-        throw notFound();
-      }
-      folderName = projectDirName(real);
-    }
-    if (folderName.length > MAX_DIR_NAME) throw notFound();
-
-    const projectDir = join(configDir, 'projects', folderName);
+    const projectDir = await historyDir(opts.dir, deps);
+    if (!projectDir) throw notFound();
     const jsonl = join(projectDir, `${id}.jsonl`);
     const folder = join(projectDir, id);
 

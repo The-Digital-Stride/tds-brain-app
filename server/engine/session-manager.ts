@@ -43,6 +43,7 @@ import {
   type AskQuestion,
   type AttachmentInfo,
   type BrainReaders,
+  CHAT_NAME_MAX,
   type ChatEvent,
   type ChatFileChanges,
   type ChatFilesSnapshot,
@@ -108,6 +109,7 @@ import { createChatPlaceStore } from '../store/chat-places.ts';
 import { type ChatSummaryStore, createChatSummaryStore } from '../store/chat-summaries.ts';
 import type { ContextReadingStore } from '../store/context-readings.ts';
 import type { PageCopyStore } from '../store/page-copies.ts';
+import { oneLine } from '../time/chat-titles.ts';
 import { GONE_MESSAGE, type StagedFile, UploadError, type UploadStaging } from '../uploads/staging.ts';
 import { approvalSubject } from './approval-subject.ts';
 import {
@@ -227,6 +229,11 @@ export interface EngineFns {
    * fakes still fit: without it, deleting is `internal`.
    */
   trashSession?(sessionId: string, opts: { dir: string }): Promise<void>;
+  /**
+   * Saves a chat's name in its history. `keepDate` leaves its "last used" date as it was. Rejects when the chat has no
+   * history file. Optional so older engines and test fakes still fit.
+   */
+  renameSession?(sessionId: string, title: string, opts: { dir: string; keepDate: boolean }): Promise<void>;
 }
 
 export interface SessionManagerOptions {
@@ -355,6 +362,12 @@ export interface Subscription {
 export interface SessionManager extends LevelSessionApi {
   /** Moves an earlier chat to the Bin. Throws SessionError: bad-request | not-found | already-open | internal. */
   deletePast(sdkSessionId: string): Promise<void>;
+  /**
+   * Names a chat, open or earlier (by `sdkSessionId`, or an open chat's own id), and answers the name as saved. An
+   * open chat with no history file yet takes the name at once and saves it when the file exists. Throws SessionError:
+   * bad-request | not-found | session-closed | already-open (being deleted) | internal.
+   */
+  rename(id: string, title: string): Promise<string>;
   list(): Promise<SessionList>;
   start(req: StartSessionRequest): Promise<LiveSession>;
   /** `attachments`: upload ids; with them, `text` may be empty. */
@@ -459,7 +472,7 @@ const DEFAULT_CLOSE_TIMEOUT_MS = 15_000;
 const MAX_PROMPT_CHARS = 100_000;
 const BUSY_MESSAGE = 'Claude is still working on the last message. Wait, or stop it first.';
 const MAX_ANSWER_CHARS = 10_000;
-const TITLE_CHARS = 60;
+const TITLE_CHARS = CHAT_NAME_MAX;
 /** A chat id is a UUID, nothing else, so it can never point outside the history folder. */
 const UUID_RE = SESSION_UUID_PATTERN;
 /** A resumed chat with no stored level runs at this, and re-picks upward only (decision 6). */
@@ -1371,6 +1384,12 @@ interface Session {
   /** How the latest reply ended; set by every `turn-end` event. */
   lastTurn?: 'ok' | 'stopped' | 'failed';
   title: string;
+  /** The name the person gave this chat while it was open, or null. */
+  givenName: string | null;
+  /** The chat id and name last saved to its history, so each is saved once and a new id gets it too. */
+  savedName: string | null;
+  /** Saves of the name run one at a time, in order. */
+  nameChain: Promise<void>;
   client: string | null;
   /** The project this chat is for (its live key from the projects index), or null. Fixed for the chat's life. */
   project: ProjectKey | null;
@@ -1778,6 +1797,27 @@ export function createSessionManager(opts: SessionManagerOptions): SessionManage
     };
   }
 
+  /**
+   * Saves the name a person gave an open chat, once its history file exists. A save that fails is tried again after
+   * the next reply and when the chat closes; until then the open chat keeps the name.
+   */
+  function saveName(s: Session): Promise<void> {
+    s.nameChain = s.nameChain.then(async () => {
+      const save = opts.engine.renameSession;
+      const name = s.givenName;
+      const sid = s.sdkSessionId;
+      if (!save || name === null || !sid || s.savedName === `${sid} ${name}`) return;
+      try {
+        // With no engine running the chat is only open to read, so its "last used" date stays.
+        await save(sid, name, { dir: opts.brainRoot, keepDate: s.query === null });
+        s.savedName = `${sid} ${name}`;
+      } catch {
+        log("A chat's new name couldn't be saved yet.");
+      }
+    });
+    return s.nameChain;
+  }
+
   function clearIdle(s: Session): void {
     if (s.idleTimer) clearTimeout(s.idleTimer);
     s.idleTimer = null;
@@ -1818,6 +1858,9 @@ export function createSessionManager(opts: SessionManagerOptions): SessionManage
       id: randomUUID(),
       sdkSessionId: fields.sdkSessionId,
       title: fields.title,
+      givenName: null,
+      savedName: null,
+      nameChain: Promise.resolve(),
       client,
       project: project?.key ?? null,
       todoId: fields.todoId,
@@ -2265,6 +2308,8 @@ export function createSessionManager(opts: SessionManagerOptions): SessionManage
         if (s.unsavedLevel) saveLevel(s, s.unsavedLevel);
         // A personal chat is saved under every id it gets (the old entry stays).
         if (s.kind === 'personal') void chatKinds.set(sid, 'personal');
+        // So is the name the person gave it.
+        void saveName(s);
         // So is its place (Projects R2 decision 3): a reopened chat gets its client and project back.
         if (s.client !== null || s.project !== null)
           void chatPlaces.set(sid, { client: s.client, project: s.project });
@@ -2303,6 +2348,7 @@ export function createSessionManager(opts: SessionManagerOptions): SessionManage
       dropHelper(s, raw.tool_use_id);
     }
     if (raw.type === 'result') {
+      if (s.givenName !== null) void saveName(s);
       // A stopped reply's pages become versions now (O4); otherwise the person's next message does it.
       if (s.interruptRequested) s.files?.boundary();
       s.turnRunning = false;
@@ -3581,6 +3627,8 @@ export function createSessionManager(opts: SessionManagerOptions): SessionManage
     s.closed = (async () => {
       try {
         await closeEngine(s);
+        // The last chance for a name given before the chat had a history file.
+        await saveName(s);
       } finally {
         closingSessions.delete(s);
         s.files?.boundary();
@@ -4418,6 +4466,46 @@ export function createSessionManager(opts: SessionManagerOptions): SessionManage
       kitFor(s)?.onKind(kitKey(s), kind);
       notifyChanged();
       return snapshot(s);
+    },
+
+    async rename(id, title) {
+      const name = typeof title === 'string' ? oneLine(title) : '';
+      if (!name) throw new SessionError('bad-request', 'Type a name for the chat first.');
+      if (name.length > CHAT_NAME_MAX) {
+        throw new SessionError('bad-request', `Keep the name to ${CHAT_NAME_MAX} characters or fewer.`);
+      }
+      const openChat = () => live.get(id) ?? [...live.values()].find((x) => x.sdkSessionId === id);
+      const nameOpen = async (s: Session) => {
+        s.title = name;
+        s.givenName = name;
+        notifyChanged();
+        await saveName(s);
+        return name;
+      };
+      const open = openChat();
+      if (open) return nameOpen(open);
+      if (closedIds.has(id)) {
+        throw new SessionError('session-closed', 'That chat has been closed. Find it under Earlier.');
+      }
+      const save = opts.engine.renameSession;
+      if (!save) throw new SessionError('internal', "Renaming chats isn't available here.");
+      if (!UUID_RE.test(id) || !(await listPast()).some((p) => p.sessionId === id)) {
+        throw new SessionError('not-found', 'That chat could not be found.');
+      }
+      // Re-check synchronously: it may have been opened or deleted while we awaited.
+      const opened = openChat();
+      if (opened) return nameOpen(opened);
+      if (deleting.has(id)) throw new SessionError('already-open', 'That chat is being deleted.');
+      try {
+        await save(id, name, { dir: opts.brainRoot, keepDate: true });
+      } catch {
+        throw new SessionError('internal', "That name couldn't be saved. Try again.");
+      }
+      // Opened while the name was being saved: it read the old one.
+      const late = openChat();
+      if (late) late.title = name;
+      notifyChanged();
+      return name;
     },
 
     async deletePast(sdkSessionId) {

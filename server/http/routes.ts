@@ -79,6 +79,7 @@ import {
   type PermissionReply,
   parseHomeShortcut,
   type QuestionReply,
+  type RenameChatResponse,
   ROUTES,
   SECTION_ID_PATTERN,
   SECTIONS_MAX,
@@ -3090,7 +3091,8 @@ async function askPage(
 }
 
 const PAST_SESSION = /^\/api\/sessions\/past\/([^/]+)$/;
-const SESSION_ACTION = /^\/api\/sessions\/([^/]+)\/(messages|permission|answer|interrupt|resend|close|kind)$/;
+const SESSION_ACTION =
+  /^\/api\/sessions\/([^/]+)\/(messages|permission|answer|interrupt|resend|close|kind|title)$/;
 const SESSION_LEVEL = /^\/api\/sessions\/([^/]+)\/level$/;
 const SESSION_CONTEXT = /^\/api\/sessions\/([^/]+)\/context$/;
 const SESSION_FILE_CHANGES = /^\/api\/sessions\/([^/]+)\/file-changes\/([^/]+)$/;
@@ -3949,6 +3951,13 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: R
     if (m[2] === 'kind') {
       if (!isTodoScope(body.kind)) throw new HttpError(400, 'bad-request', 'Choose TDS or Personal.');
       sendJson(res, 200, { session: await ctx.sessions.setKind(id, body.kind) });
+      return;
+    }
+    if (m[2] === 'title') {
+      // The name is checked by the session manager.
+      sendJson(res, 200, {
+        title: await ctx.sessions.rename(id, body.title as string),
+      } satisfies RenameChatResponse);
       return;
     }
     switch (m[2]) {

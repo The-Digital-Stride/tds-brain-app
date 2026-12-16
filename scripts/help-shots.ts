@@ -1151,6 +1151,10 @@ async function takeShot(browser: Browser, shot: HelpShot, words: string[]): Prom
     await sleep(400);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.mouse.move(0, 0);
+    if (shot.hover) {
+      await page.locator(shot.hover).first().hover();
+      await sleep(300);
+    }
 
     await page.locator(shot.crop).first().scrollIntoViewIfNeeded();
     const pad = shot.pad ?? 16;

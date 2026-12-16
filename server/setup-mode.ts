@@ -93,6 +93,7 @@ export function createSetupSessions(): SessionManager {
     close: notFound,
     deletePast: notFound,
     setKind: notFound,
+    rename: notFound,
     closeAll: async () => {},
     subscribe: () => {
       throw new SessionError('not-found', NO_CHAT);

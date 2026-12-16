@@ -1744,6 +1744,23 @@ export interface SetChatKindRequest {
   kind: ChatKind;
 }
 
+/** The longest name a person can give a chat: what the lists show before they cut a title short. */
+export const CHAT_NAME_MAX = 60;
+
+/**
+ * `POST ROUTES.sessionTitle(id)` body. Reply 200 RenameChatResponse. The title is put on one line; an empty one, or one
+ * longer than CHAT_NAME_MAX, is 400 `bad-request`. An unknown chat is 404 `not-found`, one being deleted 409
+ * `already-open`.
+ */
+export interface RenameChatRequest {
+  title: string;
+}
+
+/** The name as saved (one line, spaces tidied). */
+export interface RenameChatResponse {
+  title: string;
+}
+
 export interface SessionList {
   live: LiveSession[];
   /** Claude Code's own history for the brain folder, newest first, minus any that are live now. */
@@ -2331,6 +2348,7 @@ export interface ApiError {
  *   POST /api/sessions/:id/answer     QuestionReply      → OkResponse
  *   POST /api/sessions/:id/interrupt  {}                 → OkResponse
  *   POST /api/sessions/:id/close      {}                 → OkResponse
+ *   POST /api/sessions/:id/title      RenameChatRequest  → RenameChatResponse
  *   POST /api/sessions/:id/level      ChatLevelRequest   → { level: TurnLevel }
  *   GET  /api/skill-levels                      → SkillLevels
  *   POST /api/skill-levels     SetSkillLevelRequest → SkillLevels
@@ -2504,6 +2522,11 @@ export const ROUTES = {
   pastSession: (sdkSessionId: string) => `/api/sessions/past/${encodeURIComponent(sdkSessionId)}`,
   /** `POST`: SetChatKindRequest → StartSessionResponse (`{ session }`). */
   sessionKind: (id: string) => `/api/sessions/${encodeURIComponent(id)}/kind`,
+  /**
+   * `POST`: RenameChatRequest → RenameChatResponse. `id` is a chat's `sdkSessionId`, open or earlier, or an open
+   * chat's own id while it has no `sdkSessionId` yet. The name is saved in Claude Code's own history.
+   */
+  sessionTitle: (id: string) => `/api/sessions/${encodeURIComponent(id)}/title`,
   /**
    * `GET`: ChatFileChanges for one `ChatFile.key` of a live chat. 404 `not-found` for an unknown chat
    * or a key with no edits in it; `session-closed` as for the other session routes. `no-store`.

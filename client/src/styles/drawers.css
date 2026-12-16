@@ -103,6 +103,7 @@
   @media (hover: hover) {
     .skill-row .icon-btn[aria-pressed="false"],
     .line .star-btn[aria-pressed="false"],
+    .line .rename-btn,
     .todo .star-btn[aria-pressed="false"],
     .todo .todo-flag {
       opacity: 0;
@@ -110,6 +111,7 @@
     }
     .skill-row:is(:hover, :focus-within) .icon-btn[aria-pressed="false"],
     .line:is(:hover, :focus-within) .star-btn[aria-pressed="false"],
+    .line:is(:hover, :focus-within) .rename-btn,
     .todo:is(:hover, :focus-within) .star-btn[aria-pressed="false"],
     .todo:is(:hover, :focus-within) .todo-flag {
       opacity: 1;
@@ -129,6 +131,7 @@
   @media (prefers-reduced-motion: reduce) {
     .skill-row .icon-btn,
     .line .star-btn,
+    .line .rename-btn,
     .todo .star-btn,
     .todo .todo-flag {
       transition: none;
@@ -390,6 +393,33 @@
   }
   .chats-switch > .icon-btn {
     flex: none;
+  }
+  /* A chat's name box. In a row the buttons sit under the box, so the name has the row's whole width; in the strip
+     under the chat's bar it is all one line. */
+  .rename-form {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-6);
+  }
+  /* biome-ignore lint/style/noDescendingSpecificity: a name box is never in the Tasks drawer's filter row. */
+  .rename-form > .field {
+    flex: 1;
+    min-width: 0;
+    max-width: 420px;
+  }
+  .line > .rename-form {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .line > .rename-form > .field {
+    flex: 1 0 100%;
+    max-width: none;
+  }
+  /* A chat row has up to three buttons: they sit closer together, so the title keeps its width. */
+  .line > .rename-btn {
+    margin-inline: calc(-1 * var(--sp-8));
   }
   .todo-note {
     margin: 0;

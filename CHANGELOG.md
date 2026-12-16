@@ -2,6 +2,10 @@
 
 Written automatically. When a `feat`, `fix`, `perf` or `refactor` commit lands on `main` (committed there or merged in), a git hook bumps the version in `package.json` and adds an entry here; for a pull request merged on GitHub, the Release workflow (`.github/workflows/release.yml`) does the same through a small release PR. See `scripts/bump-version.ts`.
 
+## v0.127.0 — 2026-12-16
+
+- **feat**: rename a chat, from its row or its title
+
 ## v0.126.0 — 2026-12-16
 
 - **feat**: choose how often Claude asks, on the Claude tab

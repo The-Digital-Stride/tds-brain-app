@@ -321,9 +321,18 @@ class DemoQuery implements EngineQuery {
 }
 
 export function createDemoEngine(): EngineFns {
+  // Names given in the demo last until it stops.
+  const names = new Map<string, string>();
   return {
     query: ({ prompt, options }) => new DemoQuery(options, prompt),
-    listSessions: async () => PAST.map((p) => ({ ...p })),
+    listSessions: async () =>
+      PAST.map((p) => {
+        const customTitle = names.get(p.sessionId);
+        return customTitle ? { ...p, customTitle } : { ...p };
+      }),
+    renameSession: async (id, title) => {
+      names.set(id, title);
+    },
     getSessionMessages: async (id): Promise<HistoryMessage[]> => {
       const lines = HISTORY[id] ?? [];
       return lines.map((text, i) => ({

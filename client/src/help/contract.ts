@@ -165,6 +165,8 @@ export type HelpForContext = (ctx: HelpContext, library: HelpLibrary) => string;
  * `scene` names a scripted scene in scripts/help-shots.ts; `crop` and callout `target`s are CSS selectors.
  */
 export interface HelpShot {
+  /** CSS selector the pointer rests on, for buttons that only show on the row under it. Absent: the pointer is away. */
+  hover?: string;
   id: string;
   scene: string;
   crop: string;

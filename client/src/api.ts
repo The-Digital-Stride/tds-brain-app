@@ -50,6 +50,8 @@ import type {
   OkResponse,
   PermissionReply,
   QuestionReply,
+  RenameChatRequest,
+  RenameChatResponse,
   SendMessageRequest,
   SessionList,
   SetChatKindRequest,
@@ -426,6 +428,8 @@ export const api = {
     request<Record<string, never>>('DELETE', ROUTES.pastSession(id), undefined, undefined, {
       keepalive: true,
     }),
+  renameChat: (id: string, title: string) =>
+    request<RenameChatResponse>('POST', ROUTES.sessionTitle(id), { title } satisfies RenameChatRequest),
   setChatKind: (id: string, kind: ChatKind) =>
     request<StartSessionResponse>('POST', ROUTES.sessionKind(id), { kind } satisfies SetChatKindRequest),
   /**

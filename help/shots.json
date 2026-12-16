@@ -42,6 +42,7 @@
   {
     "id": "chats-drawer",
     "scene": "chats-drawer",
+    "hover": "#drawer .line .line-main",
     "crop": "#drawer",
     "pad": 0,
     "callouts": [
@@ -50,7 +51,7 @@
         "target": "#drawer .seg"
       }
     ],
-    "alt": "The Chats drawer with two open chats and the Earlier switch."
+    "alt": "The Chats drawer with two open chats, the Earlier switch and a chat's rename pencil."
   },
   {
     "id": "project-chat",

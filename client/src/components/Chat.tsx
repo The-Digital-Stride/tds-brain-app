@@ -8,6 +8,7 @@ import { ChatDrawerHead } from '../shell/ChatDrawerHead.tsx';
 import { Confirm } from '../shell/Confirm.tsx';
 import { Icon } from '../shell/Icon.tsx';
 import { Menu, type MenuItem } from '../shell/Menu.tsx';
+import { RenameButton, RenameForm, useRenaming } from '../shell/RenameChat.tsx';
 import { SearchSelect } from '../shell/SearchSelect.tsx';
 import { SheetBar } from '../shell/SheetBar.tsx';
 import { useShell } from '../shell/ShellProvider.tsx';
@@ -114,6 +115,12 @@ export function ChatView({ placement = 'sheet' }: { placement?: 'sheet' | 'drawe
   const clients = boot?.clients ?? [];
   const title = live?.title || 'Chat';
   const workingOn = useWorkingOn(clients);
+  // Changing this chat's name, in a strip under the bar (the bar has no room for a box).
+  const { renaming, pencil, start, done: endRename } = useRenaming(sessionId ?? '');
+  const startRename = () => {
+    setPicking(false);
+    start();
+  };
 
   // Save to project (plan 2026-11-24-chat-summary-updates): only once there is a reply to save, and only when
   // this person may add project updates. The chat's own project is used when it is still a live one.
@@ -136,7 +143,11 @@ export function ChatView({ placement = 'sheet' }: { placement?: 'sheet' | 'drawe
     if (working) return;
     const own = live?.project ? savable.find((c) => c.key === live.project) : undefined;
     if (own) saveTo(own.key);
-    else setPicking((v) => !v);
+    else {
+      // One strip under the bar at a time.
+      if (renaming) endRename();
+      setPicking((v) => !v);
+    }
   };
 
   const draftFor = (id: string | null) => (id !== null && handoff?.session === id ? handoff.text : '');
@@ -345,7 +356,20 @@ export function ChatView({ placement = 'sheet' }: { placement?: 'sheet' | 'drawe
           crumb="Chats"
           onCrumb={openChats}
           title={title}
-          titleEnd={placeTag}
+          titleEnd={
+            <>
+              {live ? (
+                <RenameButton
+                  title={title}
+                  pencil={pencil}
+                  onPress={renaming ? endRename : startRename}
+                  size="small"
+                  open={renaming}
+                />
+              ) : null}
+              {placeTag}
+            </>
+          }
           panel="Files and details"
         >
           {saveButton}
@@ -378,6 +402,17 @@ export function ChatView({ placement = 'sheet' }: { placement?: 'sheet' | 'drawe
       )}
 
       {savePicker}
+      {live && renaming ? (
+        <div className="chat-save-pick">
+          <RenameForm
+            key={sessionId}
+            id={live.sdkSessionId ?? live.id}
+            title={title}
+            onDone={endRename}
+            labelled
+          />
+        </div>
+      ) : null}
 
       {chat.items.length > 0 ? (
         <Transcript

@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
   },
   projects: null as unknown,
   openChat: vi.fn(),
+  renameChat: vi.fn(async () => {}),
 }));
 const api = vi.hoisted(() => ({
   answerPermission: vi.fn().mockResolvedValue({ ok: true }),
@@ -89,6 +90,7 @@ vi.mock('../store.tsx', () => ({
     expandChatDrawer: h.expandChatDrawer,
     chatDrawer: h.chatDrawer,
     openChat: h.openChat,
+    renameChat: h.renameChat,
   }),
 }));
 vi.mock('../state/projects.ts', async (orig) => ({
@@ -891,11 +893,25 @@ describe('the chat bar: place tag, End chat and the Chats lead (top bar plan, de
     h.openView.mockClear();
   });
 
-  it('puts the tag inside the title group, right after the h1', () => {
+  it('puts the rename pencil right after the h1, then the tag, inside the title group', () => {
     render(sheet());
     const h1 = screen.getByRole('heading', { level: 1 });
-    // The tag's button sits in the menu's wrapper, which is the h1's next sibling.
-    expect(h1.nextElementSibling?.querySelector('.chat-tag')).toBeTruthy();
+    const pencil = h1.nextElementSibling;
+    expect(pencil?.getAttribute('aria-label')).toBe('Rename chat: T');
+    // The tag's button sits in the menu's wrapper.
+    expect(pencil?.nextElementSibling?.querySelector('.chat-tag')).toBeTruthy();
+  });
+
+  it('the pencil opens the name box under the bar, with the title still there; Enter names the chat', () => {
+    render(sheet());
+    fireEvent.click(screen.getByRole('button', { name: 'Rename chat: T' }));
+    const box = screen.getByRole('textbox', { name: 'Chat name' });
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('T');
+    expect(box.closest('.chat-save-pick')).toBeTruthy();
+    fireEvent.change(box, { target: { value: 'Acme audit' } });
+    fireEvent.submit(box);
+    expect(h.renameChat).toHaveBeenCalledWith('s1', 'Acme audit');
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Rename chat: T');
   });
 
   it('is a menu button with Work on and Open project even while Working on is off', () => {

@@ -2996,6 +2996,39 @@ describe('POST /api/sessions/:id/kind', () => {
   });
 });
 
+describe('POST /api/sessions/:id/title', () => {
+  it('passes the decoded id and the name on and answers the saved name', async () => {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ title: ' Acme ' }))]), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+    });
+    const sent = { status: 0, body: '' };
+    const res = {
+      headersSent: false,
+      writeHead: (status: number) => {
+        sent.status = status;
+      },
+      end: (text: string) => {
+        sent.body = text;
+      },
+    };
+    const calls: unknown[] = [];
+    const rename = async (id: string, title: string) => {
+      calls.push([id, title]);
+      return 'Acme';
+    };
+    await handleApi(
+      req as unknown as IncomingMessage,
+      res as unknown as ServerResponse,
+      new URL(`http://127.0.0.1:3877${ROUTES.sessionTitle('abc d')}`),
+      { sessions: { rename }, log: () => {} } as unknown as RouteContext,
+    );
+    expect(sent.status).toBe(200);
+    expect(JSON.parse(sent.body)).toEqual({ title: 'Acme' });
+    expect(calls).toEqual([['abc d', ' Acme ']]);
+  });
+});
+
 describe('DELETE /api/sessions/past/:id', () => {
   const ID = '11111111-2222-4333-8444-555555555555';
   async function send(method: string, path: string, deletePast: (id: string) => Promise<void>) {

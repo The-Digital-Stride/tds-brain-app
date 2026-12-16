@@ -539,6 +539,11 @@ export interface Store {
   /** Marks an open chat TDS or personal; the list updates at once, and a failure shows in `actionError`. */
   setChatKind: (id: string, kind: ChatKind) => Promise<void>;
   /**
+   * Names a chat, open or earlier (by `sdkSessionId`, or an open chat's own id before it has one). The lists update at
+   * once; a failure shows in `actionError` and puts the old name back.
+   */
+  renameChat: (id: string, title: string) => Promise<void>;
+  /**
    * Stars or unstars a chat by its `sdkSessionId`. The star moves at once; a failure puts the saved list back
    * and shows in `actionError`.
    */
@@ -1264,6 +1269,30 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const { session } = await api.setChatKind(id, kind);
         setActionError(null);
         setSessions((s) => (s ? { ...s, live: s.live.map((c) => (c.id === id ? session : c)) } : s));
+      } catch (err) {
+        setActionError(messageOf(err));
+        void loadSessions();
+      }
+    },
+    [loadSessions],
+  );
+
+  const renameChat = useCallback(
+    async (id: string, title: string) => {
+      const named = (to: string) =>
+        setSessions((s) =>
+          s
+            ? {
+                live: s.live.map((c) => (c.id === id || c.sdkSessionId === id ? { ...c, title: to } : c)),
+                past: s.past.map((c) => (c.sdkSessionId === id ? { ...c, title: to } : c)),
+              }
+            : s,
+        );
+      named(title);
+      try {
+        const saved = await api.renameChat(id, title);
+        setActionError(null);
+        named(saved.title);
       } catch (err) {
         setActionError(messageOf(err));
         void loadSessions();
@@ -2235,6 +2264,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       resumeChatDelete,
       chatNotice,
       setChatKind,
+      renameChat,
       toggleFavouriteChat,
       toggleFavouriteTodo,
       toggleFavouriteFile,
@@ -2336,6 +2366,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       resumeChatDelete,
       chatNotice,
       setChatKind,
+      renameChat,
       toggleFavouriteChat,
       toggleFavouriteTodo,
       toggleFavouriteFile,

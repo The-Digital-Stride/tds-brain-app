@@ -13,6 +13,7 @@ import type { ChatsTab } from './contract.ts';
 import { Fold } from './Fold.tsx';
 import { HelperRows, helperCount, helpersWorking } from './HelperRows.tsx';
 import { Icon } from './Icon.tsx';
+import { RenameButton, RenameForm, useRenaming } from './RenameChat.tsx';
 import { Seg } from './Seg.tsx';
 import { useShell } from './ShellProvider.tsx';
 import { NO_FAVOURITES, StarButton, useStarFocus } from './StarButton.tsx';
@@ -41,6 +42,13 @@ function OpenRow({
   const busyHelpers = helpersWorking(chat);
   const { list: projectList } = useProjects();
   const place = chatPlaceWords(chat.client, chat.project, boot?.clients ?? [], projectList?.projects);
+  const { renaming, pencil, start, done } = useRenaming();
+  if (renaming)
+    return (
+      <li className="line" aria-current={current ? 'true' : undefined}>
+        <RenameForm id={chat.sdkSessionId ?? chat.id} title={title} onDone={done} />
+      </li>
+    );
   return (
     <li className="line" aria-current={current ? 'true' : undefined}>
       <button
@@ -66,6 +74,7 @@ function OpenRow({
       {chat.sdkSessionId ? (
         <StarButton id={chat.sdkSessionId} title={title} on={favourite} onPress={onStar} />
       ) : null}
+      <RenameButton title={title} pencil={pencil} onPress={start} />
       {/* End chat has its own icon: X only ever puts a surface away (design system, Actions rule 3). */}
       <button
         type="button"
@@ -103,6 +112,13 @@ function PastRow({
   const { list: projectList } = useProjects();
   const place = chatPlaceWords(chat.client, chat.project, boot?.clients ?? [], projectList?.projects);
   const title = chat.title || 'New chat';
+  const { renaming, pencil, start, done } = useRenaming();
+  if (renaming)
+    return (
+      <li className="line">
+        <RenameForm id={chat.sdkSessionId} title={title} onDone={done} />
+      </li>
+    );
   return (
     <li className="line">
       <button
@@ -124,6 +140,7 @@ function PastRow({
         </span>
       </button>
       <StarButton id={chat.sdkSessionId} title={title} on={favourite} onPress={onStar} />
+      <RenameButton title={title} pencil={pencil} onPress={start} />
       <button
         type="button"
         className="icon-btn"

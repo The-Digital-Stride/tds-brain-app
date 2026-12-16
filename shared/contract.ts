@@ -1435,6 +1435,11 @@ export interface AppPrefs {
    */
   levelMode: LevelMode;
   /**
+   * How chats ask for approval, chosen on this Mac in Settings → Claude → Approvals. null (the default) follows the
+   * person's own Claude Code settings. Optional because an older server sends none: Settings then shows no switch.
+   */
+  approvals?: ApprovalsChoice | null;
+  /**
    * Favourite chats (plan 2026-11-14-chat-favourites): `sdkSessionId`s (UUIDs) in the order they were starred,
    * at most FAVOURITE_CHATS_MAX. Shown first in the Chats drawer. This server always sends it; optional because
    * an older server sends none, which reads as [].
@@ -1533,6 +1538,7 @@ export const DEFAULT_PREFS: AppPrefs = {
   model: null,
   effort: null,
   levelMode: 'auto',
+  approvals: null,
   favouriteChats: [],
   favouriteTodos: [],
   favouriteFiles: [],
@@ -1553,12 +1559,16 @@ export interface AppStore {
 // ---------------------------------------------------------------------------
 
 /**
- * How chats ask for approval. Taken from the person's own Claude Code settings, so the app behaves
- * like their terminal: 'default' asks before changes and commands; 'acceptEdits' lets file changes
+ * How chats ask for approval. The person's choice in Settings (`AppPrefs.approvals`), else their own Claude Code
+ * settings: 'default' asks before changes and commands; 'acceptEdits' lets file changes
  * through; 'auto' lets Claude Code's own safety check approve low-risk steps and asks about the
  * rest. The app never runs with approvals switched off.
  */
 export type AppPermissionMode = 'default' | 'acceptEdits' | 'auto';
+
+/** What Settings can set. `acceptEdits` comes only from the person's own Claude Code settings. */
+export const APPROVALS_CHOICES = ['default', 'auto'] as const satisfies readonly AppPermissionMode[];
+export type ApprovalsChoice = (typeof APPROVALS_CHOICES)[number];
 
 /** How much thinking Claude puts in, as Claude Code applies it for the chat's next message. */
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -1600,6 +1610,8 @@ export interface EngineHealth {
   ok: boolean;
   /** The mode the next chat will start in. Read afresh for each new chat. */
   permissionMode: AppPermissionMode;
+  /** What "Same as Claude Code" means for Approvals right now. Absent in setup mode and from older servers. */
+  claudeCodeMode?: AppPermissionMode;
   /** Where the installed `claude` command was found, or null. */
   claudePath: string | null;
   /** A plain sentence when not ok, e.g. "Claude Code is not installed on this computer." */

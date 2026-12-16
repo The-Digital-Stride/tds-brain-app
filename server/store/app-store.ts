@@ -4,7 +4,9 @@ import { ADS_ACCOUNT_KEY } from '../../shared/ads-contract.ts';
 import {
   ADS_FOLDS_MAX,
   ADS_PREF_KEY_MAX,
+  APPROVALS_CHOICES,
   type AppPrefs,
+  type ApprovalsChoice,
   type AppStore,
   DEFAULT_PREFS,
   EFFORT_LEVELS,
@@ -256,6 +258,10 @@ function sanitise(input: unknown, base: AppPrefs): AppPrefs {
     // A missing or invalid value keeps `base`: the current choice on a patch. `read` replaces it
     // with the old-file rule when the file itself had none.
     levelMode: isLevelMode(o.levelMode) ? o.levelMode : base.levelMode,
+    approvals:
+      o.approvals === null || (APPROVALS_CHOICES as readonly unknown[]).includes(o.approvals)
+        ? (o.approvals as ApprovalsChoice | null)
+        : (base.approvals ?? null),
     favouriteChats: cleanFavouriteChats(o.favouriteChats) ?? [...(base.favouriteChats ?? [])],
     favouriteTodos: cleanFavouriteTodos(o.favouriteTodos) ?? [...(base.favouriteTodos ?? [])],
     favouriteFiles: cleanFavouriteFiles(o.favouriteFiles) ?? [...(base.favouriteFiles ?? [])],

@@ -2868,6 +2868,17 @@ describe('skill levels and chat levels', () => {
     expect((await call('/api/prefs', 'PUT', { levelMode: 'turbo' }, { sessions })).status).toBe(400);
   });
 
+  it('saving approvals tells the app, and refuses a mode that never asks', async () => {
+    const onApprovals = vi.fn();
+    expect((await call('/api/prefs', 'PUT', { approvals: 'auto' }, { onApprovals })).status).toBe(200);
+    expect((await call('/api/prefs', 'PUT', { approvals: null }, { onApprovals })).status).toBe(200);
+    expect(onApprovals.mock.calls).toEqual([['auto'], [null]]);
+    for (const bad of ['bypassPermissions', 'dontAsk', 'plan', 'acceptEdits', true, ''])
+      expect((await call('/api/prefs', 'PUT', { approvals: bad }, { onApprovals })).status).toBe(400);
+    await call('/api/prefs', 'PUT', { levelMode: 'auto' }, { onApprovals });
+    expect(onApprovals).toHaveBeenCalledTimes(2);
+  });
+
   it('bootstrap carries the skill levels', async () => {
     const sent = await call(ROUTES.bootstrap, 'GET', undefined, {
       brain: {

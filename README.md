@@ -23,7 +23,8 @@ here is published.**
   is, what it was asked, its level and model, what it is doing now and for how long, then Done, Failed or
   Stopped. They stay listed until you send the next message. Closing a chat stops its helpers too, and
   the close question says so.
-  The approval mode follows your Claude Code settings (never "skip permissions").
+  The approval mode is chosen in Settings → Claude → Approvals; until then it follows your Claude Code settings
+  (never "skip permissions").
   A chat is TDS or Personal: one started from a personal task is Personal, and "This chat" → Details → Kind
   changes it. Once any chat is Personal, the Chats drawer filters by kind (All / TDS / Personal), like Tasks.
   The app keeps which chats are personal in its own data folder (`chat-kinds.json`), never in the brain.

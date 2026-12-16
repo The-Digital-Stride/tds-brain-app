@@ -35,7 +35,7 @@ When a helper finishes, its line says **Done**. It says **Failed** if something 
 
 - Most requests need no helpers at all.
 - A helper's report shows in the **What Claude did** fold under the reply. See [What Claude did](help:what-claude-did).
-- A helper asks before a command or connector only as often as your terminal would. See [Approvals and questions](help:approvals-and-questions).
+- A helper asks before a command or connector as often as the chat it works for. See [Approvals and questions](help:approvals-and-questions).
 - If you close a chat, any helpers still working stop too. Cortex asks you first.
 
 ## Try this

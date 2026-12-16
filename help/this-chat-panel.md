@@ -35,7 +35,7 @@ The **This chat** panel sits beside an open chat. It has two tabs: **Files** and
 - **Task**: the task the chat started from, if any.
 - **Started**: when it began.
 - **State**: for example Working, Ready for you, Needs your answer or Ended.
-- **Approvals**: **Same as your terminal**. Cortex asks as often as your terminal does.
+- **Approvals**: how often Claude asks, as set in Settings. See [How often Claude asks](help:how-often-claude-asks).
 
 The picture leaves out Started and Approvals. Owners and scouts also see **Continue in the terminal**. See [Continuing in the terminal](help:continuing-in-the-terminal).
 

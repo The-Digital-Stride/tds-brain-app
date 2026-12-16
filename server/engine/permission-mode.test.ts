@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { resolvePermissionMode } from './permission-mode.ts';
+import { createApprovalMode, resolvePermissionMode } from './permission-mode.ts';
 
 let root: string;
 let home: string;
@@ -96,5 +96,20 @@ describe('resolvePermissionMode (A18)', () => {
     write(projectFile(), { permissions: { deny: ['Read(.env)'] } });
     write(localFile(), '{ broken');
     expect(resolvePermissionMode(brain, home)).toBe('auto');
+  });
+});
+
+describe('createApprovalMode (the Settings choice)', () => {
+  it('uses the choice over every Claude Code file, and follows the files without one', () => {
+    write(userFile(), mode('auto'));
+    write(projectFile(), mode('acceptEdits'));
+    const approvals = createApprovalMode('default');
+    expect(approvals.resolve(brain, home)).toBe('default');
+    approvals.choose('auto');
+    expect(approvals.resolve(brain, home)).toBe('auto');
+    approvals.choose(null);
+    expect(approvals.resolve(brain, home)).toBe('acceptEdits');
+    rmSync(projectFile());
+    expect(approvals.resolve(brain, home)).toBe('auto');
   });
 });

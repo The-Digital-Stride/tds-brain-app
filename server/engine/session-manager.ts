@@ -172,6 +172,8 @@ import { TrashMissingError } from './trash-session.ts';
 export interface EngineQuery extends AsyncIterable<unknown> {
   interrupt(): Promise<unknown>;
   close(): void;
+  /** Switches the approval mode of the running chat. Optional so older test fakes still fit. */
+  setPermissionMode?(mode: AppPermissionMode): Promise<void>;
   /**
    * The engine's applied settings (`applied.model`, `applied.effort`). Present at run time in the
    * Agent SDK but not in its published types, so it is optional and every use is guarded.
@@ -388,6 +390,11 @@ export interface SessionManager extends LevelSessionApi {
    * `levels`, every chat applies it at its next turn start instead.
    */
   setEngineChoice(choice: EngineChoice & { levelMode?: LevelMode }): Promise<void>;
+  /**
+   * Switches every open chat to the approval mode as it resolves now (Settings → Claude → Approvals changed).
+   * Never throws: a chat that can't be switched says so in the chat and carries on as it was.
+   */
+  refreshApprovals(): Promise<void>;
   /** What Settings offers for Model and Effort (`GET /api/engine/choices`). */
   engineChoices(): Promise<EngineChoices>;
   /**
@@ -4517,6 +4524,31 @@ export function createSessionManager(opts: SessionManagerOptions): SessionManage
         jobs.push(s.choiceChain);
       }
       await Promise.all(jobs);
+    },
+
+    async refreshApprovals() {
+      const next = resolveMode();
+      // Sent to every open chat, even one that seems to be in this mode already: an earlier switch may still be on
+      // its way, and skipping would leave that one standing.
+      await Promise.all(
+        [...live.values()].map(async (s) => {
+          const q = s.query;
+          if (!q || s.closing) return;
+          try {
+            if (!q.setPermissionMode) throw new Error('not supported');
+            await q.setPermissionMode(next);
+            s.mode = next;
+          } catch {
+            log('Could not change the approvals of an open chat.');
+            if (s.closing || s.query !== q) return;
+            emit(s, {
+              type: 'notice',
+              level: 'warning',
+              text: 'This chat kept its earlier approvals setting. Start a new chat to use the new one.',
+            });
+          }
+        }),
+      );
     },
 
     async setChatLevel(id, tier) {

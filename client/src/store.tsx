@@ -1601,7 +1601,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     async (patch: Partial<AppPrefs>) => {
       try {
         const prefs = keepStars(await api.updatePrefs(patch));
-        setBoot((b) => (b ? { ...b, prefs } : b));
+        // The approvals choice is also what Settings and "This chat" read as the mode in use.
+        setBoot((b) => {
+          if (!b) return b;
+          const mode = 'approvals' in patch ? (prefs.approvals ?? b.engine.claudeCodeMode) : undefined;
+          return { ...b, prefs, engine: mode ? { ...b.engine, permissionMode: mode } : b.engine };
+        });
         // The server works out whether to-dos can be changed from this switch, so ask again.
         if ('directWrites' in patch) await loadTodos();
       } catch (err) {

@@ -45,6 +45,7 @@ describe('app store', () => {
     const store = createAppStore(dir);
     await store.update({ pins: ['a'], evil: 1 } as never);
     expect(Object.keys(JSON.parse(readFileSync(join(dir, 'prefs.json'), 'utf8'))).sort()).toEqual([
+      'approvals',
       'directWrites',
       'effort',
       'favouriteChats',
@@ -279,6 +280,7 @@ describe('app store', () => {
       model: null,
       effort: null,
       levelMode: 'auto',
+      approvals: null,
       favouriteChats: [],
       favouriteTodos: [],
       favouriteFiles: [],
@@ -287,6 +289,17 @@ describe('app store', () => {
       tourSeen: null,
       whatsNewSeen: null,
     });
+  });
+
+  it('keeps a known approvals choice, and never one that stops asking', async () => {
+    const dir = fresh();
+    const store = createAppStore(dir);
+    expect((await store.get()).approvals).toBeNull();
+    for (const mode of ['auto', 'default'] as const)
+      expect((await store.update({ approvals: mode })).approvals).toBe(mode);
+    expect((await store.update({ approvals: 'bypassPermissions' } as never)).approvals).toBe('default');
+    writeFileSync(join(dir, 'prefs.json'), JSON.stringify({ approvals: 'bypassPermissions' }));
+    expect((await createAppStore(dir).get()).approvals).toBeNull();
   });
 
   describe('levelMode', () => {

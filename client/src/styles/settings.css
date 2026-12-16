@@ -143,6 +143,18 @@
   .setting.level-mode .seg {
     flex-wrap: wrap;
   }
+  /* Three choices: too wide to sit beside their words, so they go under them. */
+  .setting.approvals-mode {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: var(--sp-10);
+  }
+  .setting.approvals-mode .seg {
+    flex-wrap: wrap;
+  }
+  .setting.approvals-mode .seg > button {
+    flex: 1 1 auto;
+  }
   .levels-search {
     margin: var(--sp-8) 0;
   }

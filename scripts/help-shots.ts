@@ -73,6 +73,7 @@ const VIEWPORTS: Record<string, { width: number; height: number }> = {
   'file-viewer': { width: 1000, height: 460 },
   palette: { width: 1000, height: 560 },
   'settings-prefs': { width: 1000, height: 1100 },
+  'approvals-setting': { width: 1000, height: 1100 },
   'tokens-saved': { width: 1000, height: 1300 },
   'skill-levels': { width: 1000, height: 1300 },
   performance: { width: 1000, height: 1300 },
@@ -166,6 +167,10 @@ function copyFilesSkill(): void {
 const SEEDERS: Record<string, () => Promise<void>> = {
   async 'files-grid'() {
     copyFilesSkill();
+  },
+  // A fixed choice, so the picture never depends on this Mac's own Claude Code settings.
+  async 'approvals-setting'() {
+    await createAppStore(inDemo(DATA)).update({ approvals: 'default' });
   },
   async 'tokens-saved'() {
     const store = createTokenSavingsStore(inDemo(DATA));
@@ -825,6 +830,11 @@ const SCENES: Record<string, Scene> = {
   async 'settings-prefs'(page) {
     await openSettingsTab(page, 'General');
     await page.locator('section[aria-labelledby="prefs-h"]').waitFor();
+  },
+
+  async 'approvals-setting'(page) {
+    await openSettingsTab(page, 'Claude');
+    await page.locator('section[aria-labelledby="approvals-h"]').scrollIntoViewIfNeeded();
   },
 
   async 'tokens-saved'(page) {

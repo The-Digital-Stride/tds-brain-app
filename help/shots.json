@@ -299,6 +299,12 @@
     "alt": "The Preferences part of Settings, ending with the Toolbox address and the Toolbox connection with its Disconnect button."
   },
   {
+    "id": "approvals-setting",
+    "scene": "approvals-setting",
+    "crop": "section[aria-labelledby=\"approvals-h\"]",
+    "alt": "The Approvals part of Settings, with its three choices."
+  },
+  {
     "id": "tokens-saved",
     "scene": "tokens-saved",
     "crop": "section[aria-labelledby=\"saved-h\"]",

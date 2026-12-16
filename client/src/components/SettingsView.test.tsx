@@ -309,6 +309,42 @@ describe('Dock app row', () => {
   });
 });
 
+describe('Approvals', () => {
+  const radio = (name: string) => screen.queryByRole('radio', { name });
+  afterEach(() => {
+    boot.prefs = { directWrites: false };
+    boot.engine.permissionMode = 'default';
+  });
+
+  it('shows "Same as Claude Code" until a choice is made, so asking each time can be chosen for good', () => {
+    boot.prefs = { directWrites: false, approvals: null };
+    render(<SettingsView tab="claude" />);
+    expect(radio('Same as Claude Code')?.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(radio('Same as Claude Code') as HTMLElement);
+    expect(st.updatePrefs).not.toHaveBeenCalled();
+    fireEvent.click(radio('Ask each time') as HTMLElement);
+    expect(st.updatePrefs).toHaveBeenLastCalledWith({ approvals: 'default' });
+    fireEvent.click(radio('Safety check') as HTMLElement);
+    expect(st.updatePrefs).toHaveBeenLastCalledWith({ approvals: 'auto' });
+  });
+
+  it('goes back to Claude Code with null', () => {
+    boot.prefs = { directWrites: false, approvals: 'auto' };
+    boot.engine.permissionMode = 'auto';
+    render(<SettingsView tab="claude" />);
+    expect(radio('Safety check')?.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(radio('Same as Claude Code') as HTMLElement);
+    expect(st.updatePrefs).toHaveBeenLastCalledWith({ approvals: null });
+  });
+
+  it('only says how things stand on an older server', () => {
+    render(<SettingsView tab="claude" />);
+    expect(screen.getByText(/Claude asks before most commands/)).toBeTruthy();
+    expect(radio('Safety check')).toBeNull();
+    expect(screen.queryByText(/open chats straight away/)).toBeNull();
+  });
+});
+
 describe("what's changed", () => {
   it('is shown to everyone', () => {
     standalone(false);
@@ -589,6 +625,7 @@ describe('sections on their tabs', () => {
     const found = {
       prefs: heading('Preferences') !== null,
       claude: heading('Claude in chats') !== null,
+      approvals: heading('Approvals') !== null,
       saved: heading('Tokens saved') !== null,
       levels: heading('Skill levels') !== null,
       health: heading('How TDS Cortex is running') !== null,
@@ -604,7 +641,7 @@ describe('sections on their tabs', () => {
     standalone(false);
     st.skillLevels = { levels: {}, canSet: false, writable: true };
     expect(shows('general')).toEqual(['prefs']);
-    expect(shows('claude')).toEqual(['claude', 'saved']);
+    expect(shows('claude')).toEqual(['claude', 'approvals', 'saved']);
     expect(shows('skill-levels')).toEqual(['levels']);
     expect(shows('health')).toEqual(['health']);
     expect(shows('about')).toEqual(['about']);

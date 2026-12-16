@@ -7,6 +7,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, resolve, sep } from 'node:path';
 import {
   APP_HOST,
+  type ApprovalsChoice,
   type AppStore,
   type BrainReaders,
   type EngineHealth,
@@ -293,6 +294,8 @@ export interface ServerDeps {
   uploads: UploadStaging;
   /** Built per request: the permission mode is read afresh (A18). */
   engineHealth: () => EngineHealth;
+  /** Settings → Claude → Approvals was saved. */
+  onApprovals?: (choice: ApprovalsChoice | null) => void;
   /** What start-up decided about the brain. In `setup`, every brain dependency above is a stand-in. */
   appState: AppState;
   /** Choosing the brain folder (setup-screen plan, decision 4). */
@@ -348,6 +351,7 @@ export function createAppServer(deps: ServerDeps): AppServer {
     uploads: deps.uploads,
     hub,
     engineHealth: deps.engineHealth,
+    onApprovals: deps.onApprovals,
     appState: deps.appState,
     setup: deps.setup,
     appVersion: deps.appVersion,

@@ -6,9 +6,9 @@ order: 3
 summary: Say yes or no when Claude asks to change something, or answer its questions.
 benefit: You stay in control, and Claude never changes things behind your back.
 roles: all
-related: [talking-to-claude, chats-drawer, home]
+related: [talking-to-claude, how-often-claude-asks, chats-drawer, home]
 since: 0.36.0
-reviewed: 2026-12-07
+reviewed: 2026-12-16
 ---
 
 ## What it does
@@ -37,7 +37,8 @@ Before Claude merges or pushes work, a card asks **Are you sure you want to merg
 
 ## Good to know
 
-- Claude doesn't ask before it saves or changes a file in the Brain, or makes a folder. Commands still ask.
+- Too many cards? See [How often Claude asks](help:how-often-claude-asks).
+- Claude saves files and makes folders in the Brain without asking. Commands still ask.
 - Still asked about every Brain file? In the Terminal app, type `cd ~/agencybrain`, then `claude`. Say yes when it asks if you trust the folder.
 - Brain folder somewhere else? See [Choosing your Brain folder](help:choosing-your-brain-folder).
 - Cortex keeps a list of what Claude asked and what you chose. It stays on your Mac.

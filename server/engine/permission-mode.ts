@@ -1,10 +1,11 @@
 /**
- * Which approval mode a new chat starts in (A18): the person's own Claude Code setting, so the app
- * asks exactly as often as their terminal. Modes that stop asking altogether are never passed on.
+ * Which approval mode a chat runs in: the person's choice in Settings → Claude → Approvals, else their own Claude
+ * Code setting (A18). With neither, the app asks, though the terminal may not: newer Claude Code starts in `auto`
+ * there. Modes that stop asking altogether are never passed on.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AppPermissionMode } from '../../shared/contract.ts';
+import type { AppPermissionMode, ApprovalsChoice } from '../../shared/contract.ts';
 
 /** `permissions.defaultMode` from one settings file, or undefined when the file does not set it. */
 function readDefaultMode(file: string): unknown {
@@ -41,4 +42,22 @@ export function resolvePermissionMode(brainPath: string, homeDir: string): AppPe
     value = shared && found === 'auto' ? 'default' : found;
   }
   return value === 'auto' || value === 'acceptEdits' ? value : 'default';
+}
+
+export interface ApprovalMode {
+  /** The choice in Settings on this Mac; null follows Claude Code. */
+  choose(choice: ApprovalsChoice | null): void;
+  /** The mode to use now. The Claude Code files are read afresh each time. */
+  resolve(brainPath: string, homeDir: string): AppPermissionMode;
+}
+
+/** Holds the Settings choice, so the engine and Settings always give the same answer. */
+export function createApprovalMode(initial: ApprovalsChoice | null): ApprovalMode {
+  let chosen = initial;
+  return {
+    choose(choice) {
+      chosen = choice;
+    },
+    resolve: (brainPath, homeDir) => chosen ?? resolvePermissionMode(brainPath, homeDir),
+  };
 }

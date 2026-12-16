@@ -52,6 +52,7 @@ export const HELP_TOPIC_IDS: readonly string[] = [
   'keyboard-shortcuts',
   'settings',
   'tokens-saved',
+  'how-often-claude-asks',
   'health',
   'choosing-your-brain-folder',
   'updates',

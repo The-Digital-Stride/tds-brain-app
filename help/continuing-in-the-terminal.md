@@ -33,7 +33,7 @@ Every Cortex chat can be carried on in the terminal (the Mac app where you type 
 
 - Chats started in Cortex don't show in the terminal's own list. Use the line.
 - The line only appears once Claude has started the chat.
-- **Approvals** says "Same as your terminal", so Cortex asks as often as your terminal does.
+- The terminal has its own approvals setting, so it may ask more or less often than Cortex.
 - Deleting an earlier chat also removes it from the terminal. See [Deleting a chat](help:deleting-a-chat).
 
 ## Try this

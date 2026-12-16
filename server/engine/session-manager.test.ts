@@ -2030,6 +2030,48 @@ describe('permission mode (A18)', () => {
     expect(resolver).toHaveBeenCalledTimes(2);
     for (const q of queries) expect(q.options.allowDangerouslySkipPermissions).toBeUndefined();
   });
+
+  it('switches open chats to the mode as it resolves now, every time it is asked', async () => {
+    let current: AppPermissionMode = 'default';
+    const sent: string[] = [];
+    setup(
+      ({ q }) => {
+        (q as FakeQuery & { setPermissionMode: unknown }).setPermissionMode = async (m: string) => {
+          sent.push(m);
+        };
+        q.init();
+        q.result();
+      },
+      { permissionMode: () => current },
+    );
+    await mgr.start({ prompt: 'one' });
+    await mgr.start({ prompt: 'two' });
+    await flush();
+    current = 'auto';
+    const first = mgr.refreshApprovals();
+    current = 'default';
+    await Promise.all([first, mgr.refreshApprovals()]);
+    expect(sent).toEqual(['auto', 'auto', 'default', 'default']);
+  });
+
+  it('says so in a chat that could not be switched', async () => {
+    setup(
+      ({ q }) => {
+        (q as FakeQuery & { setPermissionMode: unknown }).setPermissionMode = async () => {
+          throw new Error('no');
+        };
+        q.init();
+        q.result();
+      },
+      { permissionMode: () => 'default' },
+    );
+    const s = await mgr.start({ prompt: 'one' });
+    await flush();
+    const seen: ChatEvent[] = [];
+    mgr.subscribe(s.id, 0, (e) => seen.push(e.event));
+    await mgr.refreshApprovals();
+    expect(JSON.stringify(seen)).toContain('This chat kept its earlier approvals setting.');
+  });
 });
 
 describe('safety-check denials', () => {

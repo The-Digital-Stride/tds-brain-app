@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChatContextDetail } from '../../../shared/context-contract.ts';
 import type { ChatKind } from '../../../shared/contract.ts';
 import { api } from '../api.ts';
-import { approvalsSentence } from '../approvals.ts';
+import { APPROVALS_SHORT, approvalsSentence } from '../approvals.ts';
 import { tokenWords } from '../format.ts';
 import { useStore } from '../store.tsx';
 import { ChatFiles } from './ChatFiles.tsx';
@@ -11,9 +11,6 @@ import { Fold } from './Fold.tsx';
 import { Seg } from './Seg.tsx';
 import { useShell } from './ShellProvider.tsx';
 import { placeName, STATE_WORDS, whenWords } from './words.ts';
-
-/** The short value for Approvals, in the panel's Details and in Settings; the full sentence sits under it. */
-export const APPROVALS_SHORT = 'Same as your terminal';
 
 const TABS: { value: PanelTab; label: string }[] = [
   { value: 'files', label: 'Files' },
@@ -186,7 +183,7 @@ export function Inspector() {
               ) : null}
               <dt>Approvals</dt>
               <dd>
-                {APPROVALS_SHORT}
+                {APPROVALS_SHORT[boot.engine.permissionMode]}
                 <span className="kv-note">{approvalsSentence(boot.engine.permissionMode)}</span>
               </dd>
               {sdkId ? (

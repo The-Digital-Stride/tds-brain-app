@@ -157,6 +157,16 @@ describe('createEngineHealth', () => {
     expect(resolveMode).toHaveBeenCalledWith('/Users/a/brain', '/Users/a');
   });
 
+  it('says what the Claude Code files alone mean, beside the mode in use', () => {
+    const files = vi.fn(() => 'acceptEdits' as const);
+    const health = createEngineHealth('/Users/a/brain', '/bin/claude', '/Users/a', () => 'auto', files);
+    expect(health()).toMatchObject({ permissionMode: 'auto', claudeCodeMode: 'acceptEdits' });
+    expect(createEngineHealth(null, '/bin/claude', '/Users/a', () => 'auto', files)()).not.toHaveProperty(
+      'claudeCodeMode',
+    );
+    expect(files).toHaveBeenCalledTimes(1);
+  });
+
   it('in setup mode says default without reading any folder', () => {
     const resolveMode = vi.fn(() => 'acceptEdits' as const);
     const health = createEngineHealth(null, '/bin/claude', '/Users/a', resolveMode);

@@ -134,7 +134,11 @@ describe('the "This chat" panel', () => {
     expect(screen.getByText('Acme Heating')).toBeTruthy();
     expect(screen.getByText('Write the call tracking case')).toBeTruthy();
     expect(screen.getByText('Working')).toBeTruthy();
-    expect(screen.getByText('Claude asks before it changes a file or runs a command.')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Claude asks before most commands, and before it changes a file unless your Brain already allows it.',
+      ),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole('radio', { name: 'Files' }));
     expect(screen.getByRole('radio', { name: 'Files' }).getAttribute('aria-checked')).toBe('true');
     expect(document.querySelectorAll('dt')).toHaveLength(0);

@@ -291,6 +291,9 @@ class DemoQuery implements EngineQuery {
     return DEMO_CONTEXT;
   }
 
+  /** The pretend Claude asks only where its script says so, whatever the mode. */
+  async setPermissionMode(): Promise<void> {}
+
   async interrupt(): Promise<undefined> {
     this.controller.abort();
     return undefined;

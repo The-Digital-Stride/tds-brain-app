@@ -1,5 +1,8 @@
 import { lazy, Suspense, useEffect, useId, useMemo, useState } from 'react';
 import {
+  APPROVALS_CHOICES,
+  type AppPermissionMode,
+  type ApprovalsChoice,
   EFFORT_LEVELS,
   type EffortLevel,
   type EngineChoices,
@@ -20,11 +23,10 @@ import {
   UPDATE_UNFINISHED_TEXT,
 } from '../../../shared/update-contract.ts';
 import { api } from '../api.ts';
-import { approvalsSentence } from '../approvals.ts';
+import { APPROVALS_SHORT, approvalsSentence } from '../approvals.ts';
 import { dayWords, EFFORT_OPTION_WORDS, modelName, tokenWords } from '../format.ts';
 import { helpVisible } from '../help/visibility.ts';
 import { HelpLink } from '../shell/HelpLink.tsx';
-import { APPROVALS_SHORT } from '../shell/Inspector.tsx';
 import { Seg } from '../shell/Seg.tsx';
 import { useShell } from '../shell/ShellProvider.tsx';
 import { StateNote } from '../shell/StateNote.tsx';
@@ -281,6 +283,12 @@ export function SettingsView({ tab, checks }: SettingsViewProps) {
             )}
           </section>
 
+          <ApprovalsSection
+            mode={engine.permissionMode}
+            choice={prefs.approvals}
+            save={(approvals) => void updatePrefs({ approvals })}
+          />
+
           <TokensSavedSection />
         </>
       ) : null}
@@ -308,14 +316,6 @@ export function SettingsView({ tab, checks }: SettingsViewProps) {
               <dd>
                 {identity.name}, {ROLE_WORDS[identity.role]}
                 {identity.knownMember ? '' : ' (not found in the team list)'}
-              </dd>
-              <dt>Approvals</dt>
-              <dd>
-                {APPROVALS_SHORT}
-                <span className="kv-note">{approvalsSentence(engine.permissionMode)}</span>
-                <span className="kv-note">
-                  This follows your Claude Code setting, so the app asks as often as your terminal does.
-                </span>
               </dd>
               <dt>Dock app</dt>
               <dd>
@@ -530,6 +530,54 @@ const FALLBACK_MODELS: ModelChoice[] = [
   { value: 'sonnet', label: 'Sonnet', efforts: null },
   { value: 'haiku', label: 'Haiku', efforts: null },
 ];
+
+/** How often Claude stops to ask. An older server sends no `approvals` pref: then it only says how things stand. */
+function ApprovalsSection({
+  mode,
+  choice,
+  save,
+}: {
+  mode: AppPermissionMode;
+  choice: ApprovalsChoice | null | undefined;
+  save: (choice: ApprovalsChoice | null) => void;
+}) {
+  return (
+    <section aria-labelledby="approvals-h">
+      <div className="help-inline" data-heading="true">
+        <h2 id="approvals-h">Approvals</h2>
+        <HelpLink page="how-often-claude-asks" />
+      </div>
+      {choice === undefined ? null : (
+        <p className="setting-help">Used by new chats, and by open chats straight away.</p>
+      )}
+      <div className="setting-rows">
+        <div className="setting approvals-mode">
+          <div>
+            <p className="setting-label">How often Claude asks</p>
+            <p className="setting-help" id="approvals-help" aria-live="polite">
+              {approvalsSentence(mode)} Merging and pushing always ask.
+            </p>
+          </div>
+          {choice === undefined ? null : (
+            <Seg<ApprovalsChoice | 'claude-code'>
+              label="How often Claude asks"
+              describedBy="approvals-help"
+              value={choice ?? 'claude-code'}
+              options={[
+                { value: 'claude-code', label: 'Same as Claude Code' },
+                ...APPROVALS_CHOICES.map((value) => ({ value, label: APPROVALS_SHORT[value] })),
+              ]}
+              onChange={(next) => {
+                const picked = next === 'claude-code' ? null : next;
+                if (picked !== choice) save(picked);
+              }}
+            />
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
 
 function ClaudeChoices({
   choices,

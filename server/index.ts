@@ -32,7 +32,7 @@ import {
   scrubSecretEnv,
 } from './engine/demo-guard.ts';
 import { createKitTracker, loadKits, projectServers } from './engine/kits.ts';
-import { resolvePermissionMode } from './engine/permission-mode.ts';
+import { createApprovalMode, resolvePermissionMode } from './engine/permission-mode.ts';
 import { createSessionManager, type EngineFns } from './engine/session-manager.ts';
 import { createTrashSession } from './engine/trash-session.ts';
 import { createAuthCodes } from './http/security.ts';
@@ -144,6 +144,8 @@ const engine: EngineFns = demoMode
     };
 
 const store = createAppStore(config.dataDir);
+// Read before any chat can start, so the first one already uses the approvals chosen in Settings.
+const approvalMode = createApprovalMode((await store.get().catch(() => null))?.approvals ?? null);
 // The token savings ledger (plan 2026-11-15-startup-kits, decisions 1-3): one count every tool feeds,
 // in the app's data folder. Shown in Settings in setup mode too (empty until a chat counts something).
 const savings = createSavings({ store: createTokenSavingsStore(config.dataDir, log) });
@@ -227,6 +229,7 @@ function buildBrainSide(path: string | null) {
     appRoot: config.appRoot,
     home,
     claudePath: config.claudePath,
+    permissionMode: () => approvalMode.resolve(path, home),
     engine,
     env: process.env,
     log,
@@ -316,7 +319,13 @@ const performanceService = demoMode
       brainPaths: [...(brainPath ? [brainPath] : []), join(home, 'agencybrain')],
       log,
     });
-const engineHealth = createEngineHealth(brainPath, config.claudePath, home, resolvePermissionMode);
+const engineHealth = createEngineHealth(
+  brainPath,
+  config.claudePath,
+  home,
+  approvalMode.resolve,
+  resolvePermissionMode,
+);
 
 // Cortex Time, the menu bar app (plan 2026-12-01-cortex-time-app): never in demo mode, which starts no program.
 const cortexTime = demoMode
@@ -378,6 +387,10 @@ const app = createAppServer({
   thumbs,
   uploads,
   engineHealth,
+  onApprovals: (choice) => {
+    approvalMode.choose(choice);
+    void sessions.refreshApprovals();
+  },
   appState: appStateFor(decision),
   setup,
   log,

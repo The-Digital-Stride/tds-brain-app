@@ -102,6 +102,7 @@ export function createSetupSessions(): SessionManager {
       throw new SessionError('not-found', NO_CHAT);
     },
     setEngineChoice: async () => {},
+    refreshApprovals: async () => {},
     engineChoices: async () => ({ models: [], claudeCode: { model: null } }),
   };
 }
@@ -145,14 +146,19 @@ export function createEngineHealth(
   claudePath: string | null,
   home: string,
   resolveMode: (brainPath: string, home: string) => AppPermissionMode,
+  /** The Claude Code files alone, without the choice in Settings. */
+  claudeCodeMode?: (brainPath: string, home: string) => AppPermissionMode,
 ): () => EngineHealth {
   return () => {
     const permissionMode: AppPermissionMode = brainPath === null ? 'default' : resolveMode(brainPath, home);
+    const files =
+      brainPath !== null && claudeCodeMode ? { claudeCodeMode: claudeCodeMode(brainPath, home) } : {};
     return claudePath
-      ? { ok: true, permissionMode, claudePath, problem: null }
+      ? { ok: true, permissionMode, ...files, claudePath, problem: null }
       : {
           ok: false,
           permissionMode,
+          ...files,
           claudePath: null,
           problem: 'Claude Code is not installed on this computer, or the app cannot find it.',
         };

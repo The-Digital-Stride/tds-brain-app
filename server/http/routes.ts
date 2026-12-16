@@ -34,9 +34,11 @@ import {
 import {
   ADS_FOLDS_MAX,
   ADS_PREF_KEY_MAX,
+  APPROVALS_CHOICES,
   type ApiError,
   type ApiErrorCode,
   type AppPrefs,
+  type ApprovalsChoice,
   type AppStore,
   type AskedTodo,
   type AskedTodoList,
@@ -284,6 +286,8 @@ export interface RouteContext {
   uploads: UploadStaging;
   /** Built per request: the permission mode is read afresh (A18). */
   engineHealth: () => EngineHealth;
+  /** Settings → Claude → Approvals was saved: new chats start in it and open chats switch to it. */
+  onApprovals?: (choice: ApprovalsChoice | null) => void;
   /** What start-up decided about the brain (setup-screen plan, decision 3). */
   appState: AppState;
   /** Choosing the brain folder; available in both states (decision 4). */
@@ -623,6 +627,13 @@ export async function validatePrefsPatch(
       case 'levelMode': {
         if (value !== 'auto' && value !== 'manual') throw bad('That level setting was not understood.');
         patch.levelMode = value;
+        break;
+      }
+      case 'approvals': {
+        if (value !== null && !(APPROVALS_CHOICES as readonly unknown[]).includes(value)) {
+          throw bad('That approvals setting was not understood.');
+        }
+        patch.approvals = value as ApprovalsChoice | null;
         break;
       }
       case 'effort': {
@@ -3726,6 +3737,7 @@ async function route(req: IncomingMessage, res: ServerResponse, url: URL, ctx: R
         // the choice reaches new chats at the next start
       }
     }
+    if ('approvals' in patch) ctx.onApprovals?.(saved.approvals ?? null);
     sendJson(res, 200, saved);
     return;
   }
